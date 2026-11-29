@@ -14,9 +14,10 @@ internal static class ServerHttpMalformedRequestRunner
     {
         var handlerInvoked = false;
 
-        await using var host = await RestJsonServerHost
+        await using var host = await ServerHost
             .StartAsync(
-                testCase.OperationName,
+                testCase.ShapeId,
+                RestJson1Allowlist.Protocol,
                 (method, args) =>
                 {
                     handlerInvoked = true;

@@ -10,8 +10,4 @@
     <ProjectReference Include="../../../packages/NSmithy.Codecs.Json/NSmithy.Codecs.Json.csproj" />
     <ProjectReference Include="../../../packages/NSmithy.Server.AspNetCore/NSmithy.Server.AspNetCore.csproj" />
   </ItemGroup>
-
-  <ItemGroup>
-    <Compile Include="../RpcV2/*.cs" Link="Conformance/Shared/%(Filename)%(Extension)" />
-  </ItemGroup>
 </Project>

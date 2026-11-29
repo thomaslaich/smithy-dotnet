@@ -36,4 +36,12 @@
       Link="Common/%(Filename)%(Extension)"
     />
   </ItemGroup>
+
+  <!-- The server harness needs ASP.NET Core, which only the suites that generate a server reference. -->
+  <ItemGroup Condition="'$(SmithyGenerateServer)' == 'true'">
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Common/Server/*.cs"
+      Link="Common/Server/%(Filename)%(Extension)"
+    />
+  </ItemGroup>
 </Project>
