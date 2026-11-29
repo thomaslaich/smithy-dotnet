@@ -119,9 +119,13 @@ internal sealed record HttpRequestTestCase(
     string? Host,
     string? ResolvedHost,
     JsonNode? Params,
-    string AppliesTo
+    string AppliesTo,
+    string Protocol
 )
 {
+    /// <summary>The expected body's bytes; see <see cref="FixtureBody"/>.</summary>
+    public byte[] BodyBytes => FixtureBody.Decode(Protocol, Body);
+
     /// <summary>Operation local name (e.g. "Health" for "alloy.test#Health").</summary>
     public string OperationName => ShapeId.Split('#')[^1];
 
@@ -150,7 +154,8 @@ internal sealed record HttpRequestTestCase(
             (string?)c["host"],
             (string?)c["resolvedHost"],
             c["params"],
-            ResolveAppliesTo(c, operationTraits)
+            ResolveAppliesTo(c, operationTraits),
+            (string)c["protocol"]!
         );
 
     private static string ResolveAppliesTo(JsonObject testCase, JsonObject? operationTraits)
@@ -190,9 +195,13 @@ internal sealed record HttpResponseTestCase(
     string? Body,
     string? BodyMediaType,
     JsonNode? Params,
-    string AppliesTo
+    string AppliesTo,
+    string Protocol
 )
 {
+    /// <summary>The response body's bytes; see <see cref="FixtureBody"/>.</summary>
+    public byte[] BodyBytes => FixtureBody.Decode(Protocol, Body);
+
     public string OperationOrErrorName => ShapeId.Split('#')[^1];
 
     public bool AppliesToClient => AppliesTo is "client" or "both";
@@ -212,7 +221,21 @@ internal sealed record HttpResponseTestCase(
             (string?)c["body"],
             (string?)c["bodyMediaType"],
             c["params"],
-            (string?)c["appliesTo"] ?? "both"
+            (string?)c["appliesTo"] ?? "both",
+            (string)c["protocol"]!
         );
     }
+}
+
+/// <summary>
+/// A fixture body as bytes. A binary protocol's fixtures give the body in base64; every other
+/// protocol's give it as text. The protocol decides, not the media type: an rpcv2Cbor fixture may
+/// carry a body without one.
+/// </summary>
+internal static class FixtureBody
+{
+    public static byte[] Decode(string protocol, string? body) =>
+        string.IsNullOrEmpty(body) ? []
+        : protocol == "smithy.protocols#rpcv2Cbor" ? Convert.FromBase64String(body)
+        : System.Text.Encoding.UTF8.GetBytes(body);
 }

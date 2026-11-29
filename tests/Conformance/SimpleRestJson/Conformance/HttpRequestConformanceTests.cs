@@ -6,7 +6,10 @@ public sealed class HttpRequestConformanceTests
     private static readonly SmithyTestModel Model = SmithyTestModel.Load();
 
     public static IEnumerable<object[]> ExecutableCases() =>
-        Model.EnumerateHttpRequestTests(Protocol).Select(tc => new object[] { tc.Id });
+        Model
+            .EnumerateHttpRequestTests(Protocol)
+            .Where(tc => tc.AppliesToClient)
+            .Select(tc => new object[] { tc.Id });
 
     [Theory]
     [MemberData(nameof(ExecutableCases))]

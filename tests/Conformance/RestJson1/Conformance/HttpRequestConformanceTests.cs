@@ -7,6 +7,7 @@ public sealed class HttpRequestConformanceTests
     public static IEnumerable<object[]> ExecutableCases() =>
         Model
             .EnumerateHttpRequestTests(RestJson1Allowlist.Protocol)
+            .Where(tc => tc.AppliesToClient)
             .Where(tc => RestJson1Allowlist.ExecutableRequestCases.Contains(tc.Id))
             .Select(tc => new object[] { tc.Id });
 

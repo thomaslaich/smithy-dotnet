@@ -10,6 +10,7 @@ public sealed class HttpResponseConformanceTests
     public static IEnumerable<object[]> ExecutableCases() =>
         Model
             .EnumerateHttpResponseTests(Protocol)
+            .Where(tc => tc.AppliesToClient)
             .Where(tc => !KnownParamGaps.Response.Contains(tc.Id))
             .Select(tc => new object[] { tc.Id });
 
