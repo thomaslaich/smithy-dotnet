@@ -7,7 +7,7 @@ namespace Conformance.Shared;
 /// <summary>
 /// Runs one httpRequestTests case: binds its <c>params</c> into the operation's input, calls the
 /// generated client through a <see cref="RecordingHttpMessageHandler"/>, and compares the request
-/// it sent. The body comparison is the protocol's, in the suite's own <c>RequestBody</c>.
+/// it sent. The body comparison is the protocol's, in the suite's own <c>ProtocolBody</c>.
 /// </summary>
 internal static class HttpRequestRunner
 {
@@ -146,7 +146,7 @@ internal static class RequestAssertions
 
         // A case without a body makes no claim about it.
         if (expected.Body is not null)
-            RequestBody.Assert(expected, actual.Body);
+            ProtocolBody.Assert(expected.Id, expected.BodyMediaType, expected.Body, actual.Body);
     }
 
     private static string PathOf(string uri)

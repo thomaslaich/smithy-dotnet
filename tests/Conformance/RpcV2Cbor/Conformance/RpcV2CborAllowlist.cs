@@ -1,5 +1,3 @@
-using RpcV2.Conformance;
-
 namespace RpcV2Cbor.Conformance;
 
 /// <summary>

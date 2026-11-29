@@ -1,14 +1,19 @@
 using System.Reflection;
 using System.Text.Json.Nodes;
-using NSmithy.Client;
 
-namespace RestJson1.Conformance;
+namespace Conformance.Shared;
 
+/// <summary>
+/// Runs one httpResponseTests case against the generated server: the handler returns the output
+/// (or throws the error) bound from the case's <c>params</c>, and the response the server writes
+/// is compared with the case. The request that reaches the handler is the generated client's for
+/// a minimal input, so it is one the server routes.
+/// </summary>
 internal static class ServerHttpResponseRunner
 {
     public static async Task RunAsync(HttpResponseTestCase testCase, JsonObject modelShapes)
     {
-        var owningOperation = ResolveOwningOperation(
+        var owningOperation = HttpResponseRunner.ResolveOwningOperation(
             testCase.ShapeId,
             modelShapes,
             out var isError
@@ -16,10 +21,7 @@ internal static class ServerHttpResponseRunner
         var localOpName = owningOperation.Split('#')[^1];
         var (clientType, clientMethod) = ConformanceClients.ResolveOperation(owningOperation);
         var inputType = clientMethod.GetParameters()[0].ParameterType;
-        var outputType = clientMethod.ReturnType.GetGenericArguments()[0];
 
-        // For error response tests the handler must THROW the modeled error built from params;
-        // for success tests it returns the output built from params.
         Exception? errorToThrow = null;
         object? output = null;
         if (isError)
@@ -28,21 +30,23 @@ internal static class ServerHttpResponseRunner
             errorToThrow = (Exception)
                 ParamBinder.Bind(errorType, testCase.Params ?? new JsonObject())!;
         }
-        else
+        else if (clientMethod.ReturnType.IsGenericType)
         {
+            var outputType = clientMethod.ReturnType.GetGenericArguments()[0];
             output = ParamBinder.Bind(outputType, testCase.Params ?? new JsonObject())!;
         }
 
         var generatedRequest = await CaptureGeneratedRequestAsync(
                 clientType,
                 clientMethod,
-                ConformanceObjectFactory.BuildDefault(inputType)!
+                MinimalValue.Input(inputType)
             )
             .ConfigureAwait(false);
 
-        await using var host = await RestJsonServerHost
+        await using var host = await ServerHost
             .StartAsync(
-                localOpName,
+                owningOperation,
+                testCase.Protocol,
                 (method, args) =>
                 {
                     Assert.Equal(localOpName + "Async", method.Name);
@@ -55,18 +59,55 @@ internal static class ServerHttpResponseRunner
 
         using var request = CreateReplayRequest(generatedRequest);
         using var response = await host.Client.SendAsync(request).ConfigureAwait(false);
-        await ServerResponseAssertions.AssertAsync(testCase, response).ConfigureAwait(false);
+        await AssertResponseAsync(testCase, response).ConfigureAwait(false);
+    }
+
+    private static async Task AssertResponseAsync(
+        HttpResponseTestCase expected,
+        HttpResponseMessage actual
+    )
+    {
+        var actualBody = await actual.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+        Assert.True(
+            expected.Code == (int)actual.StatusCode,
+            $"Expected status {expected.Code} but got {(int)actual.StatusCode}.\n"
+                + System.Text.Encoding.UTF8.GetString(actualBody)
+        );
+
+        var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var header in actual.Headers)
+            headers[header.Key] = string.Join(",", header.Value);
+        foreach (var header in actual.Content.Headers)
+            headers[header.Key] = string.Join(",", header.Value);
+
+        // `bodyMediaType` says how to compare the body; it does not require a Content-Type. That
+        // is asserted only when the case lists it here.
+        foreach (var (name, value) in expected.Headers)
+        {
+            Assert.True(
+                headers.TryGetValue(name, out var actualValue),
+                $"Missing header '{name}'."
+            );
+            Assert.Equal(value, actualValue);
+        }
+
+        // A case without a body makes no claim about it.
+        if (expected.Body is not null)
+            ProtocolBody.Assert(expected.Id, expected.BodyMediaType, expected.Body, actualBody);
     }
 
     private static Type ResolveErrorType(string shapeId)
     {
         var localName = shapeId.Split('#')[^1];
-        return typeof(ServerHttpResponseRunner)
-                .Assembly.GetTypes()
-                .FirstOrDefault(t => t.Name == localName && typeof(Exception).IsAssignableFrom(t))
-            ?? throw new InvalidOperationException(
+        var candidates = typeof(ServerHttpResponseRunner)
+            .Assembly.GetTypes()
+            .Where(t => t.Name == localName && typeof(Exception).IsAssignableFrom(t))
+            .ToList();
+        return candidates.Count == 0
+            ? throw new InvalidOperationException(
                 $"Could not resolve generated error type for {shapeId}."
-            );
+            )
+            : GeneratedTypes.Pick(candidates, t => t, shapeId, "error type");
     }
 
     private static async Task<RecordedRequest> CaptureGeneratedRequestAsync(
@@ -118,20 +159,12 @@ internal static class ServerHttpResponseRunner
         foreach (var (name, values) in recorded.Headers)
         {
             if (string.Equals(name, "Host", StringComparison.OrdinalIgnoreCase))
-            {
                 continue;
-            }
-
             request.Headers.TryAddWithoutValidation(name, values);
         }
 
-        if (content is not null)
-        {
-            if (recorded.ContentType is not null)
-            {
-                content.Headers.TryAddWithoutValidation("Content-Type", recorded.ContentType);
-            }
-        }
+        if (content is not null && recorded.ContentType is not null)
+            content.Headers.TryAddWithoutValidation("Content-Type", recorded.ContentType);
 
         return request;
     }
@@ -139,56 +172,12 @@ internal static class ServerHttpResponseRunner
     private static object CreateResult(MethodInfo method, object output)
     {
         if (method.ReturnType == typeof(Task))
-        {
             return Task.CompletedTask;
-        }
 
         return typeof(Task)
             .GetMethods(BindingFlags.Public | BindingFlags.Static)
             .Single(m => m.Name == nameof(Task.FromResult))
             .MakeGenericMethod(method.ReturnType.GetGenericArguments()[0])
             .Invoke(null, [output])!;
-    }
-
-    private static string ResolveOwningOperation(
-        string shapeId,
-        JsonObject shapes,
-        out bool isError
-    )
-    {
-        var node =
-            shapes[shapeId] as JsonObject
-            ?? throw new InvalidOperationException($"Shape {shapeId} not found in model.");
-        if ((string?)node["type"] == "operation")
-        {
-            isError = false;
-            return shapeId;
-        }
-
-        foreach (var (id, shape) in shapes)
-        {
-            if (shape is not JsonObject obj || (string?)obj["type"] != "operation")
-                continue;
-            if ((string?)(obj["output"] as JsonObject)?["target"] == shapeId)
-            {
-                isError = false;
-                return id;
-            }
-            var errors = obj["errors"] as JsonArray;
-            if (errors is null)
-                continue;
-            foreach (var error in errors)
-            {
-                if ((string?)(error as JsonObject)?["target"] == shapeId)
-                {
-                    isError = true;
-                    return id;
-                }
-            }
-        }
-
-        throw new InvalidOperationException(
-            $"No operation references response shape {shapeId}; cannot drive the server response test."
-        );
     }
 }

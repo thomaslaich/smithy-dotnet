@@ -19,7 +19,7 @@ internal static class HttpResponseRunner
     {
         var operation = ResolveOwningOperation(testCase.ShapeId, modelShapes, out var isError);
         var (clientType, method) = ConformanceClients.ResolveOperation(operation);
-        var input = EmptyInput.Build(method.GetParameters()[0].ParameterType);
+        var input = MinimalValue.Input(method.GetParameters()[0].ParameterType);
 
         var handler = new RecordingHttpMessageHandler(_ => BuildResponse(testCase));
         using var httpClient = new HttpClient(handler);

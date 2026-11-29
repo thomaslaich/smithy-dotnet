@@ -1,8 +1,11 @@
 using System.Reflection;
-using System.Text.Json.Nodes;
 
-namespace RestJson1.Conformance;
+namespace Conformance.Shared;
 
+/// <summary>
+/// Runs one httpRequestTests case against the generated server: sends the case's request and
+/// compares the input the handler receives with the case's <c>params</c>.
+/// </summary>
 internal static class ServerHttpRequestRunner
 {
     public static async Task RunAsync(HttpRequestTestCase testCase)
@@ -10,13 +13,15 @@ internal static class ServerHttpRequestRunner
         object? capturedInput = null;
         MethodInfo? capturedMethod = null;
 
-        await using var host = await RestJsonServerHost
+        await using var host = await ServerHost
             .StartAsync(
-                testCase.OperationName,
+                testCase.ShapeId,
+                testCase.Protocol,
                 (method, args) =>
                 {
                     capturedMethod = method;
                     capturedInput = args?.FirstOrDefault(arg => arg is not CancellationToken);
+                    // Compared inside the handler, while a streaming member can still be read.
                     return CreateSuccessfulResult(
                         method,
                         async () =>
@@ -38,10 +43,7 @@ internal static class ServerHttpRequestRunner
             )
             .ConfigureAwait(false);
 
-        using var request = ServerConformanceRequestFactory.FromTestCase(
-            testCase,
-            host.Client.BaseAddress!
-        );
+        using var request = ServerRequestFactory.FromTestCase(testCase, host.Client.BaseAddress!);
         using var response = await host.Client.SendAsync(request).ConfigureAwait(false);
         var responseBody = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         Assert.True(
@@ -49,8 +51,8 @@ internal static class ServerHttpRequestRunner
             $"Server returned {(int)response.StatusCode} for {testCase.Id}.\n{responseBody}"
         );
 
-        // A request the server rejected before dispatch never reaches the handler, so report what it
-        // was rejected with rather than a bare null.
+        // A request the server rejected before dispatch never reaches the handler, so report what
+        // it was rejected with rather than a bare null.
         Assert.True(
             capturedMethod is not null,
             $"Handler was not reached for {testCase.Id}; server answered "
@@ -62,12 +64,10 @@ internal static class ServerHttpRequestRunner
     private static object CreateSuccessfulResult(MethodInfo method, Func<Task> assertInput)
     {
         if (method.ReturnType == typeof(Task))
-        {
             return assertInput();
-        }
 
         var resultType = method.ReturnType.GetGenericArguments()[0];
-        var result = ConformanceObjectFactory.BuildDefault(resultType);
+        var result = MinimalValue.Output(resultType);
         return typeof(ServerHttpRequestRunner)
             .GetMethod(nameof(AssertThenReturnAsync), BindingFlags.NonPublic | BindingFlags.Static)!
             .MakeGenericMethod(resultType)
