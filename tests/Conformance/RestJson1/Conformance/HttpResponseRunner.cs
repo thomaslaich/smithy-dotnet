@@ -364,6 +364,17 @@ internal static class ResponseAssertions
 
     private static ShapeKind? GetSchemaKind(Type type) => GetSchema(type)?.Kind;
 
+    /// <summary>The modeled member name of the case a union value holds.</summary>
+    private static string UnionCaseName(Schema schema, object value)
+    {
+        var caseOf = schema
+            .GetType()
+            .GetMethods()
+            .Single(m => m.Name == "CaseOf" && m.GetParameters().Length == 1);
+        var index = (int)caseOf.Invoke(schema, [value])!;
+        return ((IUnionSchema)schema).Cases[index].Name;
+    }
+
     public static void AssertEquivalent(JsonNode? expected, object actual, string ownerLabel)
     {
         // A missing `params` field on the test case means "no expected output" — the operation
@@ -477,8 +488,9 @@ internal static class ResponseAssertions
             var obj = expected.AsObject();
             Assert.Single(obj);
             var (memberName, inner) = obj.First();
-            var pascal = char.ToUpperInvariant(memberName[0]) + memberName[1..];
-            Assert.Equal(pascal, actualType.Name);
+            // A case class is not always named after its member (`value` becomes `ValueCase`),
+            // so the union's schema says which member the value holds.
+            Assert.Equal(memberName, UnionCaseName(GetSchema(actualType)!, actual));
             var valueProp = actualType.GetProperty("Value")!;
             AssertEqual(inner, valueProp.GetValue(actual), $"{path}.{memberName}");
             return;
@@ -587,11 +599,18 @@ internal static class ResponseAssertions
         var ctor = type.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
             .OrderByDescending(c => c.GetParameters().Length)
             .FirstOrDefault();
-        if (ctor is null)
+        if (actual is SmithyUnit)
         {
             // A unit union case: its only value is the empty object.
             Assert.True(
                 expected.Count == 0,
+                $"[{path}] expected {expected.ToJsonString()}, got a unit."
+            );
+            return;
+        }
+        if (ctor is null)
+        {
+            Assert.Fail(
                 $"[{path}] cannot compare {expected.ToJsonString()} with {type.FullName}, which has no public constructor."
             );
             return;
@@ -651,6 +670,7 @@ internal static class ResponseAssertions
         var ctor = type.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
             .OrderByDescending(c => c.GetParameters().Length)
             .First();
+        var used = new HashSet<string>(StringComparer.Ordinal);
         foreach (var p in ctor.GetParameters())
         {
             var propName = p.Name!;
@@ -667,6 +687,7 @@ internal static class ResponseAssertions
             if (memberName is null)
                 continue;
 
+            used.Add(memberName);
             var actualValue = prop.GetValue(actual);
             if (actualValue is Stream stream)
             {
@@ -679,6 +700,12 @@ internal static class ResponseAssertions
                 schema?.GetMember(memberName)?.MemberTraits.ContainsKey(HttpPayloadTraitId) == true;
             AssertEqual(expected[memberName], actualValue, $"{path}.{memberName}", rawBlob);
         }
+
+        var unused = expected.Select(kv => kv.Key).Where(key => !used.Contains(key)).ToList();
+        Assert.True(
+            unused.Count == 0,
+            $"[{path}] expected members {string.Join(", ", unused)} match no property of {type.FullName}."
+        );
     }
 
     /// <summary>
@@ -853,16 +880,25 @@ internal static class ResponseAssertions
             || actual is decimal
         )
         {
-            // Integers compare exactly: through a double, 1234567890123456789 and
-            // 1234567890123456790 are the same value.
+            // Integers compare exactly, as decimals: through a double, 1234567890123456789 and
+            // 1234567890123456790 are the same value, and so are long.MaxValue and one past it.
             if (
                 actual is int or long or short or byte or sbyte
-                && expected.TryGetValue<long>(out var expectedInteger)
+                && expected.GetValueKind() == System.Text.Json.JsonValueKind.Number
             )
             {
+                Assert.True(
+                    decimal.TryParse(
+                        expected.ToJsonString(),
+                        System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var expectedInteger
+                    ),
+                    $"[{path}] expected {expected.ToJsonString()} is out of range."
+                );
                 Assert.Equal(
                     expectedInteger,
-                    Convert.ToInt64(actual, System.Globalization.CultureInfo.InvariantCulture)
+                    Convert.ToDecimal(actual, System.Globalization.CultureInfo.InvariantCulture)
                 );
                 return;
             }
