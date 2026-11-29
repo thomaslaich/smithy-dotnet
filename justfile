@@ -77,7 +77,8 @@ refresh-examples:
     # smithy build, the second picks it up via the static <Protobuf> glob and compiles
     # it with Grpc.Tools. (MSBuild evaluates Protobuf_Compile's item condition at
     # graph-build time, before dynamic items added inside target bodies are visible.)
-    dotnet build examples/examples.slnx --verbosity minimal >/dev/null 2>&1 || true
+    # Errors from the first pass are expected; its output stays visible so a hang shows where.
+    dotnet build examples/examples.slnx --verbosity minimal || true
     dotnet build examples/examples.slnx --verbosity minimal
 
 # Scaffold and build every `dotnet new` template combination against the packed packages.
