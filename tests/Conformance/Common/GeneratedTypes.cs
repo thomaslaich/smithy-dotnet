@@ -1,4 +1,4 @@
-namespace RpcV2.Conformance;
+namespace Conformance.Shared;
 
 /// <summary>
 /// Picks the generated type for a Smithy shape when several fixture services generate types of

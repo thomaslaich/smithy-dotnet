@@ -1,11 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace AwsJson.Conformance;
+namespace Conformance.Shared;
 
 /// <summary>
 /// Minimal reader over the assembled Smithy AST (model.json) — exposes operation traits used by
-/// the conformance suite (httpRequestTests, httpResponseTests). We deliberately don't model the
+/// the conformance suite (httpRequestTests, httpResponseTests, httpMalformedRequestTests). We
+/// deliberately don't model the
 /// full AST; we only project the bits the runner needs.
 /// </summary>
 internal sealed class SmithyTestModel
@@ -26,7 +27,7 @@ internal sealed class SmithyTestModel
         {
             throw new FileNotFoundException(
                 $"smithy-model.json not found beside test assembly at {path}. "
-                    + "Make sure AwsJson.Conformance.csproj copies it to output."
+                    + "Make sure the suite copies it to output (tests/Conformance/Directory.Build.targets)."
             );
         }
         var root = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
@@ -47,7 +48,34 @@ internal sealed class SmithyTestModel
             {
                 if (node is not JsonObject c || (string?)c["protocol"] != protocol)
                     continue;
-                yield return HttpRequestTestCase.From(id, c);
+                yield return HttpRequestTestCase.From(id, c, traits);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Malformed-request cases, already expanded: a case carrying <c>testParameters</c> stands for
+    /// one run per value, so expansion belongs here rather than in every caller.
+    /// </summary>
+    public IEnumerable<HttpMalformedRequestTestCase> EnumerateHttpMalformedRequestTests(
+        string protocol
+    )
+    {
+        foreach (var (id, shape) in shapes)
+        {
+            if (shape is not JsonObject obj || (string?)obj["type"] != "operation")
+                continue;
+            var arr =
+                (obj["traits"] as JsonObject)?["smithy.test#httpMalformedRequestTests"]
+                as JsonArray;
+            if (arr is null)
+                continue;
+            foreach (var node in arr)
+            {
+                if (node is not JsonObject c || (string?)c["protocol"] != protocol)
+                    continue;
+                foreach (var expanded in HttpMalformedRequestTestCase.Expand(id, c))
+                    yield return expanded;
             }
         }
     }
@@ -101,7 +129,11 @@ internal sealed record HttpRequestTestCase(
 
     public bool AppliesToServer => AppliesTo is "server" or "both";
 
-    public static HttpRequestTestCase From(string shapeId, JsonObject c) =>
+    public static HttpRequestTestCase From(
+        string shapeId,
+        JsonObject c,
+        JsonObject? operationTraits
+    ) =>
         new(
             shapeId,
             (string)c["id"]!,
@@ -118,8 +150,30 @@ internal sealed record HttpRequestTestCase(
             (string?)c["host"],
             (string?)c["resolvedHost"],
             c["params"],
-            (string?)c["appliesTo"] ?? "both"
+            ResolveAppliesTo(c, operationTraits)
         );
+
+    private static string ResolveAppliesTo(JsonObject testCase, JsonObject? operationTraits)
+    {
+        if ((string?)testCase["appliesTo"] is { } appliesTo)
+            return appliesTo;
+
+        // Some upstream fixtures predate appliesTo but describe behavior that only an outgoing
+        // client request can observe. An omitted empty query list is indistinguishable from null
+        // to a server, and request-compression fixtures intentionally omit the wire body because
+        // they assert SDK-side compression behavior.
+        if (
+            operationTraits?["smithy.api#tags"] is JsonArray tags
+            && tags.Any(tag => (string?)tag == "client-only")
+        )
+        {
+            return "client";
+        }
+        if (operationTraits?.ContainsKey("smithy.api#requestCompression") == true)
+            return "client";
+
+        return "both";
+    }
 
     private static IReadOnlyList<string> ReadStringList(JsonObject c, string key) =>
         c[key] is JsonArray a ? [.. a.Select(n => (string)n!)] : [];

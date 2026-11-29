@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 
-namespace RestXml.Conformance;
+namespace Conformance.Shared;
 
 /// <summary>
 /// HTTP handler that records the outgoing request (method, URI, headers, body) and returns a

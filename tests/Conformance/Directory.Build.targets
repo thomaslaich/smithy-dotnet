@@ -1,0 +1,23 @@
+<Project>
+  <!-- ProjectReference doesn't auto-import the .targets file; do so explicitly. -->
+  <Import Project="$(MSBuildThisFileDirectory)../../packages/NSmithy.MSBuild/Targets/NSmithy.MSBuild.targets" />
+
+  <!--
+    Expose the assembled smithy model so the harness can read the protocol-test traits. This has to
+    run after smithy build, which writes model.json, and before CopyFilesToOutputDirectory.
+  -->
+  <Target
+    Name="_CopySmithyModelJsonToOutput"
+    DependsOnTargets="GenerateSmithyCode"
+    BeforeTargets="AssignTargetPaths;CopyFilesToOutputDirectory"
+  >
+    <ItemGroup>
+      <Content
+        Include="$(SmithyBuildOutputPath)source/model/model.json"
+        Link="smithy-model.json"
+        CopyToOutputDirectory="PreserveNewest"
+        Visible="false"
+      />
+    </ItemGroup>
+  </Target>
+</Project>
