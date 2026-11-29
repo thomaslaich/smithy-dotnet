@@ -10,4 +10,9 @@
     <ProjectReference Include="../../../packages/NSmithy.Protocols.RestJson/NSmithy.Protocols.RestJson.csproj" />
     <ProjectReference Include="../../../packages/NSmithy.Protocols.RestXml/NSmithy.Protocols.RestXml.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- No httpRequestTests here, so no protocol body comparison for the runner to call. -->
+    <Compile Remove="../Common/HttpRequestRunner.cs" />
+  </ItemGroup>
 </Project>

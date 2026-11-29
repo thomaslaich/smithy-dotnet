@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 
-namespace RpcV2Json.Conformance;
+namespace Conformance.Shared;
 
 /// <summary>
 /// Compares JSON bodies by structure: property order and whitespace are ignored, and numbers are
