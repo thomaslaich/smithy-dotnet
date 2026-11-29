@@ -50,7 +50,8 @@ test:
     # The golden tests format their output with the formatters pinned in dotnet-tools.json.
     dotnet tool restore
     cd codegen && gradle test
-    dotnet test NSmithy.slnx --configuration Release --no-build --disable-build-servers
+    # A test that hangs fails the run after 5 minutes and names itself, instead of stalling CI.
+    dotnet test NSmithy.slnx --configuration Release --no-build --disable-build-servers --blame-hang-timeout 5m
 
 # Publish and execute a representative typed REST operation as a native binary. This guards the
 
@@ -76,7 +77,8 @@ refresh-examples:
     # smithy build, the second picks it up via the static <Protobuf> glob and compiles
     # it with Grpc.Tools. (MSBuild evaluates Protobuf_Compile's item condition at
     # graph-build time, before dynamic items added inside target bodies are visible.)
-    dotnet build examples/examples.slnx --verbosity minimal >/dev/null 2>&1 || true
+    # Errors from the first pass are expected; its output stays visible so a hang shows where.
+    dotnet build examples/examples.slnx --verbosity minimal || true
     dotnet build examples/examples.slnx --verbosity minimal
 
 # Scaffold and build every `dotnet new` template combination against the packed packages.
@@ -95,6 +97,7 @@ smoke-templates-sdk11:
 smoke-smithy-cli:
     bash packages/NSmithy.SmithyCli/smoke-test.sh
 
+# Everything CI checks, in one go. CI runs the same recipes as parallel jobs (.github/workflows/validate.yml).
 ci: check-format build test aot-smoke pack refresh-examples smoke-templates smoke-templates-sdk11 smoke-smithy-cli
 
 # The examples pin the fixed `0.0.0-SNAPSHOT` dev version permanently, while a release build packs
