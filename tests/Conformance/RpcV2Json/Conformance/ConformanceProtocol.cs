@@ -1,5 +1,3 @@
-using RpcV2Json.Conformance;
-
 namespace RpcV2.Conformance;
 
 /// <summary>The format-specific parts of this suite's shared RPC v2 harness.</summary>

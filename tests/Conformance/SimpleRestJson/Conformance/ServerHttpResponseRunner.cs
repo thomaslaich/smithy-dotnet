@@ -14,7 +14,7 @@ internal static class ServerHttpResponseRunner
             out var isError
         );
         var localOpName = owningOperation.Split('#')[^1];
-        var (clientType, clientMethod) = ConformanceClients.ResolveOperation(localOpName + "Async");
+        var (clientType, clientMethod) = ConformanceClients.ResolveOperation(owningOperation);
         var inputType = clientMethod.GetParameters()[0].ParameterType;
         var outputType = clientMethod.ReturnType.GetGenericArguments()[0];
 

@@ -9,6 +9,7 @@ public sealed class HttpResponseConformanceTests
     public static IEnumerable<object[]> ExecutableCases() =>
         Model
             .EnumerateHttpResponseTests(RestJson1Allowlist.Protocol)
+            .Where(tc => tc.AppliesToClient)
             .Where(tc => RestJson1Allowlist.ExecutableResponseCases.Contains(tc.Id))
             .Where(tc => !RestJson1Allowlist.KnownResponseParamGaps.Contains(tc.Id))
             .Select(tc => new object[] { tc.Id });

@@ -18,7 +18,10 @@ public sealed class HttpRequestConformanceTests
         var testCase = Model
             .EnumerateHttpRequestTests(AwsJsonAllowlist.Protocol)
             .Single(tc => tc.Id == caseId);
-        await HttpRequestRunner.RunAsync(testCase);
+        await HttpRequestRunner.RunAsync(
+            testCase,
+            MachineLearningEndpointInterceptor.For(testCase)
+        );
     }
 
     [Fact]

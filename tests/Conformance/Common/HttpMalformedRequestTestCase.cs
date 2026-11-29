@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace RestJson1.Conformance;
+namespace Conformance.Shared;
 
 /// <summary>
 /// One <c>smithy.test#httpMalformedRequestTests</c> case: a request the model forbids, and the

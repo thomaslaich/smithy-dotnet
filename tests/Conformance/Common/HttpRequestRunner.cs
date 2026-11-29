@@ -2,36 +2,22 @@ using System.Reflection;
 using System.Text.Json.Nodes;
 using NSmithy.Client;
 
-namespace RpcV2.Conformance;
+namespace Conformance.Shared;
 
 /// <summary>
-/// Drives a single httpRequestTests case end-to-end:
-///   1. resolves the operation's input type from the generated client surface;
-///   2. binds the case's {@code params} into an instance via {@link ParamBinder};
-///   3. invokes the operation through a {@link RecordingHttpMessageHandler};
-///   4. asserts the captured wire request matches the expected method/uri/headers/body.
+/// Runs one httpRequestTests case: binds its <c>params</c> into the operation's input, calls the
+/// generated client through a <see cref="RecordingHttpMessageHandler"/>, and compares the request
+/// it sent. The body comparison is the protocol's, in the suite's own <c>RequestBody</c>.
 /// </summary>
 internal static class HttpRequestRunner
 {
-    /// <summary>
-    /// The fixture's <c>host</c>, so a host prefix (<c>@endpoint</c>) lands where
-    /// <c>resolvedHost</c> expects it.
-    /// </summary>
-    private static Uri ResolveEndpoint(HttpRequestTestCase testCase)
-    {
-        if (string.IsNullOrWhiteSpace(testCase.Host))
-        {
-            return new Uri("http://localhost");
-        }
+    /// <summary>The token the protocol tests expect for an <c>@idempotencyToken</c> member.</summary>
+    private const string DefaultIdempotencyToken = "00000000-0000-4000-8000-000000000000";
 
-        return
-            testCase.Host.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-            || testCase.Host.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-            ? new Uri(testCase.Host)
-            : new Uri("http://" + testCase.Host);
-    }
-
-    public static async Task RunAsync(HttpRequestTestCase testCase)
+    public static async Task RunAsync(
+        HttpRequestTestCase testCase,
+        IClientInterceptor? interceptor = null
+    )
     {
         var (clientType, method) = ConformanceClients.ResolveOperation(testCase.ShapeId);
         var inputType = method.GetParameters()[0].ParameterType;
@@ -39,7 +25,13 @@ internal static class HttpRequestRunner
 
         var handler = new RecordingHttpMessageHandler(_ => RecordingHttpMessageHandler.EmptyOk());
         using var httpClient = new HttpClient(handler);
-        var client = ConformanceClients.Build(clientType, httpClient, ResolveEndpoint(testCase));
+        var client = ConformanceClients.Build(
+            clientType,
+            httpClient,
+            ResolveEndpoint(testCase),
+            static () => DefaultIdempotencyToken,
+            interceptor
+        );
 
         try
         {
@@ -48,9 +40,8 @@ internal static class HttpRequestRunner
         }
         catch (TargetInvocationException tie) when (tie.InnerException is not null)
         {
-            // The output deserializer often fails because EmptyOk() returns no body, but the
-            // outgoing request was still captured before the response was processed. Only
-            // re-throw if no request was captured (i.e. the call failed before sending).
+            // Reading the empty response often fails, but the request was captured first. Only a
+            // failure before sending is the test's concern.
             if (handler.Captured is null)
                 throw tie.InnerException;
         }
@@ -64,6 +55,22 @@ internal static class HttpRequestRunner
             handler.Captured
             ?? throw new InvalidOperationException("Client did not send any HTTP request.");
         RequestAssertions.Assert(testCase, captured);
+    }
+
+    /// <summary>
+    /// The fixture's <c>host</c>, so a host prefix (<c>@endpoint</c>) lands where
+    /// <c>resolvedHost</c> expects it.
+    /// </summary>
+    private static Uri ResolveEndpoint(HttpRequestTestCase testCase)
+    {
+        if (string.IsNullOrWhiteSpace(testCase.Host))
+            return new Uri("http://localhost");
+
+        return
+            testCase.Host.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || testCase.Host.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            ? new Uri(testCase.Host)
+            : new Uri("http://" + testCase.Host);
     }
 }
 
@@ -80,8 +87,8 @@ internal static class RequestAssertions
         if (expected.ResolvedHost is not null)
             Xunit.Assert.Equal(expected.ResolvedHost, actual.RequestUri.Host);
 
-        // Query parameters: expected.QueryParams is a list of "k=v" strings (URL-encoded).
-        // Compare as multisets (order doesn't matter per the smithy.test spec).
+        // The expected query is the uri's own plus queryParams, compared as a multiset: the
+        // smithy.test spec leaves the order open.
         var expectedQuery = NormalizeQueryParams(expected.QueryParams)
             .Concat(NormalizeQueryParams(QuerySplit(QueryOf(expected.Uri))))
             .OrderBy(s => s, StringComparer.Ordinal)
@@ -115,7 +122,16 @@ internal static class RequestAssertions
                         + $"Sent headers: {string.Join(", ", actual.Headers.Keys)}"
                 );
             }
-            Xunit.Assert.Equal(value, string.Join(",", values));
+            var actualValue = string.Join(",", values);
+            // A coding list may be spaced either way: `gzip, br` and `gzip,br` are one value.
+            if (
+                string.Equals(name, "Content-Encoding", StringComparison.OrdinalIgnoreCase)
+                && EqualHeaderTokenList(value, actualValue)
+            )
+            {
+                continue;
+            }
+            Xunit.Assert.Equal(value, actualValue);
         }
         foreach (var name in expected.RequireHeaders)
             Xunit.Assert.True(
@@ -128,7 +144,9 @@ internal static class RequestAssertions
                 $"Header '{name}' was forbidden but present."
             );
 
-        ConformanceProtocol.AssertBody(expected.Body, actual.Body);
+        // A case without a body makes no claim about it.
+        if (expected.Body is not null)
+            RequestBody.Assert(expected, actual.Body);
     }
 
     private static string PathOf(string uri)
@@ -148,13 +166,23 @@ internal static class RequestAssertions
             ? []
             : query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries);
 
+    private static bool EqualHeaderTokenList(string expected, string actual)
+    {
+        static string[] Split(string value) =>
+            value.Split(
+                ',',
+                StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries
+            );
+
+        return Split(expected).SequenceEqual(Split(actual), StringComparer.Ordinal);
+    }
+
     private static IEnumerable<string> NormalizeQueryParams(IEnumerable<string> entries) =>
         entries.Select(NormalizeQueryParam);
 
+    /// <summary>A fixture may write a query entry unencoded, so both sides are decoded.</summary>
     private static string NormalizeQueryParam(string entry)
     {
-        // Smithy expected entries may use unencoded characters; URL decode both sides for
-        // comparison.
         var eq = entry.IndexOf('=');
         if (eq < 0)
             return Uri.UnescapeDataString(entry);
