@@ -218,15 +218,36 @@ internal static class HttpResponseRunner
         return ctx.Create(p).WriteState == NullabilityState.Nullable;
     }
 
-    private static ShapeKind? GetSchemaKind(Type type)
+    private static ShapeKind? GetSchemaKind(Type type) => FindSchema(type)?.Kind;
+
+    /// <summary>
+    /// The functional schema on a type's generated companion <c>{Type}Schema</c> class. A union
+    /// case is a nested record deriving from its union, so its base types are searched too:
+    /// without that a union case read as a structure and none of its value was compared.
+    /// </summary>
+    private static Schema? FindSchema(Type type)
     {
-        // The functional schema lives on the generated companion `{Type}Schema` class.
-        var schemaType = type.Assembly.GetType($"{type.Namespace}.Schemas.{type.Name}Schema");
-        var schemaProp = schemaType?.GetProperty(
-            "Schema",
-            BindingFlags.Public | BindingFlags.Static
-        );
-        return (schemaProp?.GetValue(null) as Schema)?.Kind;
+        for (var t = type; t is not null && t != typeof(object); t = t.BaseType)
+        {
+            // A nested type, such as a union case, has no companion of its own, and its simple
+            // name may be another shape's (a `pizza` case beside a `Pizza` structure).
+            if (t.IsNested)
+            {
+                continue;
+            }
+
+            var schemaType = t.Assembly.GetType($"{t.Namespace}.Schemas.{t.Name}Schema");
+            var schemaProp = schemaType?.GetProperty(
+                "Schema",
+                BindingFlags.Public | BindingFlags.Static
+            );
+            if (schemaProp?.GetValue(null) is Schema schema)
+            {
+                return schema;
+            }
+        }
+
+        return null;
     }
 }
 
@@ -311,18 +332,48 @@ internal static class ResponseAssertions
 {
     private static readonly ShapeId HttpPayloadTraitId = ShapeId.Parse("smithy.api#httpPayload");
 
+    /// <summary>
+    /// The functional schema on a type's generated companion <c>{Type}Schema</c> class. A union
+    /// case is a nested record deriving from its union, so its base types are searched too:
+    /// without that a union case read as a structure and none of its value was compared.
+    /// </summary>
     private static Schema? GetSchema(Type type)
     {
-        // The functional schema lives on the generated companion `{Type}Schema` class.
-        var schemaType = type.Assembly.GetType($"{type.Namespace}.Schemas.{type.Name}Schema");
-        var schemaProp = schemaType?.GetProperty(
-            "Schema",
-            BindingFlags.Public | BindingFlags.Static
-        );
-        return schemaProp?.GetValue(null) as Schema;
+        for (var t = type; t is not null && t != typeof(object); t = t.BaseType)
+        {
+            // A nested type, such as a union case, has no companion of its own, and its simple
+            // name may be another shape's (a `pizza` case beside a `Pizza` structure).
+            if (t.IsNested)
+            {
+                continue;
+            }
+
+            var schemaType = t.Assembly.GetType($"{t.Namespace}.Schemas.{t.Name}Schema");
+            var schemaProp = schemaType?.GetProperty(
+                "Schema",
+                BindingFlags.Public | BindingFlags.Static
+            );
+            if (schemaProp?.GetValue(null) is Schema schema)
+            {
+                return schema;
+            }
+        }
+
+        return null;
     }
 
     private static ShapeKind? GetSchemaKind(Type type) => GetSchema(type)?.Kind;
+
+    /// <summary>The modeled member name of the case a union value holds.</summary>
+    private static string UnionCaseName(Schema schema, object value)
+    {
+        var caseOf = schema
+            .GetType()
+            .GetMethods()
+            .Single(m => m.Name == "CaseOf" && m.GetParameters().Length == 1);
+        var index = (int)caseOf.Invoke(schema, [value])!;
+        return ((IUnionSchema)schema).Cases[index].Name;
+    }
 
     public static void AssertEquivalent(JsonNode? expected, object actual, string ownerLabel)
     {
@@ -437,8 +488,9 @@ internal static class ResponseAssertions
             var obj = expected.AsObject();
             Assert.Single(obj);
             var (memberName, inner) = obj.First();
-            var pascal = char.ToUpperInvariant(memberName[0]) + memberName[1..];
-            Assert.Equal(pascal, actualType.Name);
+            // A case class is not always named after its member (`value` becomes `ValueCase`),
+            // so the union's schema says which member the value holds.
+            Assert.Equal(memberName, UnionCaseName(GetSchema(actualType)!, actual));
             var valueProp = actualType.GetProperty("Value")!;
             AssertEqual(inner, valueProp.GetValue(actual), $"{path}.{memberName}");
             return;
@@ -546,7 +598,25 @@ internal static class ResponseAssertions
         var schema = GetSchema(type) as IStructSchema;
         var ctor = type.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
             .OrderByDescending(c => c.GetParameters().Length)
-            .First();
+            .FirstOrDefault();
+        if (actual is SmithyUnit)
+        {
+            // A unit union case: its only value is the empty object.
+            Assert.True(
+                expected.Count == 0,
+                $"[{path}] expected {expected.ToJsonString()}, got a unit."
+            );
+            return;
+        }
+        if (ctor is null)
+        {
+            Assert.Fail(
+                $"[{path}] cannot compare {expected.ToJsonString()} with {type.FullName}, which has no public constructor."
+            );
+            return;
+        }
+
+        var used = new HashSet<string>(StringComparer.Ordinal);
         foreach (var p in ctor.GetParameters())
         {
             // Generated records carry PascalCase constructor parameters, while a test
@@ -576,10 +646,21 @@ internal static class ResponseAssertions
                 continue;
             }
 
+            used.Add(memberName);
+
             var rawBlob =
                 schema?.GetMember(memberName)?.MemberTraits.ContainsKey(HttpPayloadTraitId) == true;
             AssertEqual(expected[memberName], actualValue, $"{path}.{memberName}", rawBlob);
         }
+
+        // A member the fixture expects but no generated property matched is a mismatch, not
+        // "omitted": skipping it let a union case, whose fixture key names the variant, pass
+        // without any comparison.
+        var unused = expected.Select(kv => kv.Key).Where(key => !used.Contains(key)).ToList();
+        Assert.True(
+            unused.Count == 0,
+            $"[{path}] expected members {string.Join(", ", unused)} match no property of {type.FullName}."
+        );
     }
 
     private static async Task AssertStructureAsync(JsonObject expected, object actual, string path)
@@ -589,6 +670,7 @@ internal static class ResponseAssertions
         var ctor = type.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
             .OrderByDescending(c => c.GetParameters().Length)
             .First();
+        var used = new HashSet<string>(StringComparer.Ordinal);
         foreach (var p in ctor.GetParameters())
         {
             var propName = p.Name!;
@@ -605,6 +687,7 @@ internal static class ResponseAssertions
             if (memberName is null)
                 continue;
 
+            used.Add(memberName);
             var actualValue = prop.GetValue(actual);
             if (actualValue is Stream stream)
             {
@@ -617,6 +700,12 @@ internal static class ResponseAssertions
                 schema?.GetMember(memberName)?.MemberTraits.ContainsKey(HttpPayloadTraitId) == true;
             AssertEqual(expected[memberName], actualValue, $"{path}.{memberName}", rawBlob);
         }
+
+        var unused = expected.Select(kv => kv.Key).Where(key => !used.Contains(key)).ToList();
+        Assert.True(
+            unused.Count == 0,
+            $"[{path}] expected members {string.Join(", ", unused)} match no property of {type.FullName}."
+        );
     }
 
     /// <summary>
@@ -791,6 +880,29 @@ internal static class ResponseAssertions
             || actual is decimal
         )
         {
+            // Integers compare exactly, as decimals: through a double, 1234567890123456789 and
+            // 1234567890123456790 are the same value, and so are long.MaxValue and one past it.
+            if (
+                actual is int or long or short or byte or sbyte
+                && expected.GetValueKind() == System.Text.Json.JsonValueKind.Number
+            )
+            {
+                Assert.True(
+                    decimal.TryParse(
+                        expected.ToJsonString(),
+                        System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        out var expectedInteger
+                    ),
+                    $"[{path}] expected {expected.ToJsonString()} is out of range."
+                );
+                Assert.Equal(
+                    expectedInteger,
+                    Convert.ToDecimal(actual, System.Globalization.CultureInfo.InvariantCulture)
+                );
+                return;
+            }
+
             var actualNum = Convert.ToDouble(
                 actual,
                 System.Globalization.CultureInfo.InvariantCulture
