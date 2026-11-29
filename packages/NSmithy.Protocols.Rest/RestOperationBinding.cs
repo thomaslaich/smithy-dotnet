@@ -84,11 +84,12 @@ public sealed class RestOperationBinding<TInput, TOutput, TInputBuilder, TOutput
         var successStatusCode = http.TryGetValue("code", out var codeDoc)
             ? (int)codeDoc.AsNumber()
             : 200;
+        // A synthetic unit models no body at all, which is not the same as a structure the model
+        // declares with no members: that one still has a body, an empty object.
         var outputIsUnit =
-            typeof(TOutput) == typeof(SmithyUnit) || operation.Output.Resolved is UnitSchema;
-
-        // A synthetic unit is an input that models no body at all, which is not the same as a
-        // structure the model declares with no members: that one still has a body, an empty object.
+            typeof(TOutput) == typeof(SmithyUnit)
+            || operation.Output.Resolved is UnitSchema
+            || Schemas.IsSyntheticUnit(operation.Output);
         var inputIsUnit =
             typeof(TInput) == typeof(SmithyUnit)
             || operation.Input.Resolved is UnitSchema
