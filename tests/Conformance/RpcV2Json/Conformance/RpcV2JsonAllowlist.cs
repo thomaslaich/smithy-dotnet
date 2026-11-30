@@ -13,11 +13,6 @@ internal static class RpcV2JsonAllowlist
         StringComparer.Ordinal
     )
     {
-        // Blobs nested in lists and maps. Untriaged.
-        "RpcV2JsonListOfListsSerialize",
-        "RpcV2JsonListOfMapsSerialize",
-        "RpcV2JsonMapOfListsSerialize",
-        "RpcV2JsonMapOfMapsSerialize",
         // bigDecimal values beyond C# decimal precision.
         "RpcV2JsonScalarMembersArbitraryPrecision",
         // Idempotency tokens: the runner does not inject the fixture's token provider.
@@ -34,11 +29,6 @@ internal static class RpcV2JsonAllowlist
         // Their vendorParams give the error code, which modeled errors do not expose.
         "RpcV2JsonQueryCompatCustomCodeError",
         "RpcV2JsonQueryCompatNoCustomCodeError",
-        // Blobs nested in lists and maps. Untriaged.
-        "RpcV2JsonListOfListsDeserialize",
-        "RpcV2JsonListOfMapsDeserialize",
-        "RpcV2JsonMapOfListsDeserialize",
-        "RpcV2JsonMapOfMapsDeserialize",
     };
 
     /// <summary>Server-request cases the generated server fails today.</summary>
@@ -46,11 +36,6 @@ internal static class RpcV2JsonAllowlist
         StringComparer.Ordinal
     )
     {
-        // Blobs nested in lists and maps. Untriaged.
-        "RpcV2JsonListOfListsSerialize",
-        "RpcV2JsonListOfMapsSerialize",
-        "RpcV2JsonMapOfListsSerialize",
-        "RpcV2JsonMapOfMapsSerialize",
         // @requestCompression: the runner compares the compressed body as JSON.
         "RpcV2JsonRequestCompressionGzip",
         // Empty and missing bodies. Untriaged.
@@ -65,11 +50,6 @@ internal static class RpcV2JsonAllowlist
     {
         // @awsQueryCompatible servers must send the error's awsQuery code in `x-amzn-query-error`.
         "RpcV2JsonQueryCompatCustomCodeError",
-        // Blobs nested in lists and maps. Untriaged.
-        "RpcV2JsonListOfListsDeserialize",
-        "RpcV2JsonListOfMapsDeserialize",
-        "RpcV2JsonMapOfListsDeserialize",
-        "RpcV2JsonMapOfMapsDeserialize",
         // bigDecimal values beyond C# decimal precision.
         "RpcV2JsonScalarMembersArbitraryPrecisionDeserialize",
     };
