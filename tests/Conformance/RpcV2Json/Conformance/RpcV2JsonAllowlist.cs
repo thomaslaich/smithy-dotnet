@@ -13,8 +13,6 @@ internal static class RpcV2JsonAllowlist
         StringComparer.Ordinal
     )
     {
-        // @awsQueryCompatible clients must send `x-amzn-query-mode: true`.
-        "RpcV2JsonQueryCompatSendsQueryModeHeader",
         // Document values. Untriaged: the runner cannot yet bind or compare `Document` params, so some may be runner gaps.
         "RpcV2JsonDocumentMembersArray",
         "RpcV2JsonDocumentMembersBoolean",

@@ -13,8 +13,6 @@ internal static class RpcV2CborAllowlist
         StringComparer.Ordinal
     )
     {
-        // @awsQueryCompatible clients must send `x-amzn-query-mode: true`.
-        "QueryCompatibleRpcV2CborSendsQueryModeHeader",
     };
 
     /// <summary>Client-response cases the generated client fails today.</summary>

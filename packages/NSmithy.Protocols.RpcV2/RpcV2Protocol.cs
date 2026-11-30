@@ -20,6 +20,11 @@ public abstract class RpcV2Protocol : IProtocol
     private const string InitialRequestEventType = "initial-request";
     private const string InitialResponseEventType = "initial-response";
 
+    private static readonly ShapeId AwsQueryCompatibleTrait = new(
+        "aws.protocols",
+        "awsQueryCompatible"
+    );
+
     private readonly IProjectionCodecFactory codecFactory;
     private readonly string contentType;
     private readonly string protocolHeader;
@@ -372,6 +377,8 @@ public abstract class RpcV2Protocol : IProtocol
         // The RPC v2 path is service-derived; the protocol owns this wire detail.
         private readonly string requestUri = RequestUri(service, operation.Id);
 
+        private readonly bool queryCompatible = service.HasTrait(AwsQueryCompatibleTrait);
+
         public bool StreamsRequestBody { get; } = Schemas.HasEventStreamMember(operation.Input);
 
         private readonly ModeledErrorSerializer serverErrors = ModeledErrorSerializer.Compile(
@@ -397,6 +404,11 @@ public abstract class RpcV2Protocol : IProtocol
             );
             message.ExpectStreamingResponse = response.IsStreaming;
             request.Write(message, input, cancellationToken);
+            if (queryCompatible)
+            {
+                // Tells the service that this client understands its awsQuery error codes.
+                message.Headers["x-amzn-query-mode"] = ["true"];
+            }
 
             // @requestCompression and @httpChecksumRequired both rewrite a buffered body, so they
             // have nothing to act on once the request is a live event stream.
