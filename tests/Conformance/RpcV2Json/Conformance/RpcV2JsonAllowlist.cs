@@ -15,10 +15,6 @@ internal static class RpcV2JsonAllowlist
     {
         // bigDecimal values beyond C# decimal precision.
         "RpcV2JsonScalarMembersArbitraryPrecision",
-        // Idempotency tokens: the runner does not inject the fixture's token provider.
-        "RpcV2JsonIdempotencyTokenAutoFill",
-        // @requestCompression: the runner compares the compressed body as JSON.
-        "RpcV2JsonRequestCompressionGzip",
     };
 
     /// <summary>Client-response cases the generated client fails today.</summary>
@@ -36,11 +32,6 @@ internal static class RpcV2JsonAllowlist
         StringComparer.Ordinal
     )
     {
-        // @requestCompression: the runner compares the compressed body as JSON.
-        "RpcV2JsonRequestCompressionGzip",
-        // Empty and missing bodies. Untriaged.
-        "RpcV2JsonEmptyInputOutputServerAllowsEmptyBody",
-        "RpcV2JsonNoInputOutputSerialize",
     };
 
     /// <summary>Server-response cases the generated server fails today.</summary>

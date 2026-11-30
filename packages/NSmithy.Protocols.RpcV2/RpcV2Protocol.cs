@@ -59,6 +59,9 @@ public abstract class RpcV2Protocol : IProtocol
     /// <summary>The <c>__type</c> of an error body, or null when it has none or is unreadable.</summary>
     protected abstract string? ReadErrorType(byte[] content);
 
+    /// <summary>A structure with no members in this protocol's format, such as <c>{}</c>.</summary>
+    protected abstract byte[] EmptyStructure { get; }
+
     /// <summary>
     /// Binds the protocol to a service, yielding per-operation protocols. The service schema
     /// supplies the service shape name used to derive each operation's request path.
@@ -180,9 +183,14 @@ public abstract class RpcV2Protocol : IProtocol
     {
         if (IsUnit<TInput>(inputSchema))
         {
+            // A handler still takes an input, so a synthetic unit is handed one with no members.
+            var unit =
+                typeof(TInput) == typeof(SmithyUnit)
+                    ? (TInput)(object)SmithyUnit.Value
+                    : ((IStructSchema<TInput>)inputSchema.Resolved).BuildZeroValue();
             return new RequestStrategy<TInput>(
                 static (_, _, _) => { },
-                static (_, _) => default,
+                (_, _) => ValueTask.FromResult(unit),
                 IsStreaming: false
             );
         }
@@ -199,10 +207,12 @@ public abstract class RpcV2Protocol : IProtocol
             },
             (request, _) =>
             {
+                // An empty body is an empty structure, read like one so that a required member
+                // is still missing rather than filled in.
                 var content = request.Body.BufferedContent;
-                return content.Length == 0
-                    ? default
-                    : ValueTask.FromResult(codec.Deserialize(content));
+                return ValueTask.FromResult(
+                    codec.Deserialize(content.Length == 0 ? EmptyStructure : content)
+                );
             },
             IsStreaming: false
         );
