@@ -51,7 +51,14 @@ def change(v):
 
 def mutate_leaf(node):
     """Change the first non-null scalar under node in place. Returns whether one was changed."""
-    items = node.items() if isinstance(node, dict) else enumerate(node)
+    if isinstance(node, dict):
+        items = node.items()
+    elif isinstance(node, list):
+        items = enumerate(node)
+    else:
+        return (
+            False  # A scalar body, such as a bare JSON string, has no member to change.
+        )
     for k, v in items:
         if isinstance(v, (dict, list)):
             if mutate_leaf(v):
