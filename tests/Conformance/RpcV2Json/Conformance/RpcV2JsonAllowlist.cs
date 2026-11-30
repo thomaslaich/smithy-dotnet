@@ -13,16 +13,6 @@ internal static class RpcV2JsonAllowlist
         StringComparer.Ordinal
     )
     {
-        // Document values. Untriaged: the runner cannot yet bind or compare `Document` params, so some may be runner gaps.
-        "RpcV2JsonDocumentMembersArray",
-        "RpcV2JsonDocumentMembersBoolean",
-        "RpcV2JsonDocumentMembersJsonObject",
-        "RpcV2JsonDocumentMembersNestedStruct",
-        "RpcV2JsonDocumentMembersNumber",
-        "RpcV2JsonDocumentMembersString",
-        "RpcV2JsonDocumentUnionDocumentValue",
-        "RpcV2JsonListOfDocumentsMixedTypes",
-        "RpcV2JsonMapOfDocumentsMixedTypes",
         // Blobs nested in lists and maps. Untriaged.
         "RpcV2JsonListOfListsSerialize",
         "RpcV2JsonListOfMapsSerialize",
@@ -44,16 +34,6 @@ internal static class RpcV2JsonAllowlist
         // Their vendorParams give the error code, which modeled errors do not expose.
         "RpcV2JsonQueryCompatCustomCodeError",
         "RpcV2JsonQueryCompatNoCustomCodeError",
-        // Document values. Untriaged: the runner cannot yet bind or compare `Document` params, so some may be runner gaps.
-        "RpcV2JsonDocumentMembersDeserializeArray",
-        "RpcV2JsonDocumentMembersDeserializeBoolean",
-        "RpcV2JsonDocumentMembersDeserializeJsonObject",
-        "RpcV2JsonDocumentMembersDeserializeNestedStruct",
-        "RpcV2JsonDocumentMembersDeserializeNumber",
-        "RpcV2JsonDocumentMembersDeserializeString",
-        "RpcV2JsonDocumentUnionDeserializeDocumentValue",
-        "RpcV2JsonListOfDocumentsDeserialize",
-        "RpcV2JsonMapOfDocumentsDeserialize",
         // Blobs nested in lists and maps. Untriaged.
         "RpcV2JsonListOfListsDeserialize",
         "RpcV2JsonListOfMapsDeserialize",
@@ -66,16 +46,6 @@ internal static class RpcV2JsonAllowlist
         StringComparer.Ordinal
     )
     {
-        // Document values. Untriaged: the runner cannot yet bind or compare `Document` params, so some may be runner gaps.
-        "RpcV2JsonDocumentMembersArray",
-        "RpcV2JsonDocumentMembersBoolean",
-        "RpcV2JsonDocumentMembersJsonObject",
-        "RpcV2JsonDocumentMembersNestedStruct",
-        "RpcV2JsonDocumentMembersNumber",
-        "RpcV2JsonDocumentMembersString",
-        "RpcV2JsonDocumentUnionDocumentValue",
-        "RpcV2JsonListOfDocumentsMixedTypes",
-        "RpcV2JsonMapOfDocumentsMixedTypes",
         // Blobs nested in lists and maps. Untriaged.
         "RpcV2JsonListOfListsSerialize",
         "RpcV2JsonListOfMapsSerialize",
@@ -95,17 +65,6 @@ internal static class RpcV2JsonAllowlist
     {
         // @awsQueryCompatible servers must send the error's awsQuery code in `x-amzn-query-error`.
         "RpcV2JsonQueryCompatCustomCodeError",
-        // Document values. Untriaged: the runner cannot yet bind or compare `Document` params, so some may be runner gaps.
-        "RpcV2JsonDocumentMembersDeserializeArray",
-        "RpcV2JsonDocumentMembersDeserializeBoolean",
-        "RpcV2JsonDocumentMembersDeserializeJsonObject",
-        "RpcV2JsonDocumentMembersDeserializeNestedStruct",
-        "RpcV2JsonDocumentMembersDeserializeNull",
-        "RpcV2JsonDocumentMembersDeserializeNumber",
-        "RpcV2JsonDocumentMembersDeserializeString",
-        "RpcV2JsonDocumentUnionDeserializeDocumentValue",
-        "RpcV2JsonListOfDocumentsDeserialize",
-        "RpcV2JsonMapOfDocumentsDeserialize",
         // Blobs nested in lists and maps. Untriaged.
         "RpcV2JsonListOfListsDeserialize",
         "RpcV2JsonListOfMapsDeserialize",
