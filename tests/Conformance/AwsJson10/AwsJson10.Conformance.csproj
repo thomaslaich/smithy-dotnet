@@ -11,7 +11,7 @@
   <ItemGroup>
     <Compile
       Include="../AwsJson/Conformance/*.cs"
-      Exclude="../AwsJson/Conformance/AwsJsonAllowlist.cs"
+      Exclude="../AwsJson/Conformance/ProtocolAllowlist.cs"
       Link="Conformance/%(Filename)%(Extension)"
     />
   </ItemGroup>

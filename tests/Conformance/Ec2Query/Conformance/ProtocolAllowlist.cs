@@ -1,6 +1,6 @@
 namespace AwsJson.Conformance;
 
-internal static class AwsJsonAllowlist
+internal static class ProtocolAllowlist
 {
     public const string Protocol = "aws.protocols#ec2Query";
 
