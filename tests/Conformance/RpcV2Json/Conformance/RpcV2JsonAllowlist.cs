@@ -23,13 +23,6 @@ internal static class RpcV2JsonAllowlist
         "RpcV2JsonDocumentUnionDocumentValue",
         "RpcV2JsonListOfDocumentsMixedTypes",
         "RpcV2JsonMapOfDocumentsMixedTypes",
-        // Discriminated unions: the discriminator is not written or read.
-        "RpcV2JsonRequestDiscriminatedUnion",
-        "RpcV2JsonRequestDiscriminatedUnionDefaultDiscriminator",
-        "RpcV2JsonRequestDiscriminatedUnionList",
-        "RpcV2JsonRequestDiscriminatedUnionMultipleMembers",
-        "RpcV2JsonRequestNestedDiscriminatedUnion",
-        "RpcV2JsonRequestStandardUnionInDiscriminatedUnion",
         // Blobs nested in lists and maps. Untriaged.
         "RpcV2JsonListOfListsSerialize",
         "RpcV2JsonListOfMapsSerialize",
@@ -61,15 +54,6 @@ internal static class RpcV2JsonAllowlist
         "RpcV2JsonDocumentUnionDeserializeDocumentValue",
         "RpcV2JsonListOfDocumentsDeserialize",
         "RpcV2JsonMapOfDocumentsDeserialize",
-        // Discriminated unions: the discriminator is not written or read.
-        "RpcV2JsonResponseDiscriminatedUnion",
-        "RpcV2JsonResponseDiscriminatedUnionDefaultDiscriminator",
-        "RpcV2JsonResponseDiscriminatedUnionDiscriminatorInMiddle",
-        "RpcV2JsonResponseDiscriminatedUnionDiscriminatorLast",
-        "RpcV2JsonResponseDiscriminatedUnionIgnoresUnknownFields",
-        "RpcV2JsonResponseDiscriminatedUnionList",
-        "RpcV2JsonResponseNestedDiscriminatedUnionDiscriminatorsLast",
-        "RpcV2JsonResponseStandardUnionInDiscriminatedUnion",
         // Blobs nested in lists and maps. Untriaged.
         "RpcV2JsonListOfListsDeserialize",
         "RpcV2JsonListOfMapsDeserialize",
@@ -92,15 +76,6 @@ internal static class RpcV2JsonAllowlist
         "RpcV2JsonDocumentUnionDocumentValue",
         "RpcV2JsonListOfDocumentsMixedTypes",
         "RpcV2JsonMapOfDocumentsMixedTypes",
-        // Discriminated unions: the discriminator is not written or read.
-        "RpcV2JsonRequestDiscriminatedUnion",
-        "RpcV2JsonRequestDiscriminatedUnionDefaultDiscriminator",
-        "RpcV2JsonRequestDiscriminatedUnionDiscriminatorLast",
-        "RpcV2JsonRequestDiscriminatedUnionList",
-        "RpcV2JsonRequestDiscriminatedUnionMultipleMembers",
-        "RpcV2JsonRequestNestedDiscriminatedUnion",
-        "RpcV2JsonRequestNestedDiscriminatedUnionDiscriminatorsLast",
-        "RpcV2JsonRequestStandardUnionInDiscriminatedUnion",
         // Blobs nested in lists and maps. Untriaged.
         "RpcV2JsonListOfListsSerialize",
         "RpcV2JsonListOfMapsSerialize",
@@ -131,11 +106,6 @@ internal static class RpcV2JsonAllowlist
         "RpcV2JsonDocumentUnionDeserializeDocumentValue",
         "RpcV2JsonListOfDocumentsDeserialize",
         "RpcV2JsonMapOfDocumentsDeserialize",
-        // Discriminated unions: the discriminator is not written or read.
-        "RpcV2JsonResponseDiscriminatedUnion",
-        "RpcV2JsonResponseDiscriminatedUnionDefaultDiscriminator",
-        "RpcV2JsonResponseDiscriminatedUnionList",
-        "RpcV2JsonResponseStandardUnionInDiscriminatedUnion",
         // Blobs nested in lists and maps. Untriaged.
         "RpcV2JsonListOfListsDeserialize",
         "RpcV2JsonListOfMapsDeserialize",

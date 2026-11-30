@@ -118,6 +118,9 @@ internal sealed class JsonPlans(
     private static readonly ShapeId AlloyDiscriminatedTrait = new("alloy", "discriminated");
     private static readonly ShapeId AlloyJsonUnknownTrait = new("alloy", "jsonUnknown");
 
+    // Smithy's own form of alloy#discriminated, with the same wire shape.
+    private static readonly ShapeId DiscriminatedTrait = new("smithy.api", "discriminated");
+
     private readonly Dictionary<Schema, JsonShapePlan> plans = new(
         ReferenceEqualityComparer.Instance
     );
@@ -181,7 +184,10 @@ internal sealed class JsonPlans(
         };
         if (resolved is IUnionSchema unionSchema)
         {
-            if (resolved.Traits.TryGetValue(AlloyDiscriminatedTrait, out var discriminated))
+            if (
+                resolved.Traits.TryGetValue(DiscriminatedTrait, out var discriminated)
+                || resolved.Traits.TryGetValue(AlloyDiscriminatedTrait, out discriminated)
+            )
             {
                 plan.Discriminator = discriminated.Value.AsString();
                 plan.Utf8Discriminator = Encoding.UTF8.GetBytes(plan.Discriminator);
