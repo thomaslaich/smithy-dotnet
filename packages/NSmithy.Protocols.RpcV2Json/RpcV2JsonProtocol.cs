@@ -19,6 +19,8 @@ public sealed class RpcV2JsonProtocol()
         bigNumbersAsStrings: true
     );
 
+    protected override byte[] EmptyStructure { get; } = "{}"u8.ToArray();
+
     protected override string? ReadErrorType(byte[] content)
     {
         if (content.Length == 0)

@@ -14,9 +14,9 @@ internal static class ProtocolAllowlist
     { };
 
     /// <summary>
-    /// Official response cases whose expectation the runner cannot check yet. Their
-    /// <c>vendorParams</c> give the awsQuery error code that <c>x-amzn-query-error</c> carries,
-    /// and modeled errors do not expose one.
+    /// Official response cases whose <c>vendorParams</c> expect the error code the response
+    /// carried on the thrown error. That code is a wire detail NSmithy keeps out of generated
+    /// types; the responses themselves are read correctly.
     /// </summary>
     public static readonly IReadOnlySet<string> KnownResponseGaps = new HashSet<string>(
         StringComparer.Ordinal

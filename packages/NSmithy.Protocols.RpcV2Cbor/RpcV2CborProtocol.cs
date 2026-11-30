@@ -8,6 +8,9 @@ namespace NSmithy.Protocols.RpcV2Cbor;
 public sealed class RpcV2CborProtocol()
     : RpcV2Protocol(CborCodecFactory.Default, "application/cbor", "rpc-v2-cbor", "rpcv2Cbor")
 {
+    // A CBOR map of length zero.
+    protected override byte[] EmptyStructure { get; } = [0xA0];
+
     protected override string? ReadErrorType(byte[] content)
     {
         if (content.Length == 0)

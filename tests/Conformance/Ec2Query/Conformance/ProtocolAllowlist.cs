@@ -12,7 +12,9 @@ internal static class ProtocolAllowlist
         StringComparer.Ordinal
     )
     {
-        // Their vendorParams give the error code, which modeled errors do not expose.
+        // Their vendorParams expect the error code the response carried on the thrown error.
+        // That code is a wire detail NSmithy keeps out of generated types; the responses
+        // themselves are read correctly.
         "Ec2ComplexError",
         "Ec2InvalidGreetingError",
     };

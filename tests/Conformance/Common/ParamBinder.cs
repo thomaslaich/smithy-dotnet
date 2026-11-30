@@ -244,6 +244,15 @@ internal static class ParamBinder
             {
                 args[i] = Bind(p.ParameterType, node);
             }
+            else if (
+                key is not null
+                && (Nullable.GetUnderlyingType(p.ParameterType) ?? p.ParameterType)
+                    == typeof(Document)
+            )
+            {
+                // An explicit null is a document holding null, which is not an unset member.
+                args[i] = Document.Null;
+            }
             else if (p.HasDefaultValue)
             {
                 args[i] = p.DefaultValue;

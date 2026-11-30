@@ -29,6 +29,18 @@ internal static class ServerHttpRequestRunner
                             if (testCase.Params is null)
                                 return;
 
+                            // A handler for an operation without input members takes no input, so
+                            // all there is to check is that the case expects none.
+                            if (
+                                !method
+                                    .GetParameters()
+                                    .Any(p => p.ParameterType != typeof(CancellationToken))
+                            )
+                            {
+                                Assert.Empty(testCase.Params.AsObject());
+                                return;
+                            }
+
                             Assert.NotNull(capturedInput);
                             await ResponseAssertions
                                 .AssertEquivalentAsync(
