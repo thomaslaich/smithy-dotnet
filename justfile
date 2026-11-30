@@ -53,6 +53,11 @@ test:
     # A test that hangs fails the run after 5 minutes and names itself, instead of stalling CI.
     dotnet test NSmithy.slnx --configuration Release --no-build --disable-build-servers --blame-hang-timeout 5m
 
+# Corrupt each kind of conformance fixture expectation in turn, and fail if a test still passes:
+# that is a check the runners do not make. Takes suite names (RestJson1 …); defaults to all.
+conformance-corrupt *SUITES:
+    python3 -I tests/Conformance/corrupt.py {{ SUITES }}
+
 # Publish and execute a representative typed REST operation as a native binary. This guards the
 
 # reflection-free/runtime-binder-free path separately from ordinary JIT tests.

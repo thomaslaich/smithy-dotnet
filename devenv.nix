@@ -9,6 +9,8 @@ in
     pkgs.just
     pkgs.sbt
     pkgs.gradle
+    # Runs tests/Conformance/corrupt.py (`just conformance-corrupt`).
+    pkgs.python3
     smithy-cli
   ];
 
@@ -46,6 +48,7 @@ in
         google-java-format.enable = true;
         just.enable = true;
         nixfmt.enable = true;
+        ruff-format.enable = true;
         yamlfmt.enable = true;
       };
 
