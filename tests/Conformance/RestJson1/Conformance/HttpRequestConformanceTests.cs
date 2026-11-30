@@ -8,7 +8,6 @@ public sealed class HttpRequestConformanceTests
         Model
             .EnumerateHttpRequestTests(RestJson1Allowlist.Protocol)
             .Where(tc => tc.AppliesToClient)
-            .Where(tc => RestJson1Allowlist.ExecutableRequestCases.Contains(tc.Id))
             .Select(tc => new object[] { tc.Id });
 
     [Theory]
@@ -19,21 +18,5 @@ public sealed class HttpRequestConformanceTests
             .EnumerateHttpRequestTests(RestJson1Allowlist.Protocol)
             .Single(tc => tc.Id == caseId);
         await HttpRequestRunner.RunAsync(testCase);
-    }
-
-    [Fact]
-    public void HttpRequestAllowlistMatchesAvailableCases()
-    {
-        var available = Model
-            .EnumerateHttpRequestTests(RestJson1Allowlist.Protocol)
-            .Select(tc => tc.Id)
-            .ToHashSet(StringComparer.Ordinal);
-        var missing = RestJson1Allowlist
-            .ExecutableRequestCases.Where(id => !available.Contains(id))
-            .ToArray();
-        Assert.True(
-            missing.Length == 0,
-            $"Allowlist references unknown case ids: {string.Join(", ", missing)}"
-        );
     }
 }

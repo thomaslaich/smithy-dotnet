@@ -39,20 +39,15 @@ public sealed class ConformanceRateTests(ITestOutputHelper output)
         var serverReqTotal = serverRequests.Count;
         var serverRespTotal = responses.Count(c => c.AppliesToServer);
 
-        // Client still runs a curated allowlist; the server runs every applicable case whose
-        // operation is part of the generated service (auxiliary services like Glacier ship
-        // fixtures but no generated handler, so they are out of scope rather than failing).
-        var execClientReq = requests.Count(c =>
-            c.AppliesToClient && RestJson1Allowlist.ExecutableRequestCases.Contains(c.Id)
-        );
-        // Cases quarantined in KnownResponseParamGaps / KnownServerRequestParamGaps are
-        // subtracted here. They are listed as executable but no longer run, and counting
-        // them would overstate the rate on the docs Protocol Status page — which is the
-        // number this test exists to produce.
+        // Every applicable case runs. The server's side is limited to operations of the
+        // generated service (auxiliary services like Glacier ship fixtures but no generated
+        // handler, so they are out of scope rather than failing).
+        var execClientReq = clientReqTotal;
+        // Cases in KnownResponseParamGaps / KnownServerRequestParamGaps do not run, and counting
+        // them would overstate the rate on the docs Protocol Status page — which is the number
+        // this test exists to produce.
         var execClientResp = responses.Count(c =>
-            c.AppliesToClient
-            && RestJson1Allowlist.ExecutableResponseCases.Contains(c.Id)
-            && !RestJson1Allowlist.KnownResponseParamGaps.Contains(c.Id)
+            c.AppliesToClient && !RestJson1Allowlist.KnownResponseParamGaps.Contains(c.Id)
         );
         var execServerReq = serverRequests.Count(c =>
             !RestJson1Allowlist.KnownServerRequestParamGaps.Contains(c.Id)
