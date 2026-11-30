@@ -3,14 +3,13 @@
 #nullable enable
 
 using System;
-using NSmithy.Core;
 
 namespace Example.Types;
 
 /// <summary>
 /// The dish is sold out.
 /// </summary>
-public sealed partial class SoldOut : SmithyModeledException
+public sealed partial class SoldOut : Exception
 {
     /// <summary>
     /// The dish is sold out.

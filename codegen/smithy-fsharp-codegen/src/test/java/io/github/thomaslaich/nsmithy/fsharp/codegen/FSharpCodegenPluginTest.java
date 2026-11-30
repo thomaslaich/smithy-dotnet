@@ -169,8 +169,7 @@ class FSharpCodegenPluginTest {
     assertTrue(
         types.contains(
             "type OutOfStock(error: global.A.Kitchen.OutOfStock) =\n"
-                + "    inherit"
-                + " global.NSmithy.Core.SmithyModeledException(global.Microsoft.FSharp.Core.Option.toObj"
+                + "    inherit global.System.Exception(global.Microsoft.FSharp.Core.Option.toObj"
                 + " error.Message)"),
         types);
     // The record's schema serves members that target the error; the exception's, in a child

@@ -2,7 +2,6 @@ using System.Net;
 using System.Reflection;
 using System.Text.Json.Nodes;
 using NSmithy.Core;
-using NSmithy.Http;
 
 namespace Conformance.Shared;
 
@@ -52,7 +51,6 @@ internal static class HttpResponseRunner
             var expectedTypeName = testCase.ShapeId.Split('#')[^1];
             Assert.Equal(expectedTypeName, thrown!.GetType().Name);
             ResponseAssertions.AssertEquivalent(testCase.Params, thrown, expectedTypeName);
-            AssertErrorCode(testCase, thrown);
             return;
         }
 
@@ -118,28 +116,5 @@ internal static class HttpResponseRunner
         throw new InvalidOperationException(
             $"No operation references error structure {shapeId}; cannot drive the response test."
         );
-    }
-
-    /// <summary>
-    /// The error code, and the fault when given, that a case's <c>ErrorCodeParams</c> vendor
-    /// params say the client read from the response.
-    /// </summary>
-    private static void AssertErrorCode(HttpResponseTestCase testCase, Exception thrown)
-    {
-        if (
-            testCase.VendorParamsShape != "aws.protocoltests.config#ErrorCodeParams"
-            || testCase.VendorParams is not { } vendor
-        )
-        {
-            return;
-        }
-
-        var modeled = Assert.IsAssignableFrom<SmithyModeledException>(thrown);
-        Assert.Equal((string?)vendor["code"], modeled.ErrorCode);
-        if (vendor["type"] is { } type)
-        {
-            Assert.Equal(OperationProtocolErrors.QueryFault((string?)type), modeled.ErrorFault);
-            Assert.NotNull(modeled.ErrorFault);
-        }
     }
 }

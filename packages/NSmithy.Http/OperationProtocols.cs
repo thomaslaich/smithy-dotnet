@@ -1,4 +1,3 @@
-using NSmithy.Core;
 using NSmithy.Core.Serde;
 using NSmithy.Core.Validation;
 
@@ -60,17 +59,9 @@ public interface IClientOperationProtocol<TInput, TOutput>
     /// The error code an error response carries, by the protocol's own rules (a <c>__type</c>
     /// member, an <c>X-Amzn-Errortype</c> header, a query <c>Code</c> element), as the error's
     /// name without a namespace. Null when the response names no error. The client runtime puts
-    /// it on the error it throws: a modeled error's <c>ErrorCode</c>, or the
-    /// <c>SmithyClientException</c> for an error that is not modeled.
+    /// it on the <c>SmithyClientException</c> it throws for an error that is not modeled.
     /// </summary>
     string? ReadErrorCode(SmithyHttpClientResponse response) => null;
-
-    /// <summary>
-    /// Whose fault an error response says the error is, for a protocol whose responses say so,
-    /// such as awsQuery's <c>Sender</c> and <c>Receiver</c>. Null when the response does not say.
-    /// The client runtime puts it on the modeled error it throws.
-    /// </summary>
-    SmithyErrorFault? ReadErrorFault(SmithyHttpClientResponse response) => null;
 }
 
 /// <summary>

@@ -183,30 +183,6 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
                         : Child(ExtractErrorElement(r.Content, kind), "Code")?.Value
             );
 
-        public SmithyErrorFault? ReadErrorFault(SmithyHttpClientResponse response)
-        {
-            if (response.Content.Length == 0)
-            {
-                return null;
-            }
-
-            try
-            {
-                return OperationProtocolErrors.QueryFault(
-                    Child(ExtractErrorElement(response.Content, kind), "Type")?.Value
-                );
-            }
-            catch (Exception exception)
-                when (exception
-                        is System.Xml.XmlException
-                            or InvalidOperationException
-                            or FormatException
-                )
-            {
-                return null;
-            }
-        }
-
         private static QueryError[] CompileErrors(IReadOnlyList<IOperationErrorSchema> schemas) =>
             schemas.Select(error => error.Accept(QueryErrorCompiler.Instance)).ToArray();
 

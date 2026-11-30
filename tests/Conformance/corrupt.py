@@ -147,16 +147,6 @@ def mutate_extra_key(case):
     return True
 
 
-def mutate_error_code(case):
-    if case.get("vendorParamsShape") != "aws.protocoltests.config#ErrorCodeParams":
-        return False
-    vendor = case.get("vendorParams") or {}
-    if "code" not in vendor:
-        return False
-    vendor["code"] += "x"
-    return True
-
-
 def mutate_code(case):
     case["code"] = case.get("code", 200) + 1
     return True
@@ -177,7 +167,6 @@ MUTATIONS = {
     RESP: {
         "resp-params": (mutate_params, "client"),
         "resp-extra-key": (mutate_extra_key, "client"),
-        "resp-error-code": (mutate_error_code, "client"),
         "resp-code": (mutate_code, "server"),
         "resp-headers": (mutate_headers, "server"),
         "resp-body": (mutate_body, "server"),

@@ -1,5 +1,5 @@
 /*
- * Renders a Smithy @error structure as a C# SmithyModeledException subclass.
+ * Renders a Smithy @error structure as a C# Exception subclass.
  * The first constructor parameter is the message (forwarded to base(message)),
  * additional members follow the same nullability conventions as a structure.
  */
@@ -15,7 +15,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import software.amazon.smithy.codegen.core.SymbolProvider;
 import software.amazon.smithy.model.Model;
 import software.amazon.smithy.model.shapes.MemberShape;
@@ -48,7 +47,7 @@ public final class ErrorGenerator implements Runnable {
     writer.pushState();
     try {
       writer.putContext("typeName", typeName);
-      writer.putContext("exception", RuntimeTypes.SMITHY_MODELED_EXCEPTION);
+      writer.putContext("exception", RuntimeTypes.EXCEPTION);
       writer.putContext(
           "retryableInterface",
           retryable.isPresent()
@@ -180,25 +179,7 @@ public final class ErrorGenerator implements Runnable {
       String type = CSharpShapeSupport.memberTypeExpr(writer, model, sp, m, nullable);
       ShapeSupport.memberDocumentation(model, m)
           .ifPresent(doc -> writer.writeXmlDocs(doc, Map.of()));
-      writer.write(
-          "public $L$L $L { get; }", INHERITED_PROPERTIES.contains(prop) ? "new " : "", type, prop);
+      writer.write("public $L $L { get; }", type, prop);
     }
   }
-
-  /**
-   * Properties an error inherits from SmithyModeledException and Exception (other than Message,
-   * which the message member overrides). A member of the same name hides one, as the model's own
-   * member takes precedence on the generated type.
-   */
-  private static final Set<String> INHERITED_PROPERTIES =
-      Set.of(
-          "ErrorCode",
-          "ErrorFault",
-          "Data",
-          "HelpLink",
-          "HResult",
-          "InnerException",
-          "Source",
-          "StackTrace",
-          "TargetSite");
 }

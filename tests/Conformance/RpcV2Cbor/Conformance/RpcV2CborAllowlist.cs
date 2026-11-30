@@ -18,7 +18,13 @@ internal static class RpcV2CborAllowlist
     public static readonly IReadOnlySet<string> KnownResponseGaps = new HashSet<string>(
         StringComparer.Ordinal
     )
-    { };
+    {
+        // Their vendorParams expect the error code the response carried on the thrown error.
+        // That code is a wire detail NSmithy keeps out of generated types; the responses
+        // themselves are read correctly.
+        "QueryCompatibleRpcV2CborCustomCodeError",
+        "QueryCompatibleRpcV2CborNoCustomCodeError",
+    };
 
     /// <summary>Server-request cases the generated server fails today.</summary>
     public static readonly IReadOnlySet<string> KnownServerRequestGaps = new HashSet<string>(

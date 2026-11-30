@@ -1,5 +1,3 @@
-using NSmithy.Core;
-
 namespace NSmithy.Http;
 
 /// <summary>
@@ -118,45 +116,27 @@ public static class OperationProtocolErrors
     }
 
     /// <summary>
-    /// The code and fault in an <c>x-amzn-query-error</c> header, such as <c>Customized;Sender</c>,
-    /// through which an <c>@awsQueryCompatible</c> service tells a client the code its awsQuery
-    /// form used for an error. Null when the response carries no such header.
+    /// The code in an <c>x-amzn-query-error</c> header, such as <c>Customized</c> from
+    /// <c>Customized;Sender</c>, through which an <c>@awsQueryCompatible</c> service tells a client
+    /// the code its awsQuery form used for an error. Null when the response carries none.
     /// </summary>
-    public static (string Code, SmithyErrorFault? Fault)? ReadQueryError(
-        SmithyHttpClientResponse response
-    )
+    public static string? ReadQueryErrorCode(SmithyHttpClientResponse response)
     {
         ArgumentNullException.ThrowIfNull(response);
         foreach (var header in response.Headers)
         {
             if (
-                !string.Equals(header.Key, "x-amzn-query-error", StringComparison.OrdinalIgnoreCase)
-                || header.Value.Count == 0
+                string.Equals(header.Key, "x-amzn-query-error", StringComparison.OrdinalIgnoreCase)
+                && header.Value.Count > 0
             )
             {
-                continue;
+                var value = header.Value[0];
+                var semicolon = value.IndexOf(';', StringComparison.Ordinal);
+                var code = (semicolon >= 0 ? value[..semicolon] : value).Trim();
+                return code.Length == 0 ? null : code;
             }
-
-            var value = header.Value[0];
-            var semicolon = value.IndexOf(';', StringComparison.Ordinal);
-            var code = (semicolon >= 0 ? value[..semicolon] : value).Trim();
-            if (code.Length == 0)
-            {
-                return null;
-            }
-
-            return (code, semicolon >= 0 ? QueryFault(value[(semicolon + 1)..].Trim()) : null);
         }
 
         return null;
     }
-
-    /// <summary>The fault an awsQuery error type names: <c>Sender</c> or <c>Receiver</c>.</summary>
-    public static SmithyErrorFault? QueryFault(string? type) =>
-        type switch
-        {
-            "Sender" => SmithyErrorFault.Client,
-            "Receiver" => SmithyErrorFault.Server,
-            _ => null,
-        };
 }

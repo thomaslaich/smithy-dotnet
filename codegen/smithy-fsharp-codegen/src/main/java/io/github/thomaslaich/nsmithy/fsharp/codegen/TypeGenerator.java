@@ -104,7 +104,7 @@ final class TypeGenerator {
             /// <summary>Carries a <c>${name:L}</c> through the runtime, which reports modeled errors as exceptions.</summary>
             [<global.System.ComponentModel.EditorBrowsable(global.System.ComponentModel.EditorBrowsableState.Never)>]
             type ${name:L}(error: ${record:L}) =
-                inherit global.NSmithy.Core.SmithyModeledException(${message:L})
+                inherit global.System.Exception(${message:L})
 
                 /// <summary>The error.</summary>
                 member _.Error = error
@@ -117,7 +117,7 @@ final class TypeGenerator {
             Map.of(
                 "name", FSharpNaming.typeName(shape.getId().getName()),
                 "record", record,
-                "message", message.map(this::message).orElse("null"),
+                "message", message.map(this::message).orElse(""),
                 "retryable", retryable.isPresent(),
                 "throttling", retryable.map(RetryableTrait::getThrottling).orElse(false)));
   }

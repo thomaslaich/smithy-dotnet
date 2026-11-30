@@ -483,16 +483,14 @@ public abstract class RpcV2Protocol : IProtocol
                 )
             );
 
-        // An @awsQueryCompatible service names the error by its awsQuery code in a header.
+        // An @awsQueryCompatible service names an error by its awsQuery code in a header, which a
+        // caller of a service that moved off awsQuery may still rely on.
         public string? ReadErrorCode(SmithyHttpClientResponse message) =>
-            (queryCompatible ? OperationProtocolErrors.ReadQueryError(message)?.Code : null)
+            (queryCompatible ? OperationProtocolErrors.ReadQueryErrorCode(message) : null)
             ?? OperationProtocolErrors.ReadErrorName(
                 message,
                 r => protocol.IsProtocolResponse(r) ? protocol.ReadErrorType(r.Content) : null
             );
-
-        public SmithyErrorFault? ReadErrorFault(SmithyHttpClientResponse message) =>
-            queryCompatible ? OperationProtocolErrors.ReadQueryError(message)?.Fault : null;
 
         public bool TrySerializeError(Exception exception, out SmithyHttpServerResponse message) =>
             serverErrors.TrySerialize(exception, out message);

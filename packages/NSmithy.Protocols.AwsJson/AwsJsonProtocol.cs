@@ -172,13 +172,11 @@ public abstract class AwsJsonProtocol(string contentType) : IProtocol
                 )
             );
 
-        // An @awsQueryCompatible service names the error by its awsQuery code in a header.
+        // An @awsQueryCompatible service names an error by its awsQuery code in a header, which a
+        // caller of a service that moved off awsQuery may still rely on.
         public string? ReadErrorCode(SmithyHttpClientResponse response) =>
-            (queryCompatible ? OperationProtocolErrors.ReadQueryError(response)?.Code : null)
+            (queryCompatible ? OperationProtocolErrors.ReadQueryErrorCode(response) : null)
             ?? OperationProtocolErrors.ReadErrorName(response, DeserializeErrorType);
-
-        public SmithyErrorFault? ReadErrorFault(SmithyHttpClientResponse response) =>
-            queryCompatible ? OperationProtocolErrors.ReadQueryError(response)?.Fault : null;
 
         private static TOutput CreateEmptyOutput(Schema<TOutput> schema) =>
             schema.Resolved is IStructSchema<TOutput> structSchema

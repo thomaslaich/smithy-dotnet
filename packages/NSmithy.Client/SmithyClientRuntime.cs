@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
-using NSmithy.Core;
 using NSmithy.Http;
 
 namespace NSmithy.Client;
@@ -106,8 +105,15 @@ public sealed class SmithyClientRuntime(
 
         if (protocol.IsErrorResponse(response))
         {
-            var error = await ReadErrorAsync(protocol, response, cancellationToken)
-                .ConfigureAwait(false);
+            var error =
+                await protocol
+                    .DeserializeErrorAsync(response, cancellationToken)
+                    .ConfigureAwait(false)
+                ?? new SmithyClientException(
+                    response.StatusCode,
+                    response.ReasonPhrase,
+                    protocol.ReadErrorCode(response)
+                );
             await DisposeBodyAsync(response).ConfigureAwait(false);
             throw error;
         }
@@ -402,8 +408,15 @@ public sealed class SmithyClientRuntime(
                 return response;
             }
 
-            var error = await ReadErrorAsync(protocol, response, cancellationToken)
-                .ConfigureAwait(false);
+            var error =
+                await protocol
+                    .DeserializeErrorAsync(response, cancellationToken)
+                    .ConfigureAwait(false)
+                ?? new SmithyClientException(
+                    response.StatusCode,
+                    response.ReasonPhrase,
+                    protocol.ReadErrorCode(response)
+                );
 
             attemptActivity?.SetStatus(ActivityStatusCode.Error, error.Message);
             attemptActivity?.SetTag("error.type", error.GetType().FullName);
@@ -594,31 +607,5 @@ public sealed class SmithyClientRuntime(
         }
 
         return context;
-    }
-
-    // A modeled error is told what the response said about it beyond its members; any other
-    // error response becomes a SmithyClientException.
-    private static async ValueTask<Exception> ReadErrorAsync<TInput, TOutput>(
-        IClientOperationProtocol<TInput, TOutput> protocol,
-        SmithyHttpClientResponse response,
-        CancellationToken cancellationToken
-    )
-    {
-        var error = await protocol
-            .DeserializeErrorAsync(response, cancellationToken)
-            .ConfigureAwait(false);
-        if (error is SmithyModeledException modeled)
-        {
-            modeled.ErrorCode ??= protocol.ReadErrorCode(response);
-            modeled.ErrorFault ??= protocol.ReadErrorFault(response);
-            return modeled;
-        }
-
-        return error
-            ?? new SmithyClientException(
-                response.StatusCode,
-                response.ReasonPhrase,
-                protocol.ReadErrorCode(response)
-            );
     }
 }

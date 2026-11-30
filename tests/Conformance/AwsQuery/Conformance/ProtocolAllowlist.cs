@@ -11,7 +11,14 @@ internal static class ProtocolAllowlist
     public static readonly IReadOnlySet<string> KnownResponseGaps = new HashSet<string>(
         StringComparer.Ordinal
     )
-    { };
+    {
+        // Their vendorParams expect the error code the response carried on the thrown error.
+        // That code is a wire detail NSmithy keeps out of generated types; the responses
+        // themselves are read correctly.
+        "QueryComplexError",
+        "QueryCustomizedError",
+        "QueryInvalidGreetingError",
+    };
 
     public static readonly IReadOnlySet<string> ExecutableRequestCases = LoadRequestCases();
 

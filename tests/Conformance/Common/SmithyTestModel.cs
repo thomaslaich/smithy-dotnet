@@ -196,9 +196,7 @@ internal sealed record HttpResponseTestCase(
     string? BodyMediaType,
     JsonNode? Params,
     string AppliesTo,
-    string Protocol,
-    JsonObject? VendorParams = null,
-    string? VendorParamsShape = null
+    string Protocol
 )
 {
     /// <summary>The response body's bytes; see <see cref="FixtureBody"/>.</summary>
@@ -224,9 +222,7 @@ internal sealed record HttpResponseTestCase(
             (string?)c["bodyMediaType"],
             c["params"],
             (string?)c["appliesTo"] ?? "both",
-            (string)c["protocol"]!,
-            c["vendorParams"] as JsonObject,
-            (string?)c["vendorParamsShape"]
+            (string)c["protocol"]!
         );
     }
 }
