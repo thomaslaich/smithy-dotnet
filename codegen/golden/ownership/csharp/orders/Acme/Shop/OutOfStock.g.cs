@@ -3,10 +3,11 @@
 #nullable enable
 
 using System;
+using NSmithy.Core;
 
 namespace Acme.Shop;
 
-public sealed partial class OutOfStock : Exception
+public sealed partial class OutOfStock : SmithyModeledException
 {
     public OutOfStock(string? message, string item)
         : base(message)

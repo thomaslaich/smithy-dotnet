@@ -81,7 +81,7 @@ namespace rec Example.Kitchen.Exceptions
 /// <summary>Carries a <c>Closed</c> through the runtime, which reports modeled errors as exceptions.</summary>
 [<global.System.ComponentModel.EditorBrowsable(global.System.ComponentModel.EditorBrowsableState.Never)>]
 type Closed(error: global.Example.Kitchen.Closed) =
-    inherit global.System.Exception(global.Microsoft.FSharp.Core.Option.toObj error.Message)
+    inherit global.NSmithy.Core.SmithyModeledException(global.Microsoft.FSharp.Core.Option.toObj error.Message)
 
     /// <summary>The error.</summary>
     member _.Error = error
@@ -89,7 +89,7 @@ type Closed(error: global.Example.Kitchen.Closed) =
 /// <summary>Carries a <c>NoSuchOrder</c> through the runtime, which reports modeled errors as exceptions.</summary>
 [<global.System.ComponentModel.EditorBrowsable(global.System.ComponentModel.EditorBrowsableState.Never)>]
 type NoSuchOrder(error: global.Example.Kitchen.NoSuchOrder) =
-    inherit global.System.Exception()
+    inherit global.NSmithy.Core.SmithyModeledException(null)
 
     /// <summary>The error.</summary>
     member _.Error = error
@@ -97,7 +97,7 @@ type NoSuchOrder(error: global.Example.Kitchen.NoSuchOrder) =
 /// <summary>Carries a <c>SoldOut</c> through the runtime, which reports modeled errors as exceptions.</summary>
 [<global.System.ComponentModel.EditorBrowsable(global.System.ComponentModel.EditorBrowsableState.Never)>]
 type SoldOut(error: global.Example.Kitchen.SoldOut) =
-    inherit global.System.Exception()
+    inherit global.NSmithy.Core.SmithyModeledException(null)
 
     /// <summary>The error.</summary>
     member _.Error = error

@@ -393,7 +393,7 @@ public abstract class RpcV2Protocol : IProtocol
 
         private readonly ModeledErrorSerializer serverErrors = ModeledErrorSerializer.Compile(
             service.ErrorsOf(operation),
-            new ErrorWriter(protocol)
+            new ErrorWriter(protocol, service.HasTrait(AwsQueryCompatibleTrait))
         );
 
         public IReadOnlyList<HttpOperationError> HttpErrors { get; } =
@@ -483,17 +483,23 @@ public abstract class RpcV2Protocol : IProtocol
                 )
             );
 
+        // An @awsQueryCompatible service names the error by its awsQuery code in a header.
         public string? ReadErrorCode(SmithyHttpClientResponse message) =>
-            OperationProtocolErrors.ReadErrorName(
+            (queryCompatible ? OperationProtocolErrors.ReadQueryError(message)?.Code : null)
+            ?? OperationProtocolErrors.ReadErrorName(
                 message,
                 r => protocol.IsProtocolResponse(r) ? protocol.ReadErrorType(r.Content) : null
             );
+
+        public SmithyErrorFault? ReadErrorFault(SmithyHttpClientResponse message) =>
+            queryCompatible ? OperationProtocolErrors.ReadQueryError(message)?.Fault : null;
 
         public bool TrySerializeError(Exception exception, out SmithyHttpServerResponse message) =>
             serverErrors.TrySerialize(exception, out message);
     }
 
-    private sealed class ErrorWriter(RpcV2Protocol protocol) : IErrorWriterCompiler
+    private sealed class ErrorWriter(RpcV2Protocol protocol, bool queryCompatible)
+        : IErrorWriterCompiler
     {
         public Func<TError, SmithyHttpServerResponse> Compile<TError>(
             OperationErrorSchema<TError> schema
@@ -507,6 +513,7 @@ public abstract class RpcV2Protocol : IProtocol
                 new CodecFactoryOptions { Discriminator = new("__type", schema.Id.ToString()) }
             );
             var statusCode = schema.HttpStatusCode;
+            var queryError = queryCompatible ? QueryErrorHeader(schema.Schema) : null;
             return value =>
                 BufferedResponse(
                     statusCode,
@@ -515,9 +522,40 @@ public abstract class RpcV2Protocol : IProtocol
                     {
                         headers["Smithy-Protocol"] = [protocol.protocolHeader];
                         headers["Content-Type"] = [protocol.contentType];
+                        if (queryError is not null)
+                        {
+                            headers["x-amzn-query-error"] = [queryError];
+                        }
                     }
                 );
         }
+    }
+
+    private static readonly ShapeId AwsQueryErrorTrait = new("aws.protocols", "awsQueryError");
+    private static readonly ShapeId ErrorTrait = new("smithy.api", "error");
+
+    /// <summary>
+    /// The <c>x-amzn-query-error</c> value of an error with an awsQuery code, such as
+    /// <c>Customized;Sender</c>, through which an @awsQueryCompatible service tells clients the
+    /// code its awsQuery form used. Null for an error without one.
+    /// </summary>
+    private static string? QueryErrorHeader(Schema error)
+    {
+        if (
+            error.GetTrait(AwsQueryErrorTrait)?.Value is not { Kind: DocumentKind.Object } trait
+            || !trait.AsObject().TryGetValue("code", out var code)
+            || code.Kind != DocumentKind.String
+        )
+        {
+            return null;
+        }
+
+        var fault =
+            error.GetTrait(ErrorTrait)?.Value is { Kind: DocumentKind.String } kind
+            && kind.AsString() == "server"
+                ? "Receiver"
+                : "Sender";
+        return $"{code.AsString()};{fault}";
     }
 
     private static SmithyHttpServerResponse BufferedResponse(

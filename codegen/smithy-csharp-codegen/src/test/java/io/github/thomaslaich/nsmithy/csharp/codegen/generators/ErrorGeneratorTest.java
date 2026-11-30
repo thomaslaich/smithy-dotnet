@@ -83,7 +83,8 @@ final class ErrorGeneratorTest {
 
     assertTrue(
         throttling.contains(
-            "public sealed partial class ThrottlingError : Exception," + " ISmithyRetryableError"),
+            "public sealed partial class ThrottlingError : SmithyModeledException,"
+                + " ISmithyRetryableError"),
         throttling);
     assertTrue(
         throttling.contains("bool ISmithyRetryableError.IsThrottlingError => true;"), throttling);
@@ -97,7 +98,8 @@ final class ErrorGeneratorTest {
     String generated = renderError("example.weather#ValidationError");
 
     assertTrue(
-        generated.contains("public sealed partial class ValidationError : Exception"), generated);
+        generated.contains("public sealed partial class ValidationError : SmithyModeledException"),
+        generated);
     assertFalse(generated.contains("ISmithyRetryableError"), generated);
   }
 

@@ -56,6 +56,7 @@ public final class RuntimeTypes {
   // NSmithy models and serialization
   public static final Symbol DOCUMENT = type("NSmithy.Core.Document");
   public static final Symbol I_SMITHY_RETRYABLE_ERROR = type("NSmithy.Core.ISmithyRetryableError");
+  public static final Symbol SMITHY_MODELED_EXCEPTION = type("NSmithy.Core.SmithyModeledException");
   public static final Symbol I_STRING_ENUM_VALUE = type("NSmithy.Core.Serde.IStringEnumValue");
   public static final Symbol LIST_SCHEMA = type("NSmithy.Core.Serde.ListSchema");
   public static final Symbol MAP_SCHEMA = type("NSmithy.Core.Serde.MapSchema");

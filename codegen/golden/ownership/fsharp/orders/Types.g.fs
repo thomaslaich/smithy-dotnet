@@ -17,7 +17,7 @@ namespace rec Acme.Shop.Exceptions
 /// <summary>Carries a <c>OutOfStock</c> through the runtime, which reports modeled errors as exceptions.</summary>
 [<global.System.ComponentModel.EditorBrowsable(global.System.ComponentModel.EditorBrowsableState.Never)>]
 type OutOfStock(error: global.Acme.Shop.OutOfStock) =
-    inherit global.System.Exception()
+    inherit global.NSmithy.Core.SmithyModeledException(null)
 
     /// <summary>The error.</summary>
     member _.Error = error

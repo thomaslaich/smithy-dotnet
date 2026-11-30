@@ -21,26 +21,19 @@ internal static class RpcV2JsonAllowlist
     public static readonly IReadOnlySet<string> KnownResponseGaps = new HashSet<string>(
         StringComparer.Ordinal
     )
-    {
-        // Their vendorParams give the error code, which modeled errors do not expose.
-        "RpcV2JsonQueryCompatCustomCodeError",
-        "RpcV2JsonQueryCompatNoCustomCodeError",
-    };
+    { };
 
     /// <summary>Server-request cases the generated server fails today.</summary>
     public static readonly IReadOnlySet<string> KnownServerRequestGaps = new HashSet<string>(
         StringComparer.Ordinal
     )
-    {
-    };
+    { };
 
     /// <summary>Server-response cases the generated server fails today.</summary>
     public static readonly IReadOnlySet<string> KnownServerResponseGaps = new HashSet<string>(
         StringComparer.Ordinal
     )
     {
-        // @awsQueryCompatible servers must send the error's awsQuery code in `x-amzn-query-error`.
-        "RpcV2JsonQueryCompatCustomCodeError",
         // bigDecimal values beyond C# decimal precision.
         "RpcV2JsonScalarMembersArbitraryPrecisionDeserialize",
     };

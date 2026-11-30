@@ -12,18 +12,13 @@ internal static class RpcV2CborAllowlist
     public static readonly IReadOnlySet<string> KnownRequestGaps = new HashSet<string>(
         StringComparer.Ordinal
     )
-    {
-    };
+    { };
 
     /// <summary>Client-response cases the generated client fails today.</summary>
     public static readonly IReadOnlySet<string> KnownResponseGaps = new HashSet<string>(
         StringComparer.Ordinal
     )
-    {
-        // Their vendorParams give the error code, which modeled errors do not expose.
-        "QueryCompatibleRpcV2CborCustomCodeError",
-        "QueryCompatibleRpcV2CborNoCustomCodeError",
-    };
+    { };
 
     /// <summary>Server-request cases the generated server fails today.</summary>
     public static readonly IReadOnlySet<string> KnownServerRequestGaps = new HashSet<string>(
@@ -35,10 +30,7 @@ internal static class RpcV2CborAllowlist
     public static readonly IReadOnlySet<string> KnownServerResponseGaps = new HashSet<string>(
         StringComparer.Ordinal
     )
-    {
-        // @awsQueryCompatible servers must send the error's awsQuery code in `x-amzn-query-error`.
-        "QueryCompatibleRpcV2CborCustomCodeError",
-    };
+    { };
 
     public static readonly IReadOnlySet<string> ExecutableRequestCases = Load(
         requests: true,

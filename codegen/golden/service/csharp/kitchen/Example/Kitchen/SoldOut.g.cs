@@ -3,10 +3,11 @@
 #nullable enable
 
 using System;
+using NSmithy.Core;
 
 namespace Example.Kitchen;
 
-public sealed partial class SoldOut : Exception
+public sealed partial class SoldOut : SmithyModeledException
 {
     public SoldOut(string? message, string dish)
         : base(message)

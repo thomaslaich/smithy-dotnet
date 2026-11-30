@@ -89,7 +89,7 @@ namespace rec Example.Types.Exceptions
 /// <summary>Carries a <c>Busy</c> through the runtime, which reports modeled errors as exceptions.</summary>
 [<global.System.ComponentModel.EditorBrowsable(global.System.ComponentModel.EditorBrowsableState.Never)>]
 type Busy(error: global.Example.Types.Busy) =
-    inherit global.System.Exception(error.Message)
+    inherit global.NSmithy.Core.SmithyModeledException(error.Message)
 
     /// <summary>The error.</summary>
     member _.Error = error
@@ -100,7 +100,7 @@ type Busy(error: global.Example.Types.Busy) =
 /// <summary>Carries a <c>SoldOut</c> through the runtime, which reports modeled errors as exceptions.</summary>
 [<global.System.ComponentModel.EditorBrowsable(global.System.ComponentModel.EditorBrowsableState.Never)>]
 type SoldOut(error: global.Example.Types.SoldOut) =
-    inherit global.System.Exception(global.Microsoft.FSharp.Core.Option.toObj error.Message)
+    inherit global.NSmithy.Core.SmithyModeledException(global.Microsoft.FSharp.Core.Option.toObj error.Message)
 
     /// <summary>The error.</summary>
     member _.Error = error

@@ -21,10 +21,7 @@ internal static class ProtocolAllowlist
     public static readonly IReadOnlySet<string> KnownResponseGaps = new HashSet<string>(
         StringComparer.Ordinal
     )
-    {
-        "QueryCompatibleAwsJson10CustomCodeError",
-        "QueryCompatibleAwsJson10NoCustomCodeError",
-    };
+    { };
 
     public static readonly IReadOnlySet<string> ExecutableRequestCases = LoadRequestCases();
 

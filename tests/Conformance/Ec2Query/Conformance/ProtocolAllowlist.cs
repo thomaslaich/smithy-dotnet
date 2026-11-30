@@ -11,11 +11,7 @@ internal static class ProtocolAllowlist
     public static readonly IReadOnlySet<string> KnownResponseGaps = new HashSet<string>(
         StringComparer.Ordinal
     )
-    {
-        // Their vendorParams give the error code, which modeled errors do not expose.
-        "Ec2ComplexError",
-        "Ec2InvalidGreetingError",
-    };
+    { };
 
     public static readonly IReadOnlySet<string> ExecutableRequestCases = LoadRequestCases();
 

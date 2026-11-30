@@ -3,10 +3,11 @@
 #nullable enable
 
 using System;
+using NSmithy.Core;
 
 namespace Example.Kitchen;
 
-public sealed partial class NoSuchOrder : Exception
+public sealed partial class NoSuchOrder : SmithyModeledException
 {
     public NoSuchOrder(string? message, string orderId)
         : base(message)
