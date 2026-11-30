@@ -13,21 +13,21 @@ public sealed class ConformanceRateTests(ITestOutputHelper output)
     [Fact]
     public void ReportConformanceRate()
     {
-        var requests = Model.EnumerateHttpRequestTests(AwsJsonAllowlist.Protocol).ToList();
-        var responses = Model.EnumerateHttpResponseTests(AwsJsonAllowlist.Protocol).ToList();
+        var requests = Model.EnumerateHttpRequestTests(ProtocolAllowlist.Protocol).ToList();
+        var responses = Model.EnumerateHttpResponseTests(ProtocolAllowlist.Protocol).ToList();
 
         var clientReqTotal = requests.Count(c => c.AppliesToClient);
         var clientRespTotal = responses.Count(c => c.AppliesToClient);
 
         var execClientReq = requests.Count(c =>
-            c.AppliesToClient && AwsJsonAllowlist.ExecutableRequestCases.Contains(c.Id)
+            c.AppliesToClient && ProtocolAllowlist.ExecutableRequestCases.Contains(c.Id)
         );
         var execClientResp = responses.Count(c =>
-            c.AppliesToClient && AwsJsonAllowlist.ExecutableResponseCases.Contains(c.Id)
+            c.AppliesToClient && ProtocolAllowlist.ExecutableResponseCases.Contains(c.Id)
         );
 
         output.WriteLine(
-            $"[{AwsJsonAllowlist.Protocol}] "
+            $"[{ProtocolAllowlist.Protocol}] "
                 + $"client-requests: {execClientReq}/{clientReqTotal} ({Pct(execClientReq, clientReqTotal)}), "
                 + $"client-responses: {execClientResp}/{clientRespTotal} ({Pct(execClientResp, clientRespTotal)})"
         );

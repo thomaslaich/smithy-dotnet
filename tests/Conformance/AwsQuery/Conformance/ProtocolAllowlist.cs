@@ -1,29 +1,21 @@
 namespace AwsJson.Conformance;
 
-internal static class AwsJsonAllowlist
+internal static class ProtocolAllowlist
 {
-    public const string Protocol = "aws.protocols#awsJson1_0";
+    public const string Protocol = "aws.protocols#awsQuery";
 
     /// <summary>
-    /// Official cases the client fails today. They stay in the conformance denominator but are
-    /// not executed.
-    /// </summary>
-    public static readonly IReadOnlySet<string> KnownRequestGaps = new HashSet<string>(
-        StringComparer.Ordinal
-    )
-    { };
-
-    /// <summary>
-    /// Official response cases whose expectation the runner cannot check yet. Their
-    /// <c>vendorParams</c> give the awsQuery error code that <c>x-amzn-query-error</c> carries,
-    /// and modeled errors do not expose one.
+    /// Official cases that stay in the conformance denominator but do not run, because their
+    /// expectation cannot be checked yet.
     /// </summary>
     public static readonly IReadOnlySet<string> KnownResponseGaps = new HashSet<string>(
         StringComparer.Ordinal
     )
     {
-        "QueryCompatibleAwsJson10CustomCodeError",
-        "QueryCompatibleAwsJson10NoCustomCodeError",
+        // Their vendorParams give the error code, which modeled errors do not expose.
+        "QueryComplexError",
+        "QueryCustomizedError",
+        "QueryInvalidGreetingError",
     };
 
     public static readonly IReadOnlySet<string> ExecutableRequestCases = LoadRequestCases();
@@ -34,7 +26,7 @@ internal static class AwsJsonAllowlist
         SmithyTestModel
             .Load()
             .EnumerateHttpRequestTests(Protocol)
-            .Where(test => test.AppliesToClient && !KnownRequestGaps.Contains(test.Id))
+            .Where(test => test.AppliesToClient)
             .Select(test => test.Id)
             .ToHashSet(StringComparer.Ordinal);
 

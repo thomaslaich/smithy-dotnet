@@ -231,12 +231,15 @@ internal static class ParamBinder
         var ctor = SelectConstructor(type);
         var parameters = ctor.GetParameters();
         var args = new object?[parameters.Length];
+        var used = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < parameters.Length; i++)
         {
             var p = parameters[i];
             // The fixture key is the Smithy member name, which may be camelCase (`greeting`) or
             // PascalCase (`Message`), while the parameter's casing is the generator's.
-            var node = Lookup(obj, p.Name!);
+            var (key, node) = Lookup(obj, p.Name!);
+            if (key is not null)
+                used.Add(key);
             if (node is not null)
             {
                 args[i] = Bind(p.ParameterType, node);
@@ -250,10 +253,20 @@ internal static class ParamBinder
                 args[i] = Activator.CreateInstance(p.ParameterType);
             }
         }
+
+        // A key no member takes would otherwise be dropped, and a test whose params name a member
+        // the type lacks would pass on the members it does have.
+        var unknown = obj.Select(kv => kv.Key).Where(k => !used.Contains(k)).ToList();
+        if (unknown.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"{type.FullName} has no member for params key(s) {string.Join(", ", unknown)}."
+            );
+        }
         return ctor.Invoke(args);
     }
 
-    private static JsonNode? Lookup(JsonObject obj, string parameterName)
+    private static (string? Key, JsonNode? Node) Lookup(JsonObject obj, string parameterName)
     {
         string[] candidates =
         [
@@ -263,10 +276,10 @@ internal static class ParamBinder
         ];
         foreach (var name in candidates)
         {
-            if (obj.TryGetPropertyValue(name, out var node) && node is not null)
-                return node;
+            if (obj.TryGetPropertyValue(name, out var node))
+                return (name, node);
         }
-        return null;
+        return (null, null);
     }
 
     private static ConstructorInfo SelectConstructor(Type type) =>
