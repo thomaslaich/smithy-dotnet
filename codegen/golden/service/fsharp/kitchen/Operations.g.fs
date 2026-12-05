@@ -83,18 +83,6 @@ type ListOrdersSchema =
                        )
                    )
                    global.NSmithy.Core.Trait(
-                       global.NSmithy.Core.ShapeId.Parse("smithy.api#paginated"),
-                       global.NSmithy.Core.Document.From(
-                           global.System.Collections.Generic.Dictionary<string, global.NSmithy.Core.Document>(
-                               dict
-                                   [ ("inputToken", global.NSmithy.Core.Document.From("nextToken"))
-                                     ("outputToken", global.NSmithy.Core.Document.From("nextToken"))
-                                     ("items", global.NSmithy.Core.Document.From("orders"))
-                                     ("pageSize", global.NSmithy.Core.Document.From("pageSize")) ]
-                           )
-                       )
-                   )
-                   global.NSmithy.Core.Trait(
                        global.NSmithy.Core.ShapeId.Parse("smithy.api#readonly"),
                        global.NSmithy.Core.Document.From(
                            global.System.Collections.Generic.Dictionary<string, global.NSmithy.Core.Document>()

@@ -37,14 +37,7 @@ type SpiceLevelSchema =
     static member val Schema: global.NSmithy.Core.Serde.Schema<global.Example.Types.SpiceLevel> =
         global.NSmithy.Core.Serde.Schemas.IntEnum<global.Example.Types.SpiceLevel>(
             global.NSmithy.Core.ShapeId.Parse("example.types#SpiceLevel"),
-            values = [| 1; 2 |],
-            traits =
-                [| global.NSmithy.Core.Trait(
-                       global.NSmithy.Core.ShapeId.Parse("smithy.api#box"),
-                       global.NSmithy.Core.Document.From(
-                           global.System.Collections.Generic.Dictionary<string, global.NSmithy.Core.Document>()
-                       )
-                   ) |]
+            values = [| 1; 2 |]
         )
 
 type internal AllergensSchemaImpl() =

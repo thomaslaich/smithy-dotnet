@@ -333,11 +333,15 @@ parsing stay centralized while the core model remains open-ended.
 
 Traits consumed at build time stay out of the schemas: `@documentation`,
 `@examples`, `@externalDocumentation`, `@deprecated`, `@since`, `@tags`,
-`@title`, `@unstable`, `@recommended`, `@suppress`, `smithy.ai#prompts`,
-`smithy.rules#endpointTests`, `smithy.waiters#waitable`, and every trait in the
-`smithy.test`, `aws.iam`, and `aws.cloudformation` namespaces. XML doc comments,
-JSON Schemas, MCP tool descriptions, prompts, and examples are generated from
-them instead.
+`@title`, `@unstable`, `@recommended`, `@suppress`, `@paginated`, `@box`,
+`@clientOptional`, `smithy.ai#prompts`, `smithy.waiters#waitable`, and every
+trait in the `smithy.rules`, `smithy.test`, `aws.iam`, and `aws.cloudformation`
+namespaces. XML doc comments, JSON Schemas, MCP tool descriptions, prompts,
+examples, paginators, and waiters are generated from them instead, and
+nullability is fixed in the generated types. The C# generator compiles endpoint
+rules and context params into an endpoint resolver; F# clients take an explicit
+endpoint instead. The endpoint conformance suite reads `@endpointTests` from the
+model JSON, not from schemas.
 
 ## Presence and Nullability
 
