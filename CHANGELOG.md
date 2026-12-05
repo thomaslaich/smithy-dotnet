@@ -34,11 +34,12 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
-- **Runtime schemas leave out endpoint rules and `@paginated`.** The `smithy.rules` traits
-  (`@endpointRuleSet`, `@endpointBdd`, and the context-param traits) and `@paginated` are no
-  longer embedded in generated schemas: the endpoint resolver and paginators are generated as code
-  and never read them. DynamoDB's service schema drops from 1.7 MB of C# to 3 KB, and first access
-  to S3's service schema from 85 ms to 4 ms.
+- **Runtime schemas leave out endpoint rules, `@paginated`, `@box`, and `@clientOptional`.** No
+  runtime code reads them. The `smithy.rules` traits (`@endpointRuleSet`, `@endpointBdd`, and the
+  context-param traits) compile into the generated C# endpoint resolver, and F# clients take an
+  explicit endpoint. Paginators are generated code, and nullability is fixed in the generated
+  types. DynamoDB's service schema drops from 1.7 MB of C# to 3 KB, and first access to S3's
+  service schema from 85 ms to 4 ms.
 
 ## [0.23.0]
 
