@@ -42,6 +42,16 @@ Four more extend generated endpoint resolvers; see
 generated code, such as `ClientConfigDefaultsSection` for a client
 configuration's defaults.
 
+Two more customize a generated client:
+
+| Hook | Use |
+| --- | --- |
+| `clientConfigProperties(context, service)` | Properties to add to `{Service}ClientConfig`; the copy constructor copies them, and `ClientConfigDefaultsSection` sets their defaults |
+| `decorateClientOperationProtocol(context, writer, service, operation, protocol)` | Wraps the C# expression of an operation's `IClientOperationProtocol` in a decorator, with the client's `config` in scope |
+
+NSmithy's AWS checksums use both: `AwsHttpChecksum.Decorate(...)` adds request
+checksums and validates response checksums around the protocol.
+
 Integrations run in the order of their `name()`, `runBefore()`, and
 `runAfter()`.
 
