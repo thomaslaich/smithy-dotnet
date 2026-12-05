@@ -164,7 +164,11 @@ public sealed class HttpClientTransport(HttpClient httpClient) : IHttpTransport
         };
         foreach (var header in request.Headers)
         {
-            message.Headers.TryAddWithoutValidation(header.Key, header.Value);
+            // A content header, such as a modeled Content-MD5, belongs on the content.
+            if (!message.Headers.TryAddWithoutValidation(header.Key, header.Value))
+            {
+                message.Content?.Headers.TryAddWithoutValidation(header.Key, header.Value);
+            }
         }
 
         if (message.Content is not null && request.ExistingContentHeaders is { } contentHeaders)
