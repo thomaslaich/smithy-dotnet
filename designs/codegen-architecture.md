@@ -160,7 +160,12 @@ The endpoint rules hooks are described in [endpoint-rules.md](endpoint-rules.md)
 Generators also expose code sections to the `interceptors` hook:
 `ClientConfigDefaultsSection` is the body of the parameterless
 `{Service}ClientConfig` constructor, where an integration sets a client's
-defaults.
+defaults. `clientConfigProperties` adds properties to that configuration, and
+`decorateClientOperationProtocol` wraps an operation binding's protocol
+expression, which is how the AWS integration applies `httpChecksum` and
+DynamoDB's `x-amz-crc32` check without a runtime interceptor: the decorator
+sees the typed input, runs only for the operations that need it, and keeps the
+runtime's direct path for the rest.
 
 The hooks and the types they receive are `@SmithyUnstableApi`, so an
 integration is built against the generator version it runs with.

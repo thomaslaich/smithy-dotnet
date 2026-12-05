@@ -12,7 +12,9 @@ import io.github.thomaslaich.nsmithy.csharp.codegen.CSharpNaming;
 import io.github.thomaslaich.nsmithy.csharp.codegen.GenerationContext;
 import io.github.thomaslaich.nsmithy.csharp.codegen.RuntimeTypes;
 import io.github.thomaslaich.nsmithy.csharp.codegen.endpoints.EndpointRules;
+import io.github.thomaslaich.nsmithy.csharp.codegen.integrations.CSharpIntegration;
 import io.github.thomaslaich.nsmithy.csharp.codegen.integrations.CSharpProtocol;
+import io.github.thomaslaich.nsmithy.csharp.codegen.integrations.ClientConfigProperty;
 import io.github.thomaslaich.nsmithy.csharp.codegen.sections.ClientConfigDefaultsSection;
 import io.github.thomaslaich.nsmithy.csharp.codegen.support.ProtocolSupport;
 import io.github.thomaslaich.nsmithy.csharp.codegen.waiters.WaiterMethods;
@@ -638,19 +640,30 @@ public final class ClientGenerator implements Runnable {
   private void writeConfigClass(String typeName) {
     List<EndpointRules.ConfigParameter> parameters =
         endpointRules.map(EndpointRules::configParameters).orElse(List.of());
+    List<ClientConfigProperty> extraProperties =
+        context.integrations().stream()
+            .flatMap(integration -> integration.clientConfigProperties(context, service).stream())
+            .toList();
     writer.pushState();
     try {
       writer.putContext("config", typeName + "Config");
       writer.putContext("baseConfig", RuntimeTypes.SMITHY_CLIENT_CONFIG);
       writer.putContext("defaults", writer.consumer(this::writeConfigDefaults));
-      writer.putContext("hasParameters", !parameters.isEmpty());
+      writer.putContext("hasParameters", !parameters.isEmpty() || !extraProperties.isEmpty());
       writer.putContext(
           "assignments",
-          writer.consumer(
-              w -> parameters.forEach(p -> w.write("$1L = source.$1L;", p.property()))));
+          writer.consumer(w -> {
+            parameters.forEach(p -> w.write("$1L = source.$1L;", p.property()));
+            extraProperties.forEach(p -> w.write("$1L = source.$1L;", p.name()));
+          }));
       writer.putContext(
           "properties",
           writer.consumer(w -> {
+            for (ClientConfigProperty property : extraProperties) {
+              w.write("");
+              w.writeXmlDocs(property.documentation(), Map.of());
+              w.write("public $T $L { get; set; }", property.type(), property.name());
+            }
             for (EndpointRules.ConfigParameter parameter : parameters) {
               w.write("");
               if (parameter.documentation() != null) {
@@ -793,15 +806,21 @@ public final class ClientGenerator implements Runnable {
             "inputType", SchemaGenerator.operationShapeType(writer, context, op.getInputShape()));
         writer.putContext(
             "outputType", SchemaGenerator.operationShapeType(writer, context, op.getOutputShape()));
-        writer.putContext(
-            "operationSchema", SchemaGenerator.operationSchemaAccessor(writer, context, op));
+        String operationSchema = SchemaGenerator.operationSchemaAccessor(writer, context, op);
+        writer.putContext("operationSchema", operationSchema);
         writer.putContext("authSchemes", operationAuthSchemesLiteral(op));
         writer.putContext("hostPrefix", operationHostPrefixLiteral(op));
+        String protocol = "serviceProtocol.ForClientOperation(" + operationSchema + ")";
+        for (CSharpIntegration integration : context.integrations()) {
+          protocol =
+              integration.decorateClientOperationProtocol(context, writer, service, op, protocol);
+        }
+        writer.putContext("protocol", protocol);
         writer.write(
             """
             this.${operation:L}Binding = new ${binding:T}<${inputType:L}, ${outputType:L}>(
                 ${serviceSchema:L}.Id, ${operationSchema:L}.Id,
-                serviceProtocol.ForClientOperation(${operationSchema:L}),
+                ${protocol:L},
                 ${authSchemes:L}, ${hostPrefix:L}, ${operationSchema:L});\
             """);
       }
