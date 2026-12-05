@@ -32,6 +32,14 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   `@awsQueryCompatible` fixture service: 29/29 requests and 39/41 responses pass. See
   [Protocol Status](https://thomaslaich.github.io/smithy-dotnet/protocols/status/) for the gaps.
 
+### Changed
+
+- **Runtime schemas leave out endpoint rules and `@paginated`.** The `smithy.rules` traits
+  (`@endpointRuleSet`, `@endpointBdd`, and the context-param traits) and `@paginated` are no
+  longer embedded in generated schemas: the endpoint resolver and paginators are generated as code
+  and never read them. DynamoDB's service schema drops from 1.7 MB of C# to 3 KB, and first access
+  to S3's service schema from 85 ms to 4 ms.
+
 ## [0.23.0]
 
 F# clients get paginators, and members named `Clone` no longer break the build.

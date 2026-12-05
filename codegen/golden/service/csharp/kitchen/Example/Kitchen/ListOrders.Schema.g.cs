@@ -31,18 +31,6 @@ public static partial class ListOrdersSchema
                     )
                 ),
                 new Trait(
-                    ShapeId.Parse("smithy.api#paginated"),
-                    Document.From(
-                        new Dictionary<string, Document>
-                        {
-                            { "inputToken", Document.From("nextToken") },
-                            { "outputToken", Document.From("nextToken") },
-                            { "items", Document.From("orders") },
-                            { "pageSize", Document.From("pageSize") },
-                        }
-                    )
-                ),
-                new Trait(
                     ShapeId.Parse("smithy.api#readonly"),
                     Document.From(new Dictionary<string, Document> { })
                 ),

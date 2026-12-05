@@ -22,6 +22,7 @@ import software.amazon.smithy.model.traits.ExamplesTrait;
 import software.amazon.smithy.model.traits.ExternalDocumentationTrait;
 import software.amazon.smithy.model.traits.HttpErrorTrait;
 import software.amazon.smithy.model.traits.InternalTrait;
+import software.amazon.smithy.model.traits.PaginatedTrait;
 import software.amazon.smithy.model.traits.RecommendedTrait;
 import software.amazon.smithy.model.traits.SinceTrait;
 import software.amazon.smithy.model.traits.SuppressTrait;
@@ -45,6 +46,8 @@ public final class SchemaSupport {
           DocumentationTrait.ID,
           ExamplesTrait.ID,
           ExternalDocumentationTrait.ID,
+          // Paginators and waiters are generated as code.
+          PaginatedTrait.ID,
           RecommendedTrait.ID,
           SinceTrait.ID,
           SuppressTrait.ID,
@@ -52,11 +55,12 @@ public final class SchemaSupport {
           TitleTrait.ID,
           UnstableTrait.ID,
           TraitIds.PROMPTS,
-          ShapeId.from("smithy.rules#endpointTests"),
           ShapeId.from("smithy.waiters#waitable"));
 
+  // smithy.rules: endpoint rules, their tests, and context params compile into the generated
+  // endpoint resolver; the rule set alone is most of an AWS service schema.
   private static final Set<String> BUILD_TIME_TRAIT_NAMESPACES =
-      Set.of("smithy.test", "aws.iam", "aws.cloudformation");
+      Set.of("smithy.rules", "smithy.test", "aws.iam", "aws.cloudformation");
 
   private SchemaSupport() {}
 
