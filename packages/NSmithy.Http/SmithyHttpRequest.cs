@@ -27,6 +27,13 @@ public sealed class SmithyHttpRequest(HttpMethod method, string requestUri)
 
     public string? ContentType { get; set; }
 
+    /// <summary>
+    /// Per-call state the operation's protocol attaches while serializing, which the client
+    /// runtime hands back on the response as <see cref="SmithyHttpClientResponse.OperationState"/>.
+    /// A protocol decorator that sets it keeps any state already there.
+    /// </summary>
+    public object? OperationState { get; set; }
+
     public IDictionary<string, IReadOnlyList<string>> ContentHeaders =>
         contentHeaders ??= new Dictionary<string, IReadOnlyList<string>>(
             StringComparer.OrdinalIgnoreCase

@@ -46,6 +46,12 @@ public sealed record SmithyHttpClientResponse(
             trailer
         ) { }
 
+    /// <summary>
+    /// The <see cref="SmithyHttpRequest.OperationState"/> of the request this answers, set by the
+    /// client runtime.
+    /// </summary>
+    public object? OperationState { get; init; }
+
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
         "Performance",
         "CA1819:Properties should not return arrays",

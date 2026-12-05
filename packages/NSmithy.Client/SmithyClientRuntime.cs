@@ -102,6 +102,7 @@ public sealed class SmithyClientRuntime(
                 cancellationToken
             )
             .ConfigureAwait(false);
+        response = WithOperationState(response, request);
 
         if (protocol.IsErrorResponse(response))
         {
@@ -397,6 +398,7 @@ public sealed class SmithyClientRuntime(
                 continue;
             }
 
+            response = WithOperationState(response, request);
             for (var i = interceptors.Length - 1; i >= 0; i--)
             {
                 interceptors[i].OnAfterTransmit(context!, response);
@@ -440,6 +442,21 @@ public sealed class SmithyClientRuntime(
             throw error;
         }
     }
+
+    /// <summary>
+    /// Hands the serialized request's operation state back on its response. Read from the request
+    /// the protocol produced, so an interceptor that replaces the request cannot drop it.
+    /// </summary>
+    private static SmithyHttpClientResponse WithOperationState(
+        SmithyHttpClientResponse response,
+        SmithyHttpRequest request
+    ) =>
+        request.OperationState is { } state && response.OperationState is null
+            ? response with
+            {
+                OperationState = state,
+            }
+            : response;
 
     private static ValueTask DisposeBodyAsync(SmithyHttpClientResponse response) =>
         response.Body is SmithyHttpBody.Streaming streaming
@@ -539,6 +556,7 @@ public sealed class SmithyClientRuntime(
             Body = request.Body,
             ExpectStreamingResponse = request.ExpectStreamingResponse,
             ContentType = request.ContentType,
+            OperationState = request.OperationState,
         };
 
         foreach (var header in request.Headers)
