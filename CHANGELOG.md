@@ -28,6 +28,14 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Added
 
+- **AWS checksums.** Operations with the `aws.protocols#httpChecksum` trait send a CRC32, CRC32C,
+  CRC64NVME, SHA1, or SHA256 request checksum for buffered bodies and validate the checksum a
+  response carries, skipping multipart composites, as the AWS SDKs do. The new
+  `RequestChecksumCalculation` and `ResponseChecksumValidation` client settings default to
+  `AWS_REQUEST_CHECKSUM_CALCULATION` / `AWS_RESPONSE_CHECKSUM_VALIDATION` or the shared config.
+  DynamoDB clients validate `x-amz-crc32`, unless `DisableResponseCrc32Validation` is set. A
+  mismatch throws `AwsChecksumMismatchException`. Streamed request bodies are still sent without a
+  checksum. See [Checksums](https://thomaslaich.github.io/smithy-dotnet/guides/client-configuration/checksums/).
 - **AWS JSON 1.0 conformance.** The official `awsJson1_0` client cases now run, including the
   `@awsQueryCompatible` fixture service: 29/29 requests and 39/41 responses pass. See
   [Protocol Status](https://thomaslaich.github.io/smithy-dotnet/protocols/status/) for the gaps.

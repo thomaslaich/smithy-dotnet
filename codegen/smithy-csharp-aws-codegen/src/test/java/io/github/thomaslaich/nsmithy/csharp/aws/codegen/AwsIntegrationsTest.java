@@ -1,5 +1,6 @@
 package io.github.thomaslaich.nsmithy.csharp.aws.codegen;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -30,6 +31,135 @@ class AwsIntegrationsTest {
     assertTrue(types.contains(AwsProtocolsIntegration.class), types.toString());
     assertTrue(types.contains(AwsEndpointsIntegration.class), types.toString());
     assertTrue(types.contains(GlacierIntegration.class), types.toString());
+    assertTrue(types.contains(AwsChecksumIntegration.class), types.toString());
+  }
+
+  @Test
+  void anHttpChecksumOperationIsDecoratedWithItsMembers() throws Exception {
+    String client =
+        generate(
+            """
+            $version: "2"
+            namespace example.objects
+
+            use aws.protocols#httpChecksum
+            use aws.protocols#restJson1
+
+            @restJson1
+            service Objects {
+                version: "2024-01-01"
+                operations: [PutObject, Ping]
+            }
+
+            @http(method: "PUT", uri: "/{Key}")
+            @httpChecksum(
+                requestAlgorithmMember: "ChecksumAlgorithm"
+                requestValidationModeMember: "ChecksumMode"
+                responseAlgorithms: ["CRC32"]
+            )
+            operation PutObject {
+                input := {
+                    @required
+                    @httpLabel
+                    Key: String
+
+                    @httpHeader("x-amz-sdk-checksum-algorithm")
+                    ChecksumAlgorithm: ChecksumAlgorithm
+
+                    @httpHeader("x-amz-checksum-mode")
+                    ChecksumMode: ChecksumMode
+                }
+            }
+
+            @readonly
+            @http(method: "GET", uri: "/ping")
+            operation Ping {}
+
+            enum ChecksumMode {
+                ENABLED
+            }
+
+            enum ChecksumAlgorithm {
+                CRC32
+                SHA256
+            }
+            """,
+            "example.objects#Objects",
+            "Example/Objects/Objects.Client.g.cs");
+
+    assertTrue(client.contains("AwsHttpChecksum.Decorate("), client);
+    assertTrue(client.contains("static input => input.ChecksumAlgorithm?.Value,"), client);
+    assertTrue(client.contains("\"x-amz-sdk-checksum-algorithm\","), client);
+    assertTrue(client.contains("static input => input.ChecksumMode?.Value,"), client);
+    assertTrue(client.contains("\"x-amz-checksum-mode\""), client);
+    assertTrue(
+        client.contains(
+            "RequestChecksumCalculation ="
+                + " AwsChecksumSettings.ResolveRequestChecksumCalculation();"),
+        client);
+    assertTrue(
+        client.contains(
+            "public AwsRequestChecksumCalculation RequestChecksumCalculation { get; set; }"),
+        client);
+    assertTrue(
+        client.contains("RequestChecksumCalculation = source.RequestChecksumCalculation;"), client);
+    // Each constructor binds PutObject once; Ping stays undecorated.
+    assertEquals(3, countOf(client, "AwsHttpChecksum.Decorate("), client);
+    assertFalse(client.contains("AwsResponseCrc32"), client);
+  }
+
+  @Test
+  void aServiceWithoutHttpChecksumGetsNoChecksumSettings() throws Exception {
+    String client =
+        generate(
+            dynamoDbModel("example.tables", ""),
+            "example.tables#Tables",
+            "Example/Tables/Tables.Client.g.cs");
+
+    assertFalse(client.contains("ChecksumCalculation"), client);
+    assertFalse(client.contains("AwsResponseCrc32"), client);
+  }
+
+  @Test
+  void dynamoDbValidatesItsResponseCrc32() throws Exception {
+    String client =
+        generate(
+            dynamoDbModel("example.tables", "@aws.api#service(sdkId: \"DynamoDB\")"),
+            "example.tables#Tables",
+            "Example/Tables/Tables.Client.g.cs");
+
+    assertTrue(client.contains("AwsResponseCrc32.Decorate("), client);
+    assertTrue(client.contains("config.DisableResponseCrc32Validation"), client);
+    assertTrue(client.contains("public bool DisableResponseCrc32Validation { get; set; }"), client);
+  }
+
+  private static int countOf(String text, String part) {
+    int count = 0;
+    for (int i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + 1)) {
+      count++;
+    }
+    return count;
+  }
+
+  private static String dynamoDbModel(String namespace, String serviceTrait) {
+    return """
+    $version: "2"
+    namespace %s
+
+    use aws.protocols#awsJson1_0
+
+    @awsJson1_0
+    %s
+    service Tables {
+        version: "2012-08-10"
+        operations: [ListTables]
+    }
+
+    operation ListTables {
+        input := {}
+    }
+    """
+        .formatted(namespace, serviceTrait);
   }
 
   @Test
