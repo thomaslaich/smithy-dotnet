@@ -68,6 +68,12 @@ class AwsIntegrationsTest {
 
                     @httpHeader("x-amz-checksum-mode")
                     ChecksumMode: ChecksumMode
+
+                    @httpHeader("x-amz-checksum-sha256")
+                    ChecksumSHA256: String
+
+                    @httpHeader("x-amz-checksum-type")
+                    ChecksumType: String
                 }
             }
 
@@ -88,10 +94,21 @@ class AwsIntegrationsTest {
             "Example/Objects/Objects.Client.g.cs");
 
     assertTrue(client.contains("AwsHttpChecksum.Decorate("), client);
-    assertTrue(client.contains("static input => input.ChecksumAlgorithm?.Value,"), client);
-    assertTrue(client.contains("\"x-amz-sdk-checksum-algorithm\","), client);
-    assertTrue(client.contains("static input => input.ChecksumMode?.Value,"), client);
-    assertTrue(client.contains("\"x-amz-checksum-mode\""), client);
+    assertTrue(
+        client.contains("requestAlgorithm: static input => input.ChecksumAlgorithm?.Value,"),
+        client);
+    assertTrue(
+        client.contains("ChecksumAlgorithm = ChecksumAlgorithm.FromValue(\"CRC32\"),"), client);
+    assertTrue(
+        client.contains(
+            "hasRequestChecksum: static input =>" + " !string.IsNullOrEmpty(input.ChecksumSHA256)"),
+        client);
+    // x-amz-checksum-type names no algorithm, so it is not a supplied checksum.
+    assertFalse(client.contains("IsNullOrEmpty(input.ChecksumType)"), client);
+    assertTrue(
+        client.contains("requestValidationMode: static input => input.ChecksumMode?.Value,"),
+        client);
+    assertTrue(client.contains("ChecksumMode = ChecksumMode.FromValue(\"ENABLED\"),"), client);
     assertTrue(
         client.contains(
             "RequestChecksumCalculation ="
@@ -106,6 +123,83 @@ class AwsIntegrationsTest {
     // Each constructor binds PutObject once; Ping stays undecorated.
     assertEquals(3, countOf(client, "AwsHttpChecksum.Decorate("), client);
     assertFalse(client.contains("AwsResponseCrc32"), client);
+  }
+
+  @Test
+  void aStreamedInputGetsNoDefaultAlgorithm() throws Exception {
+    String client =
+        generate(
+            """
+            $version: "2"
+            namespace example.uploads
+
+            use aws.protocols#httpChecksum
+            use aws.protocols#restJson1
+
+            @restJson1
+            service Uploads {
+                version: "2024-01-01"
+                operations: [Upload]
+            }
+
+            @http(method: "PUT", uri: "/upload")
+            @httpChecksum(requestAlgorithmMember: "ChecksumAlgorithm")
+            operation Upload {
+                input := {
+                    @httpHeader("x-amz-sdk-checksum-algorithm")
+                    ChecksumAlgorithm: ChecksumAlgorithm
+
+                    @required
+                    @httpPayload
+                    Body: Stream
+                }
+            }
+
+            @streaming
+            blob Stream
+
+            enum ChecksumAlgorithm {
+                CRC32
+            }
+            """,
+            "example.uploads#Uploads",
+            "Example/Uploads/Uploads.Client.g.cs");
+
+    assertTrue(client.contains("requestAlgorithm: static input =>"), client);
+    assertFalse(client.contains("withDefaultRequestAlgorithm"), client);
+  }
+
+  @Test
+  void anotherDecoratorOfTheSameOperationIsKept() throws Exception {
+    String client =
+        generate(
+            """
+            $version: "2"
+            namespace example.decorated
+
+            use aws.protocols#httpChecksum
+            use aws.protocols#restJson1
+
+            @restJson1
+            service Decorated {
+                version: "2024-01-01"
+                operations: [Put]
+            }
+
+            @http(method: "PUT", uri: "/")
+            @httpChecksum(requestChecksumRequired: true)
+            operation Put {
+                input := { Content: String }
+            }
+            """,
+            "example.decorated#Decorated",
+            "Example/Decorated/Decorated.Client.g.cs");
+
+    assertTrue(client.contains("AwsHttpChecksum.Decorate("), client);
+    assertTrue(client.contains("TestDecorator.Wrap("), client);
+    assertTrue(
+        client.indexOf("AwsHttpChecksum.Decorate(") < client.indexOf("TestDecorator.Wrap("),
+        client);
   }
 
   @Test
