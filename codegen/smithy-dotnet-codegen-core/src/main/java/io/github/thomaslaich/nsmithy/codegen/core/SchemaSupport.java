@@ -14,6 +14,8 @@ import software.amazon.smithy.model.shapes.Shape;
 import software.amazon.smithy.model.shapes.ShapeId;
 import software.amazon.smithy.model.shapes.ShapeType;
 import software.amazon.smithy.model.shapes.StructureShape;
+import software.amazon.smithy.model.traits.BoxTrait;
+import software.amazon.smithy.model.traits.ClientOptionalTrait;
 import software.amazon.smithy.model.traits.DeprecatedTrait;
 import software.amazon.smithy.model.traits.DocumentationTrait;
 import software.amazon.smithy.model.traits.EnumValueTrait;
@@ -42,6 +44,9 @@ public final class SchemaSupport {
 
   private static final Set<ShapeId> BUILD_TIME_TRAITS =
       Set.of(
+          // Nullability is decided by the generator and baked into the generated types.
+          BoxTrait.ID,
+          ClientOptionalTrait.ID,
           DeprecatedTrait.ID,
           DocumentationTrait.ID,
           ExamplesTrait.ID,
@@ -57,8 +62,9 @@ public final class SchemaSupport {
           TraitIds.PROMPTS,
           ShapeId.from("smithy.waiters#waitable"));
 
-  // smithy.rules: endpoint rules, their tests, and context params compile into the generated
-  // endpoint resolver; the rule set alone is most of an AWS service schema.
+  // smithy.rules: the C# generator compiles endpoint rules and context params into an endpoint
+  // resolver, F# clients take an explicit endpoint, and endpoint tests run from the model JSON.
+  // No runtime code reads them, and the rule set alone is most of an AWS service schema.
   private static final Set<String> BUILD_TIME_TRAIT_NAMESPACES =
       Set.of("smithy.rules", "smithy.test", "aws.iam", "aws.cloudformation");
 
