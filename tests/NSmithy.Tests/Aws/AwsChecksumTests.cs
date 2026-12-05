@@ -159,8 +159,47 @@ public sealed class AwsChecksumTests
         Assert.NotNull(handler.Requests[0].Header("x-amz-checksum-crc32c"));
     }
 
+    [Theory]
+    [InlineData(AwsRequestChecksumCalculation.WhenSupported)]
+    [InlineData(AwsRequestChecksumCalculation.WhenRequired)]
+    public async Task ARequiredChecksumWithoutAnAlgorithmMemberIsContentMd5(
+        AwsRequestChecksumCalculation calculation
+    )
+    {
+        var handler = new Handler();
+        using var client = Objects(
+            handler,
+            config => config.RequestChecksumCalculation = calculation
+        );
+
+        await client.PutRequiredAsync(new PutRequiredInput(Content: "hello"));
+
+        var request = handler.Requests[0];
+#pragma warning disable CA5351 // The trait requires MD5.
+        var md5 = Convert.ToBase64String(System.Security.Cryptography.MD5.HashData(request.Body));
+#pragma warning restore CA5351
+        Assert.Equal(md5, request.Header("Content-MD5"));
+        Assert.DoesNotContain(
+            request.Headers.Keys,
+            key => key.StartsWith("x-amz-checksum-", StringComparison.OrdinalIgnoreCase)
+        );
+    }
+
     [Fact]
-    public async Task SendsARequiredChecksumEvenWhenRequired()
+    public async Task KeepsAContentMd5TheCallerSupplies()
+    {
+        var handler = new Handler();
+        using var client = Objects(handler);
+
+        await client.PutRequiredAsync(
+            new PutRequiredInput(Content: "hello", ContentMD5: "1B2M2Y8AsgTpgAmY7PhCfg==")
+        );
+
+        Assert.Equal("1B2M2Y8AsgTpgAmY7PhCfg==", handler.Requests[0].Header("Content-MD5"));
+    }
+
+    [Fact]
+    public async Task TheAwsTraitTakesPrecedenceOverHttpChecksumRequired()
     {
         var handler = new Handler();
         using var client = Objects(
@@ -168,10 +207,87 @@ public sealed class AwsChecksumTests
             config => config.RequestChecksumCalculation = AwsRequestChecksumCalculation.WhenRequired
         );
 
-        await client.PutRequiredAsync(new PutRequiredInput(Content: "hello"));
+        await client.PutBothAsync(new PutBothInput(Content: "hello"));
 
         var request = handler.Requests[0];
         Assert.Equal(Base64Crc32(request.Body), request.Header("x-amz-checksum-crc32"));
+        Assert.Equal("CRC32", request.Header("x-amz-sdk-checksum-algorithm"));
+        Assert.Null(request.Header("Content-MD5"));
+    }
+
+    [Fact]
+    public async Task DefaultsAnAlgorithmBoundToAQueryParameter()
+    {
+        var handler = new Handler();
+        using var client = Objects(handler);
+
+        await client.PutQueryAsync(new PutQueryInput(Content: "hello"));
+
+        var request = handler.Requests[0];
+        Assert.Contains("checksumAlgorithm=CRC32", request.Uri.Query, StringComparison.Ordinal);
+        Assert.Equal(Base64Crc32(request.Body), request.Header("x-amz-checksum-crc32"));
+    }
+
+    [Fact]
+    public async Task EnablesAChecksumModeBoundToAQueryParameter()
+    {
+        var handler = new Handler();
+        using var client = Objects(handler);
+
+        await client.GetQueryAsync(new GetQueryInput());
+
+        Assert.Contains(
+            "checksumMode=ENABLED",
+            handler.Requests[0].Uri.Query,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task SendsADigestTheRuntimeCannotComputeAsSupplied()
+    {
+        var handler = new Handler();
+        using var client = Objects(handler);
+        var digest = Convert.ToBase64String(
+            System.Security.Cryptography.SHA512.HashData("hello"u8)
+        );
+
+        await client.PutObjectAsync(
+            new PutObjectInput(
+                Key: "k",
+                Content: "hello",
+                ChecksumAlgorithm: ChecksumAlgorithm.Sha512,
+                ChecksumSHA512: digest
+            )
+        );
+
+        var request = handler.Requests[0];
+        Assert.Equal(digest, request.Header("x-amz-checksum-sha512"));
+        Assert.Equal("SHA512", request.Header("x-amz-sdk-checksum-algorithm"));
+        Assert.Null(request.Header("x-amz-checksum-crc32"));
+    }
+
+    [Fact]
+    public async Task SendsAStreamWithASuppliedDigestUnchanged()
+    {
+        var handler = new Handler();
+        using var client = Objects(handler);
+        var content = Encoding.UTF8.GetBytes("streamed");
+        var digest = Convert.ToBase64String(System.Security.Cryptography.SHA512.HashData(content));
+
+        await client.PutStreamAsync(
+            new PutStreamInput(
+                Key: "k",
+                Body: new MemoryStream(content),
+                ChecksumAlgorithm: ChecksumAlgorithm.Sha512,
+                ChecksumSHA512: digest
+            )
+        );
+
+        var request = handler.Requests[0];
+        Assert.Equal(content, request.Body);
+        Assert.Equal(digest, request.Header("x-amz-checksum-sha512"));
+        Assert.Equal("SHA512", request.Header("x-amz-sdk-checksum-algorithm"));
     }
 
     [Fact]
@@ -185,6 +301,8 @@ public sealed class AwsChecksumTests
         );
 
         Assert.Equal(["AAAAAA=="], handler.Requests[0].Headers["x-amz-checksum-crc32"]);
+        // The caller chose no algorithm, so the client announces none.
+        Assert.Null(handler.Requests[0].Header("x-amz-sdk-checksum-algorithm"));
     }
 
     [Fact]
@@ -386,6 +504,202 @@ public sealed class AwsChecksumTests
         Assert.Throws<AwsChecksumMismatchException>(() => body.CopyTo(Stream.Null));
     }
 
+    [Fact]
+    public async Task ValidatesOnlyWhenTheInputEnablesTheModeWhenRequired()
+    {
+        var body = """{"Content":"hello"}"""u8.ToArray();
+        var handler = new Handler(body, ("x-amz-checksum-crc32", "AAAAAA=="));
+        using var client = Objects(
+            handler,
+            config => config.ResponseChecksumValidation = AwsResponseChecksumValidation.WhenRequired
+        );
+
+        var output = await client.GetObjectAsync(new GetObjectInput(Key: "k"));
+        Assert.Equal("hello", output.Content);
+
+        await Assert.ThrowsAsync<AwsChecksumMismatchException>(() =>
+            client.GetObjectAsync(new GetObjectInput(Key: "k", ChecksumMode: ChecksumMode.Enabled))
+        );
+    }
+
+    [Fact]
+    public async Task ConcurrentCallsKeepTheirOwnValidationMode()
+    {
+        var handler = new Handler("""{}"""u8.ToArray(), ("x-amz-checksum-crc32", "AAAAAA=="));
+        using var client = Objects(
+            handler,
+            config => config.ResponseChecksumValidation = AwsResponseChecksumValidation.WhenRequired
+        );
+
+        var calls = Enumerable
+            .Range(0, 20)
+            .Select(i =>
+                (
+                    Enabled: i % 2 == 0,
+                    Call: client.GetObjectAsync(
+                        new GetObjectInput(
+                            Key: "k",
+                            ChecksumMode: i % 2 == 0 ? ChecksumMode.Enabled : null
+                        )
+                    )
+                )
+            )
+            .ToList();
+
+        foreach (var (enabled, call) in calls)
+        {
+            if (enabled)
+            {
+                await Assert.ThrowsAsync<AwsChecksumMismatchException>(() => call);
+            }
+            else
+            {
+                await call;
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ACompositeChecksumDoesNotEndTheSearch()
+    {
+        var handler = new Handler(
+            """{"Content":"hello"}"""u8.ToArray(),
+            ("x-amz-checksum-crc32", "AAAAAA==-3"),
+            ("x-amz-checksum-sha256", Convert.ToBase64String(new byte[32]))
+        );
+        using var client = Objects(handler);
+
+        var error = await Assert.ThrowsAsync<AwsChecksumMismatchException>(() =>
+            client.GetObjectAsync(new GetObjectInput(Key: "k"))
+        );
+
+        Assert.Equal("x-amz-checksum-sha256", error.Header);
+    }
+
+    [Theory]
+    [InlineData("not-a-checksum")]
+    [InlineData("AAAAAA==-")]
+    [InlineData("AAAAAA==-3x")]
+    public async Task RejectsAMalformedChecksum(string value)
+    {
+        var handler = new Handler("""{}"""u8.ToArray(), ("x-amz-checksum-crc32", value));
+        using var client = Objects(handler);
+
+        await Assert.ThrowsAsync<AwsChecksumMismatchException>(() =>
+            client.GetObjectAsync(new GetObjectInput(Key: "k"))
+        );
+    }
+
+    [Fact]
+    public async Task ValidatesAStreamWhenItsDeclaredLengthIsReadAsync()
+    {
+        var handler = new Handler(HelloWorld, ("x-amz-checksum-crc32", "AAAAAA=="));
+        using var client = Objects(handler);
+
+        var output = await client.GetStreamAsync(new GetStreamInput(Key: "k"));
+        await using var body = output.Body;
+
+        var buffer = new byte[HelloWorld.Length];
+        await Assert.ThrowsAsync<AwsChecksumMismatchException>(async () =>
+            await body.ReadExactlyAsync(buffer)
+        );
+    }
+
+    [Fact]
+    public async Task ValidatesAStreamWhenItsDeclaredLengthIsReadSynchronously()
+    {
+        var handler = new Handler(HelloWorld, ("x-amz-checksum-crc32", "AAAAAA=="));
+        using var client = Objects(handler);
+
+        var output = await client.GetStreamAsync(new GetStreamInput(Key: "k"));
+        using var body = output.Body;
+
+        var buffer = new byte[HelloWorld.Length];
+        Assert.Throws<AwsChecksumMismatchException>(() => body.ReadExactly(buffer));
+    }
+
+    [Fact]
+    public async Task AStreamReadToItsDeclaredLengthReportsItsValidation()
+    {
+        var handler = new Handler(
+            HelloWorld,
+            (
+                "x-amz-checksum-crc32",
+                AwsChecksums.ComputeBase64(AwsChecksumAlgorithm.Crc32, HelloWorld)
+            )
+        );
+        using var client = Objects(handler);
+
+        var output = await client.GetStreamAsync(new GetStreamInput(Key: "k"));
+        await using var body = output.Body;
+        var validating = Assert.IsType<AwsChecksumValidatingStream>(body);
+        Assert.False(validating.IsValidated);
+
+        await body.ReadExactlyAsync(new byte[HelloWorld.Length]);
+
+        Assert.True(validating.IsValidated);
+        Assert.Equal(AwsChecksumAlgorithm.Crc32, validating.Algorithm);
+    }
+
+    [Theory]
+    [InlineData("AAAAAA==", false)]
+    [InlineData("AAAAAQ==", true)]
+    public async Task ValidatesAnEmptyStreamedBodyRightAway(string checksum, bool mismatch)
+    {
+        var handler = new Handler([], ("x-amz-checksum-crc32", checksum));
+        using var client = Objects(handler);
+
+        if (mismatch)
+        {
+            await Assert.ThrowsAsync<AwsChecksumMismatchException>(() =>
+                client.GetStreamAsync(new GetStreamInput(Key: "k"))
+            );
+        }
+        else
+        {
+            var output = await client.GetStreamAsync(new GetStreamInput(Key: "k"));
+            await output.Body.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task RecordsTheValidationOnTheOperationActivity()
+    {
+        var stopped = new List<System.Diagnostics.Activity>();
+        using var listener = new System.Diagnostics.ActivityListener
+        {
+            ShouldListenTo = source =>
+                source.Name == NSmithy.Client.SmithyClientTelemetry.ActivitySourceName,
+            Sample = (
+                ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _
+            ) => System.Diagnostics.ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity =>
+            {
+                lock (stopped)
+                {
+                    stopped.Add(activity);
+                }
+            },
+        };
+        System.Diagnostics.ActivitySource.AddActivityListener(listener);
+        var body = """{"Content":"hello"}"""u8.ToArray();
+        var handler = new Handler(
+            body,
+            ("x-amz-checksum-crc32c", AwsChecksums.ComputeBase64(AwsChecksumAlgorithm.Crc32C, body))
+        );
+        using var client = Objects(handler);
+
+        await client.GetObjectAsync(new GetObjectInput(Key: "k"));
+
+        System.Diagnostics.Activity operation;
+        lock (stopped)
+        {
+            operation = stopped.Single(activity => activity.OperationName == "Objects.GetObject");
+        }
+        Assert.Equal("CRC32C", operation.GetTagItem("aws.response_checksum.algorithm"));
+        Assert.Equal("succeeded", operation.GetTagItem("aws.response_checksum.status"));
+    }
+
     // ---------------- x-amz-crc32 ----------------
 
     [Fact]
@@ -575,7 +889,7 @@ public sealed class AwsChecksumTests
         return ~crc;
     }
 
-    private sealed record SentRequest(Dictionary<string, string[]> Headers, byte[] Body)
+    private sealed record SentRequest(Uri Uri, Dictionary<string, string[]> Headers, byte[] Body)
     {
         public string? Header(string name) =>
             Headers.TryGetValue(name, out var values) ? string.Join(",", values) : null;
@@ -609,7 +923,7 @@ public sealed class AwsChecksumTests
                 content = await request.Content.ReadAsByteArrayAsync(cancellationToken);
             }
 
-            Requests.Add(new SentRequest(sent, content));
+            Requests.Add(new SentRequest(request.RequestUri!, sent, content));
             var response = new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new ByteArrayContent(body ?? """{}"""u8.ToArray()),

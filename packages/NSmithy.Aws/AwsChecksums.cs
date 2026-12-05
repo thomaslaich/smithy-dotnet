@@ -118,10 +118,27 @@ public static class AwsChecksums
 
     /// <summary>
     /// Whether a response checksum is a composite of part checksums, such as an S3 multipart
-    /// object's <c>abc==-3</c>. It is not a checksum of the body, so it is not validated. Base64
-    /// has no '-', so any '-' marks one.
+    /// object's <c>abc==-3</c>: a checksum followed by '-' and the part count. It is not a checksum
+    /// of the body, so it is not validated. Anything else with a '-' is malformed, as base64 has none.
     /// </summary>
-    internal static bool IsComposite(string value) => value.Contains('-', StringComparison.Ordinal);
+    internal static bool IsComposite(string value)
+    {
+        var dash = value.LastIndexOf('-');
+        if (dash <= 0 || dash == value.Length - 1)
+        {
+            return false;
+        }
+
+        foreach (var c in value.AsSpan(dash + 1))
+        {
+            if (!char.IsAsciiDigit(c))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 }
 
 /// <summary>A checksum computed over data that arrives in pieces.</summary>

@@ -9,7 +9,7 @@ use aws.protocols#restJson1
 @restJson1
 service Objects {
     version: "2024-01-01"
-    operations: [PutObject, PutRequired, PutStream, GetObject, GetStream]
+    operations: [PutObject, PutRequired, PutBoth, PutStream, PutQuery, GetObject, GetStream, GetQuery]
 }
 
 @idempotent
@@ -27,6 +27,9 @@ operation PutObject {
         @httpHeader("x-amz-checksum-crc32")
         ChecksumCRC32: String
 
+        @httpHeader("x-amz-checksum-sha512")
+        ChecksumSHA512: String
+
         Content: String
     }
 }
@@ -35,6 +38,49 @@ operation PutObject {
 @httpChecksum(requestChecksumRequired: true)
 operation PutRequired {
     input := {
+        @httpHeader("Content-MD5")
+        ContentMD5: String
+
+        Content: String
+    }
+}
+
+/// Both checksum traits: the AWS one decides.
+@httpChecksumRequired
+@http(method: "POST", uri: "/both")
+@httpChecksum(requestChecksumRequired: true, requestAlgorithmMember: "ChecksumAlgorithm")
+operation PutBoth {
+    input := {
+        @httpHeader("x-amz-sdk-checksum-algorithm")
+        ChecksumAlgorithm: ChecksumAlgorithm
+
+        Content: String
+    }
+}
+
+/// The algorithm bound to a query parameter.
+@http(method: "POST", uri: "/query")
+@httpChecksum(requestAlgorithmMember: "ChecksumAlgorithm")
+operation PutQuery {
+    input := {
+        @httpQuery("checksumAlgorithm")
+        ChecksumAlgorithm: ChecksumAlgorithm
+
+        Content: String
+    }
+}
+
+/// The validation mode bound to a query parameter.
+@readonly
+@http(method: "GET", uri: "/query")
+@httpChecksum(requestValidationModeMember: "ChecksumMode", responseAlgorithms: ["CRC32"])
+operation GetQuery {
+    input := {
+        @httpQuery("checksumMode")
+        ChecksumMode: ChecksumMode
+    }
+
+    output := {
         Content: String
     }
 }
@@ -50,6 +96,9 @@ operation PutStream {
 
         @httpHeader("x-amz-sdk-checksum-algorithm")
         ChecksumAlgorithm: ChecksumAlgorithm
+
+        @httpHeader("x-amz-checksum-sha512")
+        ChecksumSHA512: String
 
         @required
         @httpPayload
@@ -107,6 +156,7 @@ enum ChecksumAlgorithm {
     CRC64NVME
     SHA1
     SHA256
+    SHA512
 }
 
 enum ChecksumMode {

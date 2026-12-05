@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using NSmithy.Core;
 using NSmithy.Core.Serde;
 using NSmithy.Http;
@@ -5,8 +6,8 @@ using NSmithy.Http;
 namespace NSmithy.Aws;
 
 /// <summary>
-/// The <c>aws.protocols#httpChecksum</c> trait: request checksums in
-/// <c>x-amz-checksum-*</c> headers, and validation of the checksums responses carry.
+/// The <c>aws.protocols#httpChecksum</c> trait: request checksums in <c>x-amz-checksum-*</c>
+/// headers (or <c>Content-MD5</c>), and validation of the checksums responses carry.
 /// </summary>
 /// <remarks>
 /// A request checksum is computed over a buffered body. A streamed body is sent without one, since
@@ -37,19 +38,21 @@ public static class AwsHttpChecksum
     /// <param name="operation">The operation, whose <c>httpChecksum</c> trait is applied.</param>
     /// <param name="requestChecksumCalculation">When to send a request checksum.</param>
     /// <param name="responseChecksumValidation">When to enable the checksum mode.</param>
-    /// <param name="requestAlgorithm">Reads the trait's <c>requestAlgorithmMember</c>, if modeled.</param>
-    /// <param name="requestAlgorithmHeader">The header that member is bound to, if any; set to the default algorithm when the client picks it.</param>
-    /// <param name="requestValidationMode">Reads the trait's <c>requestValidationModeMember</c>, if modeled.</param>
-    /// <param name="requestValidationModeHeader">The header that member is bound to, if any; set to ENABLED when the client enables it.</param>
+    /// <param name="requestAlgorithm">Reads the trait's <c>requestAlgorithmMember</c>; null when the model has none.</param>
+    /// <param name="withDefaultRequestAlgorithm">Sets that member to CRC32; null when the client must not default it, as for a streamed body.</param>
+    /// <param name="hasRequestChecksum">Whether the input supplies a checksum itself, such as S3's <c>ChecksumSHA256</c>.</param>
+    /// <param name="requestValidationMode">Reads the trait's <c>requestValidationModeMember</c>; null when the model has none.</param>
+    /// <param name="withRequestValidationModeEnabled">Sets that member to ENABLED.</param>
     public static IClientOperationProtocol<TInput, TOutput> Decorate<TInput, TOutput>(
         IClientOperationProtocol<TInput, TOutput> protocol,
         OperationSchema<TInput, TOutput> operation,
         AwsRequestChecksumCalculation requestChecksumCalculation,
         AwsResponseChecksumValidation responseChecksumValidation,
         Func<TInput, string?>? requestAlgorithm = null,
-        string? requestAlgorithmHeader = null,
+        Func<TInput, TInput>? withDefaultRequestAlgorithm = null,
+        Func<TInput, bool>? hasRequestChecksum = null,
         Func<TInput, string?>? requestValidationMode = null,
-        string? requestValidationModeHeader = null
+        Func<TInput, TInput>? withRequestValidationModeEnabled = null
     )
     {
         ArgumentNullException.ThrowIfNull(protocol);
@@ -75,13 +78,12 @@ public static class AwsHttpChecksum
             protocol,
             required,
             requestChecksumCalculation,
+            responseChecksumValidation,
             requestAlgorithm,
-            requestAlgorithmHeader,
-            responseAlgorithms.Length > 0
-            && responseChecksumValidation == AwsResponseChecksumValidation.WhenSupported
-                ? requestValidationMode
-                : null,
-            requestValidationModeHeader,
+            withDefaultRequestAlgorithm,
+            hasRequestChecksum,
+            requestValidationMode,
+            withRequestValidationModeEnabled,
             responseAlgorithms
         );
     }
@@ -114,83 +116,111 @@ public static class AwsHttpChecksum
         return [.. ValidationOrder.Where(modeled.Contains)];
     }
 
+    /// <summary>
+    /// Whether one call validates its response, carried from its request to its response, with the
+    /// operation state of the protocol this decorates.
+    /// </summary>
+    private sealed class CallState(bool validate, object? inner)
+    {
+        public static readonly CallState Validate = new(true, null);
+        public static readonly CallState Skip = new(false, null);
+
+        public bool Validates { get; } = validate;
+
+        public object? Inner { get; } = inner;
+
+        public static CallState For(bool validate, object? inner) =>
+            inner is not null ? new CallState(validate, inner)
+            : validate ? Validate
+            : Skip;
+    }
+
     private sealed class Protocol<TInput, TOutput>(
         IClientOperationProtocol<TInput, TOutput> inner,
         bool requestChecksumRequired,
         AwsRequestChecksumCalculation requestChecksumCalculation,
+        AwsResponseChecksumValidation responseChecksumValidation,
         Func<TInput, string?>? requestAlgorithm,
-        string? requestAlgorithmHeader,
-        Func<TInput, string?>? enableValidationMode,
-        string? requestValidationModeHeader,
+        Func<TInput, TInput>? withDefaultRequestAlgorithm,
+        Func<TInput, bool>? hasRequestChecksum,
+        Func<TInput, string?>? requestValidationMode,
+        Func<TInput, TInput>? withRequestValidationModeEnabled,
         AwsChecksumAlgorithm[] responseAlgorithms
     ) : DecoratedClientOperationProtocol<TInput, TOutput>(inner)
     {
-        private static readonly IReadOnlyList<string> Enabled = ["ENABLED"];
-        private static readonly IReadOnlyList<string> DefaultAlgorithmName =
-        [
-            AwsChecksums.GetName(AwsChecksumAlgorithm.Crc32),
-        ];
-
-        private readonly bool sendsRequestChecksum =
-            requestChecksumRequired || requestAlgorithm is not null;
+        private const string Enabled = "ENABLED";
 
         public override SmithyHttpRequest SerializeRequest(
             TInput input,
             CancellationToken cancellationToken = default
         )
         {
-            var request = Inner.SerializeRequest(input, cancellationToken);
-            if (sendsRequestChecksum)
-            {
-                AddRequestChecksum(request, input);
-            }
-
-            // Ask for a response checksum unless the input already decided.
+            var supplied = hasRequestChecksum?.Invoke(input) ?? false;
+            var algorithm = requestAlgorithm?.Invoke(input);
             if (
-                enableValidationMode is not null
-                && requestValidationModeHeader is not null
-                && string.IsNullOrEmpty(enableValidationMode(input))
+                requestAlgorithm is not null
+                && string.IsNullOrEmpty(algorithm)
+                && !supplied
+                && withDefaultRequestAlgorithm is not null
+                && (
+                    requestChecksumRequired
+                    || requestChecksumCalculation == AwsRequestChecksumCalculation.WhenSupported
+                )
             )
             {
-                request.Headers.TryAdd(requestValidationModeHeader, Enabled);
+                input = withDefaultRequestAlgorithm(input);
+                algorithm = AwsChecksums.GetName(AwsChecksumAlgorithm.Crc32);
+            }
+
+            var validate = false;
+            if (responseAlgorithms.Length > 0)
+            {
+                if (requestValidationMode is null)
+                {
+                    validate =
+                        responseChecksumValidation == AwsResponseChecksumValidation.WhenSupported;
+                }
+                else
+                {
+                    var mode = requestValidationMode(input);
+                    if (
+                        string.IsNullOrEmpty(mode)
+                        && withRequestValidationModeEnabled is not null
+                        && responseChecksumValidation == AwsResponseChecksumValidation.WhenSupported
+                    )
+                    {
+                        input = withRequestValidationModeEnabled(input);
+                        mode = Enabled;
+                    }
+
+                    validate = string.Equals(mode, Enabled, StringComparison.OrdinalIgnoreCase);
+                }
+            }
+
+            var request = Inner.SerializeRequest(input, cancellationToken);
+            if (responseAlgorithms.Length > 0)
+            {
+                request.OperationState = CallState.For(validate, request.OperationState);
+            }
+
+            if (!supplied && (hasRequestChecksum is not null || !HasChecksumHeader(request)))
+            {
+                AddRequestChecksum(request, algorithm);
             }
 
             return request;
         }
 
-        private void AddRequestChecksum(SmithyHttpRequest request, TInput input)
+        private void AddRequestChecksum(SmithyHttpRequest request, string? algorithmName)
         {
-            var name = requestAlgorithm?.Invoke(input);
-            AwsChecksumAlgorithm algorithm;
-            var defaulted = string.IsNullOrEmpty(name);
-            if (!defaulted)
-            {
-                if (!AwsChecksums.TryParse(name, out algorithm))
-                {
-                    throw new NotSupportedException(
-                        $"Checksum algorithm '{name}' is not supported; use CRC32, CRC32C, CRC64NVME, SHA1, or SHA256."
-                    );
-                }
-            }
-            else if (
-                requestChecksumRequired
-                || requestChecksumCalculation == AwsRequestChecksumCalculation.WhenSupported
-            )
-            {
-                algorithm = AwsChecksumAlgorithm.Crc32;
-            }
-            else
+            if (requestAlgorithm is null && !requestChecksumRequired)
             {
                 return;
             }
 
-            // A checksum the caller supplied through an input member is sent as it is.
-            foreach (var candidate in AwsChecksums.All)
+            if (requestAlgorithm is not null && string.IsNullOrEmpty(algorithmName))
             {
-                if (request.Headers.ContainsKey(AwsChecksums.GetHeaderName(candidate)))
-                {
-                    return;
-                }
+                return;
             }
 
             byte[] body;
@@ -205,19 +235,55 @@ public static class AwsHttpChecksum
             else
             {
                 // TODO: send a streamed body's checksum as an aws-chunked trailer (x-amz-trailer).
-                // Until then it goes without one, and a defaulted algorithm is not announced, so
-                // the service does not wait for a checksum that never comes.
+                // Until then it goes without one; the client does not default the algorithm of
+                // such an input, so the service does not wait for a checksum that never comes.
                 return;
+            }
+
+            if (requestAlgorithm is null)
+            {
+                // A required checksum with no algorithm member in the model is Content-MD5.
+                if (
+                    !request.Headers.ContainsKey("Content-MD5")
+                    && !request.ContentHeaders.ContainsKey("Content-MD5")
+                )
+                {
+#pragma warning disable CA5351 // MD5 is what the trait requires here, not a security choice.
+                    request.ContentHeaders["Content-MD5"] =
+                    [
+                        Convert.ToBase64String(MD5.HashData(body)),
+                    ];
+#pragma warning restore CA5351
+                }
+
+                return;
+            }
+
+            if (!AwsChecksums.TryParse(algorithmName, out var algorithm))
+            {
+                throw new NotSupportedException(
+                    $"Checksum algorithm '{algorithmName}' is not supported; use CRC32, CRC32C, CRC64NVME, SHA1, or SHA256, or supply the checksum."
+                );
             }
 
             request.Headers[AwsChecksums.GetHeaderName(algorithm)] =
             [
                 AwsChecksums.ComputeBase64(algorithm, body),
             ];
-            if (defaulted && requestAlgorithmHeader is not null)
+        }
+
+        /// <summary>For a hand-wired decorator that cannot read the input's checksum members.</summary>
+        private static bool HasChecksumHeader(SmithyHttpRequest request)
+        {
+            foreach (var candidate in AwsChecksums.All)
             {
-                request.Headers.TryAdd(requestAlgorithmHeader, DefaultAlgorithmName);
+                if (request.Headers.ContainsKey(AwsChecksums.GetHeaderName(candidate)))
+                {
+                    return true;
+                }
             }
+
+            return false;
         }
 
         public override ValueTask<TOutput> DeserializeResponseAsync(
@@ -227,7 +293,23 @@ public static class AwsHttpChecksum
         {
             if (responseAlgorithms.Length > 0)
             {
-                response = Validate(response);
+                bool validate;
+                if (response.OperationState is CallState state)
+                {
+                    validate = state.Validates;
+                    response = response with { OperationState = state.Inner };
+                }
+                else
+                {
+                    // A response that did not come through the client runtime.
+                    validate =
+                        responseChecksumValidation == AwsResponseChecksumValidation.WhenSupported;
+                }
+
+                if (validate)
+                {
+                    response = Validate(response);
+                }
             }
 
             return Inner.DeserializeResponseAsync(response, cancellationToken);
@@ -235,6 +317,7 @@ public static class AwsHttpChecksum
 
         private SmithyHttpClientResponse Validate(SmithyHttpClientResponse response)
         {
+            var skipped = false;
             foreach (var algorithm in responseAlgorithms)
             {
                 var header = AwsChecksums.GetHeaderName(algorithm);
@@ -246,7 +329,8 @@ public static class AwsHttpChecksum
                 // A multipart object's checksum is one of its parts' checksums, not the body's.
                 if (AwsChecksums.IsComposite(value))
                 {
-                    return response;
+                    skipped = true;
+                    continue;
                 }
 
                 Span<byte> expected = stackalloc byte[AwsChecksums.MaxHashSize];
@@ -267,6 +351,11 @@ public static class AwsHttpChecksum
                     expected[..length],
                     crc32Decimal: false
                 );
+            }
+
+            if (skipped)
+            {
+                AwsResponseChecksums.RecordSkipped();
             }
 
             return response;
