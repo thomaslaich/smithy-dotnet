@@ -16,10 +16,11 @@ internal readonly record struct ProtoOccurrence(int Start, int Length, WireType 
 /// </summary>
 /// <remarks>
 /// proto3 leaves a scalar field off the wire when it holds its zero value, so an absent required
-/// scalar reads as that zero value whatever the <see cref="WireReadMode"/>. A required message
-/// (structure, Timestamp, Value) can be absent; read <see cref="WireReadMode.Strict"/> that throws
-/// <see cref="MissingRequiredMemberException"/>, read <see cref="WireReadMode.Lenient"/> it takes
-/// its zero value. A required union has no zero value and always throws.
+/// scalar reads as that zero value, or its modeled default, whatever the
+/// <see cref="WireReadMode"/>. A message field (structure, union, Timestamp, Value) keeps presence,
+/// so an absent required one is completed by the mode like on any other codec: read
+/// <see cref="WireReadMode.Strict"/> it throws <see cref="MissingRequiredMemberException"/>, read
+/// <see cref="WireReadMode.Lenient"/> it takes its zero value, and a union, which has none, throws.
 /// </remarks>
 internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
 {
@@ -148,8 +149,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
     {
         var builder = schema.CreateTypedBuilder();
         ReadMessage(payload, value, entry.Shape!, mode, schema, builder);
-        // Absent scalars are proto3 zero values on either side; required messages were checked.
-        schema.CompleteMembers(builder, WireReadMode.Lenient);
+        schema.CompleteMembers(builder, mode);
         return schema.Build(builder);
     }
 
@@ -159,8 +159,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
     /// field's occurrences merge, as protobuf requires: they are read once, after the pass, as one
     /// message made of their concatenated bytes. A repeated or map field is read once, at its first
     /// occurrence, by a deserializer that scans the rest of the message for all of them, since
-    /// protobuf lets other fields come between. Read <see cref="WireReadMode.Strict"/>, an absent
-    /// required message field throws.
+    /// protobuf lets other fields come between. An absent required scalar takes its zero value.
     /// </summary>
     private static void ReadMessage<T, TBuilder>(
         byte[] payload,
@@ -294,14 +293,12 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
             }
         }
 
-        if (mode == WireReadMode.Strict)
+        // An absent scalar field is its zero value, which proto3 leaves off the wire.
+        foreach (var index in plan.RequiredScalars)
         {
-            foreach (var index in plan.RequiredMessages)
+            if (!read[index])
             {
-                if (!read[index])
-                {
-                    throw new MissingRequiredMemberException(members[index].Name);
-                }
+                schema.CompleteMember(builder, index);
             }
         }
     }

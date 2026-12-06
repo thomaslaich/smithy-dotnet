@@ -234,8 +234,10 @@ the same way. A union has no zero value and still fails.
 
 Protocol Buffers is the exception: proto3 leaves a zero value off the wire, so
 an absent scalar field says nothing about what the sender meant. Its codec
-completes every structure `Lenient` on both sides, so an absent required
-scalar reads as its zero value, or its modeled default if it has one, and a
+completes an absent required scalar member as `Lenient` would in either mode
+(`StructSchema.CompleteMember`), so it reads as its zero value, or its
+modeled default if it has one, and every other member goes through
+`CompleteMembers` with the codec's mode, as on any other codec. A
 required string enum's ordinal 0 (the synthetic `UNSPECIFIED`) or an unknown
 ordinal reads as its unknown value. A singular message field that occurs more
 than once is read as the concatenation of its occurrences, which is how

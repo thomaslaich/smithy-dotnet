@@ -105,10 +105,10 @@ internal sealed class ProtoShapePlan(ShapeKind kind, bool sparse)
     public ProtoMemberPlan[] Members { get; private set; } = [];
 
     /// <summary>
-    /// Required members whose field is a proto message (structure, union, Timestamp, Value), which
-    /// unlike a scalar can be absent rather than zero.
+    /// Required members whose field is a proto3 scalar, which a sender leaves off the wire when it
+    /// holds its zero value, so absent means zero rather than missing.
     /// </summary>
-    public int[] RequiredMessages { get; private set; } = [];
+    public int[] RequiredScalars { get; private set; } = [];
 
     /// <summary>A structure's singular message fields, whose occurrences merge.</summary>
     public int[] Messages { get; private set; } = [];
@@ -119,11 +119,14 @@ internal sealed class ProtoShapePlan(ShapeKind kind, bool sparse)
     public void SetMembers(ProtoMemberPlan[] members)
     {
         Members = members;
-        RequiredMessages =
+        RequiredScalars =
         [
             .. Enumerable
                 .Range(0, members.Length)
-                .Where(index => members[index] is { IsRequired: true, IsMessage: true }),
+                .Where(index =>
+                    members[index] is { IsRequired: true, IsMessage: false } member
+                    && member.Kind is not (ShapeKind.List or ShapeKind.Set or ShapeKind.Map)
+                ),
         ];
         if (Kind == ShapeKind.Structure)
         {
