@@ -58,25 +58,38 @@ Implement `IClientInterceptor` and override only the hooks you need:
   </TabItem>
 </Tabs>
 
-Available hooks:
+Available hooks, in lifecycle order:
 
-| Hook | Use |
-| --- | --- |
-| `OnBeforeExecution` | Read or initialize per-call context before runtime work starts. |
-| `OnBeforeSerialization` | Observe the typed input before protocol serialization. |
-| `OnBeforeSigningAsync` | Modify the serialized request before auth signing. |
-| `OnBeforeTransmitAsync` | Modify the signed request before transport sends it. |
-| `OnAfterTransmit` | Observe the raw response before deserialization. |
-| `OnAfterDeserialization` | Observe the typed output after protocol deserialization. |
-| `OnAfterExecution` | Run cleanup or final observation after the call completes; receives the exception on failure (`null` on success). |
+| Hook | Runs | Use |
+| --- | --- | --- |
+| `OnBeforeExecution` | Once | Read or initialize per-call context before runtime work starts. |
+| `ModifyBeforeSerialization` | Once | Replace the typed input; a replacement must be the operation's input type. |
+| `OnBeforeSerialization` | Once | Observe the typed input before protocol serialization. |
+| `OnBeforeRetryLoopAsync` | Once | Modify the serialized request that every attempt starts from. |
+| `OnBeforeSigningAsync` | Per attempt | Modify the request before auth signing. |
+| `OnBeforeTransmitAsync` | Per attempt | Modify the signed request before transport sends it. |
+| `OnAfterTransmit` | Per attempt | Observe the raw response. |
+| `OnBeforeDeserializationAsync` | Per attempt | Replace the raw response before error handling and deserialization, such as to validate or wrap its body. |
+| `OnAfterDeserialization` | Once | Observe the typed output after protocol deserialization. |
+| `OnAfterExecution` | Once | Run cleanup or final observation after the call completes; receives the exception on failure (`null` on success). |
 
-Before hooks run in configured order. After hooks run in reverse order.
+Hooks up to and including `OnBeforeTransmitAsync` run in configured order. From
+`OnAfterTransmit` on, hooks run in reverse order.
+
+`ModifyBeforeSerialization` runs after endpoint resolution and auth scheme
+selection, which use the original input. A hook that replaces a streaming
+response body owns the original and must wrap or dispose it. An exception from
+`OnBeforeDeserializationAsync` ends the call; it is not retried.
 
 The per-call `SmithyContext` is a typed value bag read through
 `SmithyContextKeys` — for example `context.Get(SmithyContextKeys.ServiceName)`.
 The runtime populates `ServiceName` and `OperationName` (`string`), `Attempt`
-(`int`), and — for clients constructed with an endpoint or `HttpClient` —
-`Endpoint` (`Uri`).
+(`int`), `Operation` (the operation's `IOperationSchema`), and — for clients
+constructed with an endpoint or `HttpClient` — `Endpoint` (`Uri`).
+
+Interceptors run for every operation. To act on some operations only, check the
+operation's traits and return early for the rest, for example
+`context.Get(SmithyContextKeys.Operation).HasTrait(id)`.
 
 ## Debug Logging
 
