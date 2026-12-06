@@ -105,6 +105,14 @@
         }
       }
     },
+    "restxml": {
+      "plugins": {
+        "csharp-codegen": {
+          "service": "nsmithy.tests.restxml#Fixtures",
+          "baseNamespace": ""
+        }
+      }
+    },
     "server": {
       "plugins": {
         "csharp-codegen": {

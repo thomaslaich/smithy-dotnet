@@ -20,6 +20,10 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - **AWS JSON clients of `@awsQueryCompatible` services send `x-amzn-query-mode: true`.** The
   header tells a service such as SQS that the client understands its awsQuery error codes, as the
   trait requires.
+- **XML errors keep their message.** An awsQuery, ec2Query, or restXml error whose model names
+  the member `message` now reads the `<Message>` the service sends, so the exception's `Message`
+  is the service's text rather than "Exception of type ... was thrown". The error message element
+  matches in any case, as the protocols require; other members still match exactly.
 
 - **JSON unions ignore members set to `null`.** A response union such as
   `{"stringValue": null, "structureValue": {...}}` failed with "Expected a union with exactly one

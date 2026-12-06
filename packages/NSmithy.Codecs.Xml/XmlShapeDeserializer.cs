@@ -127,7 +127,13 @@ internal readonly struct XmlShapeDeserializer(
                 continue;
             }
 
-            var child = ChildElement(element, member.ElementName);
+            var child =
+                ChildElement(element, member.ElementName)
+                ?? (
+                    member.MatchesAnyCase
+                        ? ChildElementIgnoringCase(element, member.ElementName)
+                        : null
+                );
             if (
                 child is null
                 && !member.IsFlattened

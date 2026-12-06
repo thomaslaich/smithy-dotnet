@@ -112,6 +112,53 @@ public sealed class AwsQueryProtocolTests
         Assert.Equal("ec2", Assert.IsType<GreetingError>(ec2Error).Detail);
     }
 
+    [Fact]
+    public async Task AwsQueryErrorReadsMessageRegardlessOfCase()
+    {
+        var error = await Bind<AwsQueryProtocol>()
+            .DeserializeErrorAsync(
+                Response(
+                    HttpStatusCode.NotFound,
+                    "<ErrorResponse xmlns=\"https://iam.amazonaws.com/doc/2010-05-08/\"><Error><Code>NoSuchEntity</Code><Message>The user with name fake-user cannot be found.</Message><Type>Sender</Type></Error><RequestId>1</RequestId></ErrorResponse>"
+                )
+            );
+
+        Assert.Equal(
+            "The user with name fake-user cannot be found.",
+            Assert.IsType<NoSuchEntity>(error).Message
+        );
+    }
+
+    [Fact]
+    public async Task Ec2QueryErrorReadsMessageRegardlessOfCase()
+    {
+        var error = await Bind<Ec2QueryProtocol>()
+            .DeserializeErrorAsync(
+                Response(
+                    HttpStatusCode.NotFound,
+                    "<Response><Errors><Error><Code>NoSuchEntity</Code><Message>missing</Message></Error></Errors><RequestID>1</RequestID></Response>"
+                )
+            );
+
+        Assert.Equal("missing", Assert.IsType<NoSuchEntity>(error).Message);
+    }
+
+    [Theory]
+    [InlineData("ErrorText")]
+    [InlineData("errortext")]
+    public async Task ErrorMessageHonorsXmlName(string element)
+    {
+        var error = await Bind<AwsQueryProtocol>()
+            .DeserializeErrorAsync(
+                Response(
+                    HttpStatusCode.BadRequest,
+                    $"<ErrorResponse><Error><Code>RenamedMessageError</Code><Message>wrong</Message><{element}>right</{element}></Error></ErrorResponse>"
+                )
+            );
+
+        Assert.Equal("right", Assert.IsType<RenamedMessageError>(error).Message);
+    }
+
     private static IClientOperationProtocol<SendGreetingInput, SendGreetingOutput> Bind<TProtocol>()
         where TProtocol : IProtocol, new() =>
         new TProtocol()

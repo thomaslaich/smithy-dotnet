@@ -80,6 +80,15 @@ public sealed class XmlCodecTests
     }
 
     [Fact]
+    public void NonErrorMessageMemberMatchesCaseSensitively()
+    {
+        var codec = XmlCodecFactory.Default.FromSchema(NoteSchema.Schema);
+
+        Assert.Equal("hi", codec.DeserializeText("<Note><message>hi</message></Note>").Message);
+        Assert.Null(codec.DeserializeText("<Note><Message>hi</Message></Note>").Message);
+    }
+
+    [Fact]
     public void XmlCodecFillsMissingRequiredMembersWhenAsked()
     {
         const string xml = "<Person><address/></Person>";

@@ -17,6 +17,7 @@ operation UseShapes {
         namespacedCatalog: NamespacedCatalog
         buckets: ListAllMyBucketsResult
         person: Person
+        note: Note
     }
 }
 
@@ -63,4 +64,9 @@ structure Person {
 
     @required
     address: Address
+}
+
+/// Not an error, so its `message` member matches only `<message>`.
+structure Note {
+    message: String
 }
