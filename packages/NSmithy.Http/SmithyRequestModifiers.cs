@@ -21,6 +21,11 @@ public static class SmithyRequestModifiers
         "smithy.api#httpChecksumRequired"
     );
 
+    // When both are present, the AWS trait decides the request checksum, and its runtime applies it.
+    private static readonly ShapeId AwsHttpChecksumTraitId = ShapeId.Parse(
+        "aws.protocols#httpChecksum"
+    );
+
     /// <summary>
     /// Compiles the operation's request-mutating HTTP traits into a single transform, or null
     /// when the operation has none.
@@ -32,7 +37,9 @@ public static class SmithyRequestModifiers
         ArgumentNullException.ThrowIfNull(operation);
 
         var encoding = RequestCompressionEncoding(operation.GetTrait(RequestCompressionTraitId));
-        var checksumRequired = operation.HasTrait(HttpChecksumRequiredTraitId);
+        var checksumRequired =
+            operation.HasTrait(HttpChecksumRequiredTraitId)
+            && !operation.HasTrait(AwsHttpChecksumTraitId);
         if (encoding is null && !checksumRequired)
         {
             return null;

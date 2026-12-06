@@ -181,6 +181,24 @@
           "baseNamespace": ""
         }
       }
+    },
+    "checksums": {
+      "plugins": {
+        "csharp-codegen": {
+          "service": "nsmithy.tests.checksums#Objects",
+          "baseNamespace": "",
+          "generateServer": false
+        }
+      }
+    },
+    "crc32": {
+      "plugins": {
+        "csharp-codegen": {
+          "service": "nsmithy.tests.crc32#Tables",
+          "baseNamespace": "",
+          "generateServer": false
+        }
+      }
     }
   }
 }

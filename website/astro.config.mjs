@@ -110,6 +110,7 @@ export default defineConfig({
 						{ label: 'Observability', slug: 'guides/client-configuration/observability' },
 						{ label: 'Transport', slug: 'guides/client-configuration/transport' },
 						{ label: 'Endpoint rules', slug: 'guides/client-configuration/endpoint-rules' },
+						{ label: 'Checksums', slug: 'guides/client-configuration/checksums' },
 						{ label: 'Fake clients', slug: 'guides/client-configuration/fake-clients' },
 						{ label: 'Smoke tests', slug: 'guides/client-configuration/smoke-tests' },
 					],

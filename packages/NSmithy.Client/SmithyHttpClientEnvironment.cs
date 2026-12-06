@@ -37,6 +37,10 @@ public sealed class SmithyHttpClientEnvironment : IDisposable
     /// none is set). Used unless <c>Config.EndpointResolver</c> is set; a service without endpoint
     /// rules passes null and requires either a configured endpoint or a custom resolver.
     /// </param>
+    /// <param name="serviceInterceptors">
+    /// Interceptors the generated client adds for its service, such as AWS checksums. They run
+    /// after <c>Config.Interceptors</c> on the request side and before them on the response side.
+    /// </param>
     public static SmithyHttpClientEnvironment Create(
         ServiceSchema service,
         SmithyClientConfig config,
@@ -44,7 +48,8 @@ public sealed class SmithyHttpClientEnvironment : IDisposable
         IReadOnlyList<string> modeledAuthSchemes,
         SmithyHttpVersionPreference? modeledHttpVersion = null,
         HttpClient? httpClient = null,
-        Func<Uri?, IEndpointResolver>? modeledEndpointResolver = null
+        Func<Uri?, IEndpointResolver>? modeledEndpointResolver = null,
+        IReadOnlyList<IClientInterceptor>? serviceInterceptors = null
     )
     {
         ArgumentNullException.ThrowIfNull(service);
@@ -80,7 +85,9 @@ public sealed class SmithyHttpClientEnvironment : IDisposable
 
             var runtime = new SmithyClientRuntime(
                 new HttpClientTransport(httpClient),
-                config.Interceptors,
+                serviceInterceptors is { Count: > 0 }
+                    ? [.. config.Interceptors, .. serviceInterceptors]
+                    : config.Interceptors,
                 config.RetryStrategy,
                 endpoint,
                 config.OperationTimeout,
@@ -97,6 +104,27 @@ public sealed class SmithyHttpClientEnvironment : IDisposable
             throw;
         }
     }
+
+    // Kept for client libraries compiled against Create without serviceInterceptors.
+    public static SmithyHttpClientEnvironment Create(
+        ServiceSchema service,
+        SmithyClientConfig config,
+        Func<IProtocol> defaultProtocol,
+        IReadOnlyList<string> modeledAuthSchemes,
+        SmithyHttpVersionPreference? modeledHttpVersion,
+        HttpClient? httpClient,
+        Func<Uri?, IEndpointResolver>? modeledEndpointResolver
+    ) =>
+        Create(
+            service,
+            config,
+            defaultProtocol,
+            modeledAuthSchemes,
+            modeledHttpVersion,
+            httpClient,
+            modeledEndpointResolver,
+            null
+        );
 
     /// <summary>
     /// Applies protocol defaults to an owned or factory-created HttpClient. Factory registrations

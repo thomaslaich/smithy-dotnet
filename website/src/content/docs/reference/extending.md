@@ -42,6 +42,25 @@ Four more extend generated endpoint resolvers; see
 generated code, such as `ClientConfigDefaultsSection` for a client
 configuration's defaults.
 
+`clientConfigProperties(context, service)` adds properties to
+`{Service}ClientConfig`; the copy constructor copies them, and
+`ClientConfigDefaultsSection` sets their defaults. `ClientInterceptorsSection`
+adds the service's own interceptors to `interceptors` when a client is
+constructed, with that client's `config` in scope. NSmithy's AWS checksums use
+both:
+
+```java
+CodeInterceptor.appender(
+    ClientInterceptorsSection.class,
+    (writer, section) ->
+        writer.write(
+            "interceptors.Add(new $T(config.RequestChecksumCalculation, config.ResponseChecksumValidation));",
+            AWS_HTTP_CHECKSUM_INTERCEPTOR));
+```
+
+An interceptor registered this way runs for every operation; it checks
+`SmithyContextKeys.Operation` to act only on the operations it applies to.
+
 Integrations run in the order of their `name()`, `runBefore()`, and
 `runAfter()`.
 

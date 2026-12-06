@@ -25,6 +25,16 @@ final class AwsRuntimeTypes {
   static final Symbol AWS_PARTITION = runtimeType("NSmithy.Aws.AwsPartition");
   static final Symbol AWS_REGION = runtimeType("NSmithy.Aws.AwsRegion");
   static final Symbol GLACIER_INTERCEPTOR = runtimeType("NSmithy.Aws.GlacierInterceptor");
+  static final Symbol AWS_HTTP_CHECKSUM_INTERCEPTOR =
+      runtimeType("NSmithy.Aws.AwsHttpChecksumInterceptor");
+  static final Symbol AWS_RESPONSE_CRC32_INTERCEPTOR =
+      runtimeType("NSmithy.Aws.AwsResponseCrc32Interceptor");
+  static final Symbol AWS_CHECKSUM_SETTINGS = runtimeType("NSmithy.Aws.AwsChecksumSettings");
+  static final Symbol AWS_REQUEST_CHECKSUM_CALCULATION =
+      runtimeType("NSmithy.Aws.AwsRequestChecksumCalculation");
+  static final Symbol AWS_RESPONSE_CHECKSUM_VALIDATION =
+      runtimeType("NSmithy.Aws.AwsResponseChecksumValidation");
+  static final Symbol BOOL = Symbol.builder().name("bool").build();
 
   private AwsRuntimeTypes() {}
 }

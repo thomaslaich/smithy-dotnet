@@ -13,6 +13,9 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Fixed
 
+- **Content headers bound to a member reach the wire.** A member bound to a content header other
+  than `Content-Type` and `Content-Encoding`, such as S3's `Content-MD5`, was silently dropped by
+  the HTTP transport. It is now sent on the request content.
 - **AWS JSON requests leave out unset top-level defaults.** An `awsJson1_0` or `awsJson1_1`
   request no longer sends the modeled default of a top-level input member the caller did not set,
   as Smithy requires of `@input` structures and as the other protocols already did. Nested
@@ -32,6 +35,17 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Added
 
+- **AWS checksums.** Operations with the `aws.protocols#httpChecksum` trait send a CRC32, CRC32C,
+  CRC64NVME, SHA1, or SHA256 request checksum for buffered bodies (or `Content-MD5` when the model
+  has no algorithm member), keep a checksum the input supplies, and validate the checksum a
+  response carries when the call enables checksum mode, skipping multipart composites, as the AWS
+  SDKs do. The new `RequestChecksumCalculation` and `ResponseChecksumValidation` client settings
+  default to `AWS_REQUEST_CHECKSUM_CALCULATION` / `AWS_RESPONSE_CHECKSUM_VALIDATION` or the shared
+  config. DynamoDB clients validate `x-amz-crc32`, unless `DisableResponseCrc32Validation` is set.
+  A mismatch throws `AwsChecksumMismatchException`; the outcome is recorded on the attempt's
+  activity. Both checks are client interceptors, and code generation integrations can add their
+  own through the new `ClientInterceptorsSection`. Streamed request bodies are still sent without a checksum. See
+  [Checksums](https://thomaslaich.github.io/smithy-dotnet/guides/client-configuration/checksums/).
 - **AWS JSON 1.0 conformance.** The official `awsJson1_0` client cases now run, including the
   `@awsQueryCompatible` fixture service: 29/29 requests and 39/41 responses pass. See
   [Protocol Status](https://thomaslaich.github.io/smithy-dotnet/protocols/status/) for the gaps.

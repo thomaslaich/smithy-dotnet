@@ -218,7 +218,9 @@ stream.
 
 ### Order and operation selection
 
-Interceptors come from `SmithyClientConfig.Interceptors`. Request-side hooks,
+Interceptors come from `SmithyClientConfig.Interceptors`, followed by the
+service's own interceptors, which the generated client adds (see below).
+Request-side hooks,
 up to and including `OnBeforeTransmitAsync`, run in registration order;
 response-side hooks, from `OnAfterTransmit` on, run in reverse. Within a stage,
 a later interceptor sees the request after earlier ones changed it, and the
@@ -231,22 +233,36 @@ and returns early for the rest, as interceptors do in smithy-java through
 `hook.operation()`. The schema also gives the input's members and their traits,
 so an interceptor needs no schema lookup of its own.
 
-A code generation integration registers an interceptor by default by appending
-`Interceptors.Add(...)` to `ClientConfigDefaultsSection`, the body of the
-generated config's parameterless constructor.
+A code generation integration adds a service's own interceptors through
+`ClientInterceptorsSection`. The generated client constructs them when it is
+constructed, from the configuration it was given, so they take the caller's
+settings as constructor arguments, and passes them to
+`SmithyHttpClientEnvironment.Create` as `serviceInterceptors`. They run after
+the configuration's interceptors on the request side and before them on the
+response side, so a checksum covers the request a user interceptor produced
+and a response is validated before user interceptors see it. A client built on
+an injected `SmithyClientRuntime` uses that runtime's interceptors only.
+AWS checksums (`AwsHttpChecksumInterceptor`) and DynamoDB's `x-amz-crc32` check
+(`AwsResponseCrc32Interceptor`) are added this way.
 
-### Example: response validation
+### Example: AWS checksums
 
-A checksum-style feature that touches the input, request, and response of the
-operations with a given trait uses all three replacing hooks:
+`AwsHttpChecksumInterceptor` applies `aws.protocols#httpChecksum` to the
+operations whose schema carries it, and builds a plan per operation schema once:
+the trait's settings and the `@httpHeader` or `@httpQuery` binding of its
+algorithm and validation-mode members.
 
-- `ModifyBeforeSerialization` checks the operation's trait, defaults members on
-  a copy of the input, and stores the per-call decision under a private
-  `ContextKey`.
-- `OnBeforeRetryLoopAsync` computes a checksum over a buffered body once and
-  adds the header, before signing.
-- `OnBeforeDeserializationAsync` reads the decision from the context, validates
-  a buffered body, or wraps a streamed one in a validating stream.
+- `OnBeforeRetryLoopAsync` reads those members from the serialized request,
+  defaults them through the same binding (CRC32, `ENABLED`) as the AWS SDKs do,
+  computes the checksum over a buffered body once, and stores whether the call
+  validates its response under a private `ContextKey`. Members are read on the
+  request because a C# schema has no generic member accessors; a member bound
+  to the body is not read.
+- `OnBeforeDeserializationAsync` reads that decision and, for a 2xx response,
+  validates a buffered body or wraps a streamed one in a validating stream.
+
+`AwsResponseCrc32Interceptor` validates DynamoDB's `x-amz-crc32` with the
+response hook alone.
 
 ### Open questions
 
@@ -266,11 +282,6 @@ operations with a given trait uses all three replacing hooks:
   computed. The checksum interceptor could recompute in its own
   `OnBeforeSigningAsync`, registered after the others, at the cost of
   per-attempt work.
-- **Settings for integration interceptors.** An interceptor added in
-  `ClientConfigDefaultsSection` is constructed before the caller sets any
-  config property, so it cannot take settings as constructor arguments. It
-  needs a way to read the client's config per call.
-
 ## Endpoint Resolution
 
 Endpoint resolution can be per operation. The resolver sees the operation's
