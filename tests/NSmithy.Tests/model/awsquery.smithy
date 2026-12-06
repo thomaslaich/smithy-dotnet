@@ -55,6 +55,9 @@ structure NoSuchEntity {
 structure RenamedMessageError {
     @xmlName("ErrorText")
     message: String
+
+    @xmlName("ERRORTEXT")
+    diagnostic: String
 }
 
 list StringList {

@@ -20,13 +20,6 @@ internal static class XmlWire
     internal static XElement? ChildElement(XElement parent, string localName) =>
         ChildElements(parent, localName).FirstOrDefault();
 
-    internal static XElement? ChildElementIgnoringCase(XElement parent, string localName) =>
-        parent
-            .Elements()
-            .FirstOrDefault(e =>
-                string.Equals(e.Name.LocalName, localName, StringComparison.OrdinalIgnoreCase)
-            );
-
     internal static string ListItemName(IListSchema schema) =>
         XmlTraits.GetXmlName(schema.ElementMember) ?? schema.Element.MemberName ?? "member";
 

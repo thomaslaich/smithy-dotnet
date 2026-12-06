@@ -159,6 +159,22 @@ public sealed class AwsQueryProtocolTests
         Assert.Equal("right", Assert.IsType<RenamedMessageError>(error).Message);
     }
 
+    [Fact]
+    public async Task ErrorMessageSkipsElementsOfOtherMembers()
+    {
+        var error = await Bind<AwsQueryProtocol>()
+            .DeserializeErrorAsync(
+                Response(
+                    HttpStatusCode.BadRequest,
+                    "<ErrorResponse><Error><Code>RenamedMessageError</Code><ERRORTEXT>diagnostic only</ERRORTEXT><errortext>actual message</errortext></Error></ErrorResponse>"
+                )
+            );
+
+        var renamed = Assert.IsType<RenamedMessageError>(error);
+        Assert.Equal("actual message", renamed.Message);
+        Assert.Equal("diagnostic only", renamed.Diagnostic);
+    }
+
     private static IClientOperationProtocol<SendGreetingInput, SendGreetingOutput> Bind<TProtocol>()
         where TProtocol : IProtocol, new() =>
         new TProtocol()
