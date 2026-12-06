@@ -12,15 +12,23 @@ internal sealed class ProtoMemberPlan
         int fieldNumber,
         Schema target,
         IReadOnlyDictionary<ShapeId, Trait> memberTraits,
-        ProtoPlans plans
+        ProtoPlans plans,
+        bool isRequired = false
     )
     {
         Name = name;
+        IsRequired = isRequired;
         FieldNumber = fieldNumber;
         Target = target;
         var unwrapped = ProtoWire.Unwrap(target);
         Kind = unwrapped.Kind;
         IsInlinedUnion = ProtoWire.IsInlinedUnion(unwrapped);
+        IsMessage =
+            Kind
+                is ShapeKind.Structure
+                    or ShapeKind.Union
+                    or ShapeKind.Timestamp
+                    or ShapeKind.Document;
         Shape = plans.ForTarget(target);
         if (Kind is not (ShapeKind.List or ShapeKind.Set or ShapeKind.Map))
         {
@@ -40,6 +48,9 @@ internal sealed class ProtoMemberPlan
 
     public int FieldNumber { get; }
 
+    /// <summary>Whether the member is a structure's <c>@required</c> member.</summary>
+    public bool IsRequired { get; }
+
     public Schema Target { get; }
 
     public ShapeKind Kind { get; }
@@ -53,6 +64,20 @@ internal sealed class ProtoMemberPlan
     /// as a nested message of its own.
     /// </summary>
     public bool IsInlinedUnion { get; }
+
+    /// <summary>
+    /// Whether the field is a proto message (structure, union, Timestamp, Value), which unlike a
+    /// scalar has presence.
+    /// </summary>
+    public bool IsMessage { get; }
+
+    /// <summary>
+    /// Whether the field is a structure's singular message field, or an inlined union whose cases
+    /// are fields of the structure, whose occurrences merge.
+    /// </summary>
+    public bool MergesOccurrences { get; private set; }
+
+    internal void MarkStructureField() => MergesOccurrences = IsMessage;
 
     /// <summary>A string enum's values by proto ordinal minus one (0 is UNSPECIFIED).</summary>
     public string[]? EnumValues { get; }
@@ -79,12 +104,45 @@ internal sealed class ProtoShapePlan(ShapeKind kind, bool sparse)
 
     public ProtoMemberPlan[] Members { get; private set; } = [];
 
+    /// <summary>
+    /// Required members whose field is a proto3 scalar, which a sender leaves off the wire when it
+    /// holds its zero value, so absent means zero rather than missing.
+    /// </summary>
+    public int[] RequiredScalars { get; private set; } = [];
+
+    /// <summary>A structure's singular message fields and inlined unions, whose occurrences merge.</summary>
+    public int[] Messages { get; private set; } = [];
+
     /// <summary>Whether a list's elements are packed into one length-delimited field.</summary>
     public bool Packed { get; private set; }
 
     public void SetMembers(ProtoMemberPlan[] members)
     {
         Members = members;
+        RequiredScalars =
+        [
+            .. Enumerable
+                .Range(0, members.Length)
+                .Where(index =>
+                    members[index] is { IsRequired: true, IsMessage: false } member
+                    && member.Kind is not (ShapeKind.List or ShapeKind.Set or ShapeKind.Map)
+                ),
+        ];
+        if (Kind == ShapeKind.Structure)
+        {
+            foreach (var member in members)
+            {
+                member.MarkStructureField();
+            }
+
+            Messages =
+            [
+                .. Enumerable
+                    .Range(0, members.Length)
+                    .Where(index => members[index].MergesOccurrences),
+            ];
+        }
+
         Packed =
             Kind is ShapeKind.List or ShapeKind.Set && ProtoWire.IsPackableScalar(members[0].Kind);
         fields = [];
@@ -203,7 +261,8 @@ internal sealed class ProtoPlans
                                     : ProtoWire.FieldNumber(member.Id, member.MemberTraits, index),
                                 member.Target,
                                 member.MemberTraits,
-                                this
+                                this,
+                                member.IsRequired
                             )
                     ),
                 ],

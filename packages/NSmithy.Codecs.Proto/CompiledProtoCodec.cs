@@ -7,12 +7,14 @@ internal sealed class CompiledProtoCodec<T> : ICodec<T>
 {
     private readonly Schema<T> schema;
     private readonly ProtoMemberPlan root;
+    private readonly WireReadMode mode;
     private int sizeHint = 64;
 
-    public CompiledProtoCodec(Schema<T> schema)
+    public CompiledProtoCodec(Schema<T> schema, WireReadMode mode)
     {
         ArgumentNullException.ThrowIfNull(schema);
         this.schema = schema;
+        this.mode = mode;
         root = new ProtoPlans().ForRoot(schema);
     }
 
@@ -70,7 +72,8 @@ internal sealed class CompiledProtoCodec<T> : ICodec<T>
         var deserializer = new ProtoShapeDeserializer(
             payload,
             new ProtoOccurrence(0, payload.Length, WireType.Len),
-            root
+            root,
+            mode
         );
         return schema.Read(ref deserializer);
     }

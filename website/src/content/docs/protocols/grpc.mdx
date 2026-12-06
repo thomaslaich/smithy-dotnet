@@ -75,6 +75,20 @@ are numbered by declaration order, in the codec and in the generated `.proto`
 alike. `@protoNumType` selects integer encodings such as `sint32`, `uint64`, or
 `fixed32`.
 
+proto3 leaves a scalar field holding its zero value off the wire, so a
+`@required` string, blob, number, or boolean that a peer leaves out reads as
+`""`, empty, `0`, or `false`, on the client and the server alike; validation
+still applies to that value. An `intEnum` reads as `0`, which may be one of its
+named values. A string enum's proto ordinal `0` is the synthetic
+`<NAME>_UNSPECIFIED`, which no Smithy value names, so a missing one, or one sent
+as `0` or an ordinal the model does not know, reads as the enum's unknown value.
+The exception is a member with a nonzero `@default`: a field left out reads as
+that default, while one a peer sends explicitly as zero reads as zero, so a
+proto3 peer cannot send the zero value of such a member. A required structure,
+timestamp, or document is a protobuf message, which does have presence: a
+server rejects one that is missing, and a client fills it with its zero value.
+A missing required union fails on both sides.
+
 ## Server
 
 gRPC requires HTTP/2. Configure a dedicated cleartext HTTP/2 port for local

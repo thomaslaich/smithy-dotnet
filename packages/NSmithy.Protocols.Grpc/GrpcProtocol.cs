@@ -26,6 +26,12 @@ public sealed class GrpcProtocol : IProtocol
 {
     private static readonly ProtoCodecFactory CodecFactory = ProtoCodecFactory.Default;
 
+    // Responses are only read by clients, which complete a missing required message.
+    private static readonly CodecFactoryOptions ClientRead = new()
+    {
+        ReadMode = WireReadMode.Lenient,
+    };
+
     internal const string ContentType = "application/grpc+proto";
 
     /// <summary>Native gRPC requires HTTP/2 without downgrade.</summary>
@@ -196,7 +202,7 @@ public sealed class GrpcProtocol : IProtocol
             );
         }
 
-        var codec = CodecFactory.FromSchema(outputSchema);
+        var codec = CodecFactory.FromSchema(outputSchema, ClientRead);
         var sizeHint = 256;
         return new ResponseStrategy<TOutput>(
             (output, _) => UnaryGrpcResponse(codec, output, ref sizeHint, OkTrailers),
@@ -213,7 +219,7 @@ public sealed class GrpcProtocol : IProtocol
     )
     {
         EnsureNoInitialMembers(binding.HasInitialMembers);
-        var codec = CodecFactory.FromSchema(binding.EventSchema);
+        var codec = CodecFactory.FromSchema(binding.EventSchema, ClientRead);
         return new ResponseStrategy<TOutput>(
             (output, cancellationToken) =>
             {

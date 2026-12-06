@@ -391,6 +391,102 @@ public sealed class GrpcProtocolTests
         Assert.Contains(new KeyValuePair<string, string>("grpc-message", "kaboom"), trailers);
     }
 
+    /// <summary>
+    /// A proto3 peer such as Grpc.Net leaves an empty required string off the wire, so its whole
+    /// message is zero bytes. The server reads it as the empty string, and validation still applies
+    /// to that value.
+    /// </summary>
+    [Fact]
+    public async Task ServerReadsAProto3PeersEmptyRequiredString()
+    {
+        var protocol = BuildProtocol();
+        Assert.Equal(
+            new SayHelloInput(""),
+            protocol.DeserializeRequest(EmptyRequest("/nsmithy.tests.grpc.Fixtures/SayHello"))
+        );
+
+        var constrained = BuildServiceProtocol().ForServerOperation(WatchConstrainedSchema.Schema);
+        var input = await constrained.DeserializeRequestAsync(
+            EmptyRequest("/nsmithy.tests.grpc.Fixtures/WatchConstrained")
+        );
+        Assert.Equal(new WatchConstrainedInput(""), input);
+        Assert.Equal("/message", Assert.Single(constrained.InputValidator!.GetErrors(input)).Path);
+    }
+
+    [Fact]
+    public async Task ClientReadsAProto3PeersEmptyRequiredString()
+    {
+        var upload = BuildServiceProtocol().ForOperation(UploadSchema.Schema);
+        var response = await ToClientResponseAsync(
+            upload.SerializeResponse(new UploadOutput("done"))
+        );
+        Assert.Equal(
+            new UploadOutput(""),
+            await upload.DeserializeResponseAsync(WithEmptyPayload(response))
+        );
+
+        var protocol = BuildProtocol();
+        Assert.True(protocol.TrySerializeError(new ThrottlingError("slow down"), out var error));
+        var errorResponse = WithEmptyPayload(await ToClientResponseAsync(error));
+        Assert.Equal(
+            "",
+            Assert
+                .IsType<ThrottlingError>(await protocol.DeserializeErrorAsync(errorResponse))
+                .Message
+        );
+    }
+
+    /// <summary>
+    /// A proto3 message field has presence, so a missing required structure is an error the server
+    /// reports, while the client fills it as it fills any required member a service left out.
+    /// </summary>
+    [Fact]
+    public async Task MissingRequiredStructureFailsOnTheServerAndFillsOnTheClient()
+    {
+        var protocol = BuildServiceProtocol().ForOperation(DescribeSchema.Schema);
+
+        Assert.Throws<MissingRequiredMemberException>(() =>
+            protocol.DeserializeRequest(EmptyRequest("/nsmithy.tests.grpc.Fixtures/Describe"))
+        );
+
+        var response = await ToClientResponseAsync(
+            protocol.SerializeResponse(new DescribeOutput(new Echo("x")))
+        );
+        Assert.Equal(
+            new DescribeOutput(new Echo("")),
+            await protocol.DeserializeResponseAsync(WithEmptyPayload(response))
+        );
+    }
+
+    [Fact]
+    public async Task ClientReadsAnEventWithAnEmptyRequiredString()
+    {
+        var protocol = BuildServiceProtocol().ForOperation(WatchSchema.Schema);
+
+        // ChatEvent.message holding an Echo with no fields: 0A 00.
+        var response = EventStreamResponse([
+            [0x0A, 0x00],
+        ]);
+
+        Assert.Equal(
+            [Message("")],
+            await CollectAsync((await protocol.DeserializeResponseAsync(response)).Events!)
+        );
+    }
+
+    private static SmithyHttpRequest EmptyRequest(string path) =>
+        new(HttpMethod.Post, path)
+        {
+            ContentType = "application/grpc+proto",
+            Body = new SmithyHttpBody.Bytes(GrpcMessageFraming.Frame([])),
+        };
+
+    private static SmithyHttpClientResponse WithEmptyPayload(SmithyHttpClientResponse response) =>
+        response with
+        {
+            Body = new SmithyHttpBody.Bytes(GrpcMessageFraming.Frame([])),
+        };
+
     private static SmithyHttpClientResponse EventStreamResponse(IEnumerable<byte[]> payloads) =>
         new(
             System.Net.HttpStatusCode.OK,

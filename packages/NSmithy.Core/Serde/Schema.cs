@@ -511,6 +511,18 @@ public abstract class StructSchema<T, TBuilder> : Schema<T>, IStructSchema<T>
         }
     }
 
+    /// <summary>
+    /// Completes one member the payload left out as <see cref="CompleteMembers"/> does read
+    /// <see cref="WireReadMode.Lenient"/>, whatever the reader's mode: it keeps its modeled default
+    /// or takes its target's zero value, and counts as set. For a wire format that cannot tell an
+    /// absent value from its zero value, where leaving the member out is how a sender writes zero.
+    /// </summary>
+    public void CompleteMember(TBuilder builder, int index)
+    {
+        MarkMemberSet(builder, index);
+        FillMissingMember(builder, index);
+    }
+
     // The constructor checked that a builder with required members to track is a StructBuilder.
     private static StructBuilder Presence(TBuilder builder) =>
         System.Runtime.CompilerServices.Unsafe.As<TBuilder, StructBuilder>(ref builder);
