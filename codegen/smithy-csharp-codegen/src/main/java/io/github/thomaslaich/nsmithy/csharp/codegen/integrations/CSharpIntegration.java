@@ -83,23 +83,24 @@ public interface CSharpIntegration
   }
 
   /**
-   * C# expressions of type {@code IClientInterceptor} to attach to {@code operation}'s binding.
-   * They run after the client's interceptors on the request side and before them on the response
-   * side, for this operation only. Expressions from all integrations are combined in integration
-   * order.
-   *
-   * <p>Each expression is emitted in every client constructor and evaluated once per client
-   * instance. In scope there: {@code config} (the non-null {@code {Service}ClientConfig}; read
-   * values from it, do not capture it), {@code serviceProtocol}, {@code this.runtime}, {@code
-   * this.environment}, and static members such as schema accessors. Constructor parameters such as
-   * {@code endpoint}, {@code httpClient} and {@code runtime} are not in scope in every constructor
-   * and must not be used. Render type names with {@code writer} so their namespaces are imported.
+   * Interceptors to attach to {@code operation}'s binding. They run after the client's interceptors
+   * on the request side and before them on the response side, for this operation only. Interceptors
+   * from all integrations are combined in integration order. Each is constructed once per client
+   * instance, when the client is constructed.
    */
-  default List<String> clientOperationInterceptors(
-      GenerationContext context,
-      CSharpWriter writer,
-      ServiceShape service,
-      OperationShape operation) {
+  default List<ClientOperationInterceptor> clientOperationInterceptors(
+      GenerationContext context, ServiceShape service, OperationShape operation) {
+    return List.of();
+  }
+
+  /**
+   * Properties to add to {@code service}'s generated client config, such as settings that the
+   * interceptors from {@link #clientOperationInterceptors} read. A name may be declared by only one
+   * integration and must not clash with an endpoint parameter's property or a {@code
+   * SmithyClientConfig} member.
+   */
+  default List<ClientConfigProperty> clientConfigProperties(
+      GenerationContext context, ServiceShape service) {
     return List.of();
   }
 }

@@ -11,18 +11,26 @@ import io.github.thomaslaich.nsmithy.codegen.core.ShapeSupport;
 import io.github.thomaslaich.nsmithy.csharp.codegen.CSharpNaming;
 import io.github.thomaslaich.nsmithy.csharp.codegen.GenerationContext;
 import io.github.thomaslaich.nsmithy.csharp.codegen.RuntimeTypes;
+import io.github.thomaslaich.nsmithy.csharp.codegen.SymbolProperties;
 import io.github.thomaslaich.nsmithy.csharp.codegen.endpoints.EndpointRules;
 import io.github.thomaslaich.nsmithy.csharp.codegen.integrations.CSharpProtocol;
+import io.github.thomaslaich.nsmithy.csharp.codegen.integrations.ClientConfigProperty;
+import io.github.thomaslaich.nsmithy.csharp.codegen.integrations.ClientOperationInterceptor;
+import io.github.thomaslaich.nsmithy.csharp.codegen.integrations.ClientOperationInterceptor.Argument;
 import io.github.thomaslaich.nsmithy.csharp.codegen.sections.ClientConfigDefaultsSection;
 import io.github.thomaslaich.nsmithy.csharp.codegen.support.ProtocolSupport;
 import io.github.thomaslaich.nsmithy.csharp.codegen.waiters.WaiterMethods;
 import io.github.thomaslaich.nsmithy.csharp.codegen.writer.CSharpWriter;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
+import software.amazon.smithy.codegen.core.CodegenException;
 import software.amazon.smithy.codegen.core.SymbolProvider;
 import software.amazon.smithy.model.Model;
 import software.amazon.smithy.model.knowledge.PaginationInfo;
@@ -47,6 +55,20 @@ public final class ClientGenerator implements Runnable {
   private final Optional<EndpointRules> endpointRules;
   // Integrations are asked once per operation; every constructor writes the same arguments.
   private final Map<ShapeId, String> operationInterceptors = new LinkedHashMap<>();
+  // The SmithyClientConfig members a generated config property must not hide.
+  private static final Set<String> BASE_CONFIG_MEMBERS =
+      Set.of(
+          "Endpoint",
+          "Protocol",
+          "EndpointResolver",
+          "DisableHostPrefixInjection",
+          "UserAgent",
+          "Interceptors",
+          "RetryStrategy",
+          "OperationTimeout",
+          "AuthSchemes",
+          "IdempotencyTokenProvider");
+  private List<ClientConfigProperty> configProperties;
 
   public ClientGenerator(GenerationContext c, CSharpWriter w, ServiceShape s) {
     this(c, w, s, EndpointRules.of(c, s));
@@ -645,14 +667,30 @@ public final class ClientGenerator implements Runnable {
       writer.putContext("config", typeName + "Config");
       writer.putContext("baseConfig", RuntimeTypes.SMITHY_CLIENT_CONFIG);
       writer.putContext("defaults", writer.consumer(this::writeConfigDefaults));
-      writer.putContext("hasParameters", !parameters.isEmpty());
+      List<ClientConfigProperty> integrationProperties = configProperties();
+      writer.putContext("hasParameters", !parameters.isEmpty() || !integrationProperties.isEmpty());
       writer.putContext(
           "assignments",
-          writer.consumer(
-              w -> parameters.forEach(p -> w.write("$1L = source.$1L;", p.property()))));
+          writer.consumer(w -> {
+            parameters.forEach(p -> w.write("$1L = source.$1L;", p.property()));
+            integrationProperties.forEach(p -> w.write("$1L = source.$1L;", p.name()));
+          }));
       writer.putContext(
           "properties",
           writer.consumer(w -> {
+            for (ClientConfigProperty property : integrationProperties) {
+              w.write("");
+              if (property.documentation() != null) {
+                w.writeXmlDocs(property.documentation(), Map.of());
+              }
+              boolean nullable =
+                  property.type().getProperty(SymbolProperties.IS_NULLABLE).isPresent();
+              w.write(
+                  "public $T$L $L { get; set; }",
+                  property.type(),
+                  nullable ? "?" : "",
+                  property.name());
+            }
             for (EndpointRules.ConfigParameter parameter : parameters) {
               w.write("");
               if (parameter.documentation() != null) {
@@ -823,12 +861,89 @@ public final class ClientGenerator implements Runnable {
   private String operationInterceptorsArgument(OperationShape op) {
     List<String> expressions =
         context.integrations().stream()
-            .flatMap(i -> i.clientOperationInterceptors(context, writer, service, op).stream())
+            .flatMap(i -> i.clientOperationInterceptors(context, service, op).stream())
+            .map(interceptor -> interceptorExpression(op, interceptor))
             .toList();
     if (expressions.isEmpty()) {
       return "";
     }
     return ", interceptors: [" + String.join(", ", expressions) + "]";
+  }
+
+  private String interceptorExpression(OperationShape op, ClientOperationInterceptor interceptor) {
+    String typeArguments =
+        interceptor.genericOverOperation()
+            ? "<"
+                + SchemaGenerator.operationShapeType(writer, context, op.getInputShape())
+                + ", "
+                + SchemaGenerator.operationShapeType(writer, context, op.getOutputShape())
+                + ">"
+            : "";
+    String arguments =
+        interceptor.arguments().stream()
+            .map(argument -> interceptorArgument(op, interceptor, argument))
+            .collect(Collectors.joining(", "));
+    return "new " + writer.typeName(interceptor.type()) + typeArguments + "(" + arguments + ")";
+  }
+
+  private String interceptorArgument(
+      OperationShape op, ClientOperationInterceptor interceptor, Argument argument) {
+    return switch (argument) {
+      case ClientOperationInterceptor.ConfigValue config -> {
+        if (!configProperties().contains(config.property())) {
+          throw new CodegenException(
+              "Interceptor "
+                  + interceptor.type().getFullName()
+                  + " for "
+                  + op.getId()
+                  + " reads client config property '"
+                  + config.property().name()
+                  + "', which no integration declares for "
+                  + service.getId()
+                  + " in clientConfigProperties.");
+        }
+        yield "config." + config.property().name();
+      }
+      case ClientOperationInterceptor.OperationSchema schema ->
+          SchemaGenerator.operationSchemaAccessor(writer, context, op);
+      case ClientOperationInterceptor.StringValue string ->
+          CSharpNaming.formatString(string.value());
+      case ClientOperationInterceptor.BoolValue bool -> bool.value() ? "true" : "false";
+      case ClientOperationInterceptor.IntegerValue integer -> Long.toString(integer.value());
+    };
+  }
+
+  /**
+   * The client config properties integrations declare for the service, in integration order. Names
+   * must be unique and must not clash with endpoint parameters or base config members.
+   */
+  private List<ClientConfigProperty> configProperties() {
+    if (configProperties != null) {
+      return configProperties;
+    }
+    Set<String> taken = new HashSet<>(BASE_CONFIG_MEMBERS);
+    taken.add(CSharpNaming.typeName(service.getId().getName()) + "ClientConfig");
+    endpointRules.ifPresent(
+        rules -> rules.configParameters().forEach(p -> taken.add(p.property())));
+    List<ClientConfigProperty> properties = new ArrayList<>();
+    for (var integration : context.integrations()) {
+      for (ClientConfigProperty property : integration.clientConfigProperties(context, service)) {
+        if (!taken.add(property.name())) {
+          throw new CodegenException(
+              "Integration "
+                  + integration.name()
+                  + " declares client config property '"
+                  + property.name()
+                  + "' for "
+                  + service.getId()
+                  + ", but another integration, an endpoint parameter or SmithyClientConfig"
+                  + " already defines it.");
+        }
+        properties.add(property);
+      }
+    }
+    configProperties = List.copyOf(properties);
+    return configProperties;
   }
 
   /**

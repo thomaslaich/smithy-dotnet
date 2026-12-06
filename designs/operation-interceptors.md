@@ -127,24 +127,57 @@ in that stage. Stages still run in lifecycle order, so:
 
 ## Code generation
 
-`CSharpIntegration` gains:
+`CSharpIntegration` gains two hooks:
 
 ```java
-default List<String> clientOperationInterceptors(
-    GenerationContext context, CSharpWriter writer, ServiceShape service, OperationShape operation)
+default List<ClientOperationInterceptor> clientOperationInterceptors(
+    GenerationContext context, ServiceShape service, OperationShape operation)
+
+default List<ClientConfigProperty> clientConfigProperties(
+    GenerationContext context, ServiceShape service)
 ```
 
-It returns C# expressions of type `IClientInterceptor`. `ClientGenerator`
-collects them from all integrations, in integration order, and emits
-`interceptors: [ ... ]` as the last argument of that operation's binding. When
-no integration returns any, the binding is written exactly as before.
+A `ClientOperationInterceptor` describes how to construct one interceptor: its
+type, whether it is generic over the operation's input and output types, and
+its constructor arguments. An argument is one of:
 
-The expressions are emitted in every client constructor and evaluated once per
-client instance. In scope: `config` (the non-null `{Service}ClientConfig`; read
-values from it, do not capture it), `serviceProtocol`, `this.runtime`,
-`this.environment`, and static members such as schema accessors. Constructor
-parameters (`endpoint`, `httpClient`, `runtime`) are not in every constructor and
-must not be used.
+- `Argument.config(property)`: a client config property, read at construction;
+- `Argument.operationSchema()`: the operation's schema;
+- `Argument.string`, `Argument.bool`, `Argument.integer`: literals.
+
+`ClientGenerator` renders each as `new Type(args)` or
+`new Type<TInput, TOutput>(args)`, collects them from all integrations in
+integration order, and emits `interceptors: [ ... ]` as the last argument of the
+operation's binding in every client constructor. Each is constructed once per
+client instance. When no integration returns any, the binding is written exactly
+as before.
+
+`clientConfigProperties` adds properties to `{Service}ClientConfig`, copied by
+its copy constructor. A type carrying `SymbolProperties.IS_NULLABLE` is rendered
+nullable; otherwise the integration sets a default in
+`ClientConfigDefaultsSection`. Code generation fails when two integrations
+declare the same name, when a name clashes with an endpoint parameter's
+property or a `SmithyClientConfig` member, or when an interceptor reads a
+config property no integration declares for the service.
+
+### Rejected: C# expressions
+
+The first version of this hook returned `List<String>` of C# expressions,
+evaluated in the client constructor. It was dropped because:
+
+- its contract was the generator's local names (`config`, `serviceProtocol`,
+  `this.runtime`, `this.environment`), so renaming one would break integrations,
+  and only when their generated C# failed to compile;
+- nothing was checked at generation time: a wrong name, a missing import or a
+  wrong constructor call surfaced as a C# compile error;
+- an expression could read `config.X`, but no integration could add `X` to the
+  config.
+
+The typed descriptor keeps the generator's internals private, checks config
+references at generation time, and is language-neutral, so the F# generator
+could accept the same descriptors later. The cost is a fixed set of argument
+kinds; an interceptor that needs anything else reads it from the context or the
+operation schema at run time. There is deliberately no raw-expression argument.
 
 The F# generator builds its bindings itself and has its own
 `FSharpIntegration`, so it has no equivalent hook yet. The runtime changes apply
@@ -173,23 +206,34 @@ The cost is a second scope with ordering rules, described above.
   `interceptors` parameter. The previous six-parameter constructor stays, with
   all parameters required, so libraries compiled against it keep working, and
   existing calls bind to it unchanged.
-- `CSharpIntegration.clientOperationInterceptors`: new default method,
-  `@SmithyUnstableApi` like the rest of the interface.
+- `CSharpIntegration.clientOperationInterceptors` and
+  `clientConfigProperties`, with `ClientOperationInterceptor` and
+  `ClientConfigProperty`: new, `@SmithyUnstableApi` like the rest of the
+  interface.
 - A throwing `OnAfterTransmit`, `IsErrorResponse`, or `DeserializeErrorAsync`
   now also releases a streamed response body.
 
 ## Migrating AWS checksums
 
 A later change can move flexible checksums onto these hooks. The AWS
-integration returns, for each operation with `@httpChecksum`:
+integration declares `RequestChecksumCalculation` and
+`ResponseChecksumValidation` through `clientConfigProperties`, and returns, for
+each operation with `@httpChecksum`:
 
-```csharp
-new AwsHttpChecksumInterceptor<TInput>(
-    operationSchema,
-    config.RequestChecksumCalculation,
-    config.ResponseChecksumValidation,
-    /* member accessors for the algorithm and validation mode */)
+```java
+ClientOperationInterceptor.genericOf(
+    AWS_HTTP_CHECKSUM_INTERCEPTOR,
+    Argument.operationSchema(),
+    Argument.config(REQUEST_CHECKSUM_CALCULATION),
+    Argument.config(RESPONSE_CHECKSUM_VALIDATION),
+    Argument.string(algorithmMemberName),
+    Argument.string(validationModeMemberName))
 ```
+
+The interceptor resolves the algorithm and validation-mode members from the
+operation schema by name once, at construction. If reading members through the
+schema proves too slow or awkward, a member-accessor argument kind can be added
+then.
 
 - `ModifyBeforeSerialization` defaults the algorithm and validation-mode
   members on a copy of the input, and stores the per-call decision under a
@@ -203,7 +247,8 @@ new AwsHttpChecksumInterceptor<TInput>(
 This removes the `OperationState` slot on `SmithyHttpRequest` and
 `SmithyHttpClientResponse`, `WithOperationState`,
 `DecoratedClientOperationProtocol`, and `decorateClientOperationProtocol`. The
-`clientConfigProperties` hook the checksum work adds stays.
+checksum work's own `clientConfigProperties` hook has the same shape as the one
+here.
 
 ## Open questions
 
