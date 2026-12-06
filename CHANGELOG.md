@@ -28,6 +28,12 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   is the service's text rather than "Exception of type ... was thrown". The error message element
   matches in any case, as the protocols require; other members still match exactly.
 
+- **`@awsQueryCompatible` error codes.** RPC v2 clients of such a service send
+  `x-amzn-query-mode: true`, and RPC v2 servers answer a modeled error that has an `@awsQueryError`
+  code with `x-amzn-query-error`. RPC v2 and AWS JSON clients take an unmodeled error's
+  `SmithyClientException.ErrorCode` from that header.
+- **JSON unions honor `smithy.api#discriminated`.** The JSON codec reads and writes such a union
+  with its discriminator property, as it already did for `alloy#discriminated`.
 - **JSON unions ignore members set to `null`.** A response union such as
   `{"stringValue": null, "structureValue": {...}}` failed with "Expected a union with exactly one
   member set", because a member whose value is `null` counted as set. It now counts as unset, as
@@ -64,6 +70,11 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   explicit endpoint. Paginators are generated code, and nullability is fixed in the generated
   types. DynamoDB's service schema drops from 1.7 MB of C# to 3 KB, and first access to S3's
   service schema from 85 ms to 4 ms.
+
+- **RPC v2 servers read an empty request body as an empty structure.** A request without a body
+  for an operation with a `@required` input member is now rejected as missing that member, instead
+  of the handler receiving a null input. **Breaking:** subclasses of `RpcV2Protocol` must
+  implement `EmptyStructure`, the format's encoding of a structure with no members.
 
 ## [0.23.0]
 

@@ -20,6 +20,11 @@ public abstract class RpcV2Protocol : IProtocol
     private const string InitialRequestEventType = "initial-request";
     private const string InitialResponseEventType = "initial-response";
 
+    private static readonly ShapeId AwsQueryCompatibleTrait = new(
+        "aws.protocols",
+        "awsQueryCompatible"
+    );
+
     private readonly IProjectionCodecFactory codecFactory;
     private readonly string contentType;
     private readonly string protocolHeader;
@@ -53,6 +58,9 @@ public abstract class RpcV2Protocol : IProtocol
 
     /// <summary>The <c>__type</c> of an error body, or null when it has none or is unreadable.</summary>
     protected abstract string? ReadErrorType(byte[] content);
+
+    /// <summary>A structure with no members in this protocol's format, such as <c>{}</c>.</summary>
+    protected abstract byte[] EmptyStructure { get; }
 
     /// <summary>
     /// Binds the protocol to a service, yielding per-operation protocols. The service schema
@@ -175,9 +183,14 @@ public abstract class RpcV2Protocol : IProtocol
     {
         if (IsUnit<TInput>(inputSchema))
         {
+            // A handler still takes an input, so a synthetic unit is handed one with no members.
+            var unit =
+                typeof(TInput) == typeof(SmithyUnit)
+                    ? (TInput)(object)SmithyUnit.Value
+                    : ((IStructSchema<TInput>)inputSchema.Resolved).BuildZeroValue();
             return new RequestStrategy<TInput>(
                 static (_, _, _) => { },
-                static (_, _) => default,
+                (_, _) => ValueTask.FromResult(unit),
                 IsStreaming: false
             );
         }
@@ -194,10 +207,12 @@ public abstract class RpcV2Protocol : IProtocol
             },
             (request, _) =>
             {
+                // An empty body is an empty structure, read like one so that a required member
+                // is still missing rather than filled in.
                 var content = request.Body.BufferedContent;
-                return content.Length == 0
-                    ? default
-                    : ValueTask.FromResult(codec.Deserialize(content));
+                return ValueTask.FromResult(
+                    codec.Deserialize(content.Length == 0 ? EmptyStructure : content)
+                );
             },
             IsStreaming: false
         );
@@ -372,11 +387,13 @@ public abstract class RpcV2Protocol : IProtocol
         // The RPC v2 path is service-derived; the protocol owns this wire detail.
         private readonly string requestUri = RequestUri(service, operation.Id);
 
+        private readonly bool queryCompatible = service.HasTrait(AwsQueryCompatibleTrait);
+
         public bool StreamsRequestBody { get; } = Schemas.HasEventStreamMember(operation.Input);
 
         private readonly ModeledErrorSerializer serverErrors = ModeledErrorSerializer.Compile(
             service.ErrorsOf(operation),
-            new ErrorWriter(protocol)
+            new ErrorWriter(protocol, service.HasTrait(AwsQueryCompatibleTrait))
         );
 
         public IReadOnlyList<HttpOperationError> HttpErrors { get; } =
@@ -397,6 +414,11 @@ public abstract class RpcV2Protocol : IProtocol
             );
             message.ExpectStreamingResponse = response.IsStreaming;
             request.Write(message, input, cancellationToken);
+            if (queryCompatible)
+            {
+                // Tells the service that this client understands its awsQuery error codes.
+                message.Headers["x-amzn-query-mode"] = ["true"];
+            }
 
             // @requestCompression and @httpChecksumRequired both rewrite a buffered body, so they
             // have nothing to act on once the request is a live event stream.
@@ -461,8 +483,11 @@ public abstract class RpcV2Protocol : IProtocol
                 )
             );
 
+        // An @awsQueryCompatible service names an error by its awsQuery code in a header, which a
+        // caller of a service that moved off awsQuery may still rely on.
         public string? ReadErrorCode(SmithyHttpClientResponse message) =>
-            OperationProtocolErrors.ReadErrorName(
+            (queryCompatible ? OperationProtocolErrors.ReadQueryErrorCode(message) : null)
+            ?? OperationProtocolErrors.ReadErrorName(
                 message,
                 r => protocol.IsProtocolResponse(r) ? protocol.ReadErrorType(r.Content) : null
             );
@@ -471,7 +496,8 @@ public abstract class RpcV2Protocol : IProtocol
             serverErrors.TrySerialize(exception, out message);
     }
 
-    private sealed class ErrorWriter(RpcV2Protocol protocol) : IErrorWriterCompiler
+    private sealed class ErrorWriter(RpcV2Protocol protocol, bool queryCompatible)
+        : IErrorWriterCompiler
     {
         public Func<TError, SmithyHttpServerResponse> Compile<TError>(
             OperationErrorSchema<TError> schema
@@ -485,6 +511,7 @@ public abstract class RpcV2Protocol : IProtocol
                 new CodecFactoryOptions { Discriminator = new("__type", schema.Id.ToString()) }
             );
             var statusCode = schema.HttpStatusCode;
+            var queryError = queryCompatible ? QueryErrorHeader(schema.Schema) : null;
             return value =>
                 BufferedResponse(
                     statusCode,
@@ -493,9 +520,40 @@ public abstract class RpcV2Protocol : IProtocol
                     {
                         headers["Smithy-Protocol"] = [protocol.protocolHeader];
                         headers["Content-Type"] = [protocol.contentType];
+                        if (queryError is not null)
+                        {
+                            headers["x-amzn-query-error"] = [queryError];
+                        }
                     }
                 );
         }
+    }
+
+    private static readonly ShapeId AwsQueryErrorTrait = new("aws.protocols", "awsQueryError");
+    private static readonly ShapeId ErrorTrait = new("smithy.api", "error");
+
+    /// <summary>
+    /// The <c>x-amzn-query-error</c> value of an error with an awsQuery code, such as
+    /// <c>Customized;Sender</c>, through which an @awsQueryCompatible service tells clients the
+    /// code its awsQuery form used. Null for an error without one.
+    /// </summary>
+    private static string? QueryErrorHeader(Schema error)
+    {
+        if (
+            error.GetTrait(AwsQueryErrorTrait)?.Value is not { Kind: DocumentKind.Object } trait
+            || !trait.AsObject().TryGetValue("code", out var code)
+            || code.Kind != DocumentKind.String
+        )
+        {
+            return null;
+        }
+
+        var fault =
+            error.GetTrait(ErrorTrait)?.Value is { Kind: DocumentKind.String } kind
+            && kind.AsString() == "server"
+                ? "Receiver"
+                : "Sender";
+        return $"{code.AsString()};{fault}";
     }
 
     private static SmithyHttpServerResponse BufferedResponse(

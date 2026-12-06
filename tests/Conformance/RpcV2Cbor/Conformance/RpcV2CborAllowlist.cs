@@ -12,17 +12,16 @@ internal static class RpcV2CborAllowlist
     public static readonly IReadOnlySet<string> KnownRequestGaps = new HashSet<string>(
         StringComparer.Ordinal
     )
-    {
-        // @awsQueryCompatible clients must send `x-amzn-query-mode: true`.
-        "QueryCompatibleRpcV2CborSendsQueryModeHeader",
-    };
+    { };
 
     /// <summary>Client-response cases the generated client fails today.</summary>
     public static readonly IReadOnlySet<string> KnownResponseGaps = new HashSet<string>(
         StringComparer.Ordinal
     )
     {
-        // Their vendorParams give the error code, which modeled errors do not expose.
+        // Their vendorParams expect the error code the response carried on the thrown error.
+        // That code is a wire detail NSmithy keeps out of generated types; the responses
+        // themselves are read correctly.
         "QueryCompatibleRpcV2CborCustomCodeError",
         "QueryCompatibleRpcV2CborNoCustomCodeError",
     };
@@ -37,10 +36,7 @@ internal static class RpcV2CborAllowlist
     public static readonly IReadOnlySet<string> KnownServerResponseGaps = new HashSet<string>(
         StringComparer.Ordinal
     )
-    {
-        // @awsQueryCompatible servers must send the error's awsQuery code in `x-amzn-query-error`.
-        "QueryCompatibleRpcV2CborCustomCodeError",
-    };
+    { };
 
     public static readonly IReadOnlySet<string> ExecutableRequestCases = Load(
         requests: true,

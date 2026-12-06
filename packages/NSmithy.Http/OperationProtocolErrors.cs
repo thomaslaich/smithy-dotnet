@@ -114,4 +114,29 @@ public static class OperationProtocolErrors
         var hash = errorType.LastIndexOf('#');
         return hash >= 0 ? errorType[(hash + 1)..] : errorType;
     }
+
+    /// <summary>
+    /// The code in an <c>x-amzn-query-error</c> header, such as <c>Customized</c> from
+    /// <c>Customized;Sender</c>, through which an <c>@awsQueryCompatible</c> service tells a client
+    /// the code its awsQuery form used for an error. Null when the response carries none.
+    /// </summary>
+    public static string? ReadQueryErrorCode(SmithyHttpClientResponse response)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        foreach (var header in response.Headers)
+        {
+            if (
+                string.Equals(header.Key, "x-amzn-query-error", StringComparison.OrdinalIgnoreCase)
+                && header.Value.Count > 0
+            )
+            {
+                var value = header.Value[0];
+                var semicolon = value.IndexOf(';', StringComparison.Ordinal);
+                var code = (semicolon >= 0 ? value[..semicolon] : value).Trim();
+                return code.Length == 0 ? null : code;
+            }
+        }
+
+        return null;
+    }
 }
