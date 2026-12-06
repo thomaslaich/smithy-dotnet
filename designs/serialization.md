@@ -235,8 +235,11 @@ the same way. A union has no zero value and still fails.
 Protocol Buffers is the exception: proto3 leaves a zero value off the wire, so
 an absent scalar field says nothing about what the sender meant. Its codec
 completes every structure `Lenient` on both sides, so an absent required
-scalar reads as its zero value, and a string enum's ordinal 0 (the synthetic
-`UNSPECIFIED`) or an unknown ordinal reads as its unknown value. An absent
+scalar reads as its zero value, or its modeled default if it has one, and a
+required string enum's ordinal 0 (the synthetic `UNSPECIFIED`) or an unknown
+ordinal reads as its unknown value. A singular message field that occurs more
+than once is read as the concatenation of its occurrences, which is how
+protobuf merges them, and is completed once. An absent
 repeated or map field reads as an empty collection. Message fields keep proto3
 presence: read `Strict`, a missing required structure, timestamp
 (`google.protobuf.Timestamp`), or document (`google.protobuf.Value`) still
