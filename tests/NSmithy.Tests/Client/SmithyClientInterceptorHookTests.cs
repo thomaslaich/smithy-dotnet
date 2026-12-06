@@ -7,7 +7,7 @@ using NSmithy.Http;
 
 namespace NSmithy.Tests.Client;
 
-public sealed class SmithyOperationInterceptorTests
+public sealed class SmithyClientInterceptorHookTests
 {
     private static readonly ContextKey<string> MarkerKey = new("test.marker");
 
@@ -41,12 +41,9 @@ public sealed class SmithyOperationInterceptorTests
                 return response with { Body = new SmithyHttpBody.Streaming(wrapper) };
             },
         };
-        var runtime = new SmithyClientRuntime(transport);
+        var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
-        var output = await runtime.InvokeAsync(
-            Binding(new BodyProtocol(streaming: true), [interceptor]),
-            "input"
-        );
+        var output = await runtime.InvokeAsync(Binding(new BodyProtocol(streaming: true)), "input");
 
         Assert.Equal("STREAMED", output);
         Assert.NotNull(wrapper);
@@ -77,10 +74,11 @@ public sealed class SmithyOperationInterceptorTests
         };
         var runtime = new SmithyClientRuntime(
             transport,
+            [interceptor],
             retryStrategy: new SmithySimpleRetryStrategy(maxAttempts: 2)
         );
 
-        var output = await runtime.InvokeAsync(Binding(new BodyProtocol(), [interceptor]), "input");
+        var output = await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
 
         Assert.Equal("ok", output);
         Assert.Equal(1, retryLoopCalls);
@@ -97,70 +95,50 @@ public sealed class SmithyOperationInterceptorTests
         {
             BeforeDeserialization = (_, _) => Buffered(HttpStatusCode.OK, "recovered"),
         };
-        var runtime = new SmithyClientRuntime(transport);
+        var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
-        var output = await runtime.InvokeAsync(Binding(new BodyProtocol(), [interceptor]), "input");
+        var output = await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
 
         Assert.Equal("recovered", output);
     }
 
     [Fact]
-    public async Task ClientAndBindingInterceptorsRunInScopeOrder()
+    public async Task InterceptorsRunInRegistrationOrderAndReverseOnTheResponseSide()
     {
         List<string> calls = [];
         var transport = new SequenceTransport(Buffered(HttpStatusCode.OK, "ok"));
-        var runtime = new SmithyClientRuntime(transport, [new OrderInterceptor("client", calls)]);
-
-        await runtime.InvokeAsync(
-            Binding(new BodyProtocol(), [new OrderInterceptor("binding", calls)]),
-            "input"
+        var runtime = new SmithyClientRuntime(
+            transport,
+            [new OrderInterceptor("first", calls), new OrderInterceptor("second", calls)]
         );
+
+        await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
 
         Assert.Equal(
             [
-                "client:before-execution",
-                "binding:before-execution",
-                "client:modify-input",
-                "binding:modify-input",
-                "client:before-serialization",
-                "binding:before-serialization",
-                "client:before-retry-loop",
-                "binding:before-retry-loop",
-                "client:before-signing",
-                "binding:before-signing",
-                "client:before-transmit",
-                "binding:before-transmit",
-                "binding:after-transmit",
-                "client:after-transmit",
-                "binding:before-deserialization",
-                "client:before-deserialization",
-                "binding:after-deserialization",
-                "client:after-deserialization",
-                "binding:after-execution",
-                "client:after-execution",
+                "first:before-execution",
+                "second:before-execution",
+                "first:modify-input",
+                "second:modify-input",
+                "first:before-serialization",
+                "second:before-serialization",
+                "first:before-retry-loop",
+                "second:before-retry-loop",
+                "first:before-signing",
+                "second:before-signing",
+                "first:before-transmit",
+                "second:before-transmit",
+                "second:after-transmit",
+                "first:after-transmit",
+                "second:before-deserialization",
+                "first:before-deserialization",
+                "second:after-deserialization",
+                "first:after-deserialization",
+                "second:after-execution",
+                "first:after-execution",
             ],
             calls
         );
-    }
-
-    [Fact]
-    public async Task BindingInterceptorRunsOnlyForItsOperation()
-    {
-        List<string> calls = [];
-        var transport = new SequenceTransport(Buffered(HttpStatusCode.OK, "ok"));
-        var runtime = new SmithyClientRuntime(transport);
-        var withInterceptor = Binding(new BodyProtocol(), [new OrderInterceptor("op", calls)]);
-        var sibling = new SmithyOperationBinding<string, string>(
-            ShapeId.Parse("example.weather#Weather"),
-            ShapeId.Parse("example.weather#GetCity"),
-            new BodyProtocol()
-        );
-
-        await runtime.InvokeAsync(sibling, "input");
-        Assert.Empty(calls);
-
-        await runtime.InvokeAsync(withInterceptor, "input");
-        Assert.Contains("op:before-execution", calls);
     }
 
     [Fact]
@@ -177,9 +155,9 @@ public sealed class SmithyOperationInterceptorTests
                 return response;
             },
         };
-        var runtime = new SmithyClientRuntime(transport);
+        var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
-        await runtime.InvokeAsync(Binding(new BodyProtocol(), [interceptor]), "input");
+        await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
 
         Assert.Equal("decided", observed);
     }
@@ -193,10 +171,10 @@ public sealed class SmithyOperationInterceptorTests
         {
             BeforeDeserialization = (_, _) => throw new FormatException("checksum mismatch"),
         };
-        var runtime = new SmithyClientRuntime(transport);
+        var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
         await Assert.ThrowsAsync<FormatException>(() =>
-            runtime.InvokeAsync(Binding(new BodyProtocol(streaming: true), [interceptor]), "input")
+            runtime.InvokeAsync(Binding(new BodyProtocol(streaming: true)), "input")
         );
 
         Assert.True(body.Disposed);
@@ -208,10 +186,10 @@ public sealed class SmithyOperationInterceptorTests
         var body = new TrackingStream();
         var transport = new SequenceTransport(Streamed(HttpStatusCode.OK, body));
         var interceptor = new DelegateInterceptor { BeforeDeserialization = (_, _) => null! };
-        var runtime = new SmithyClientRuntime(transport);
+        var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runtime.InvokeAsync(Binding(new BodyProtocol(streaming: true), [interceptor]), "input")
+            runtime.InvokeAsync(Binding(new BodyProtocol(streaming: true)), "input")
         );
 
         Assert.True(body.Disposed);
@@ -249,11 +227,12 @@ public sealed class SmithyOperationInterceptorTests
         };
         var runtime = new SmithyClientRuntime(
             transport,
+            [interceptor],
             retryStrategy: new SmithySimpleRetryStrategy(maxAttempts: 2)
         );
 
         await Assert.ThrowsAsync<FormatException>(() =>
-            runtime.InvokeAsync(Binding(new BodyProtocol(streaming: true), [interceptor]), "input")
+            runtime.InvokeAsync(Binding(new BodyProtocol(streaming: true)), "input")
         );
 
         Assert.Single(transport.Requests);
@@ -269,13 +248,10 @@ public sealed class SmithyOperationInterceptorTests
         {
             BeforeDeserialization = (_, _) => Streamed(HttpStatusCode.BadRequest, replacement),
         };
-        var runtime = new SmithyClientRuntime(transport);
+        var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
         await Assert.ThrowsAsync<FormatException>(() =>
-            runtime.InvokeAsync(
-                Binding(new BodyProtocol(throwOnError: true), [interceptor]),
-                "input"
-            )
+            runtime.InvokeAsync(Binding(new BodyProtocol(throwOnError: true)), "input")
         );
 
         Assert.True(replacement.Disposed);
@@ -335,10 +311,10 @@ public sealed class SmithyOperationInterceptorTests
     {
         var transport = new SequenceTransport(Buffered(HttpStatusCode.OK, "ok"));
         var interceptor = new DelegateInterceptor { ModifyInput = (_, _) => 42 };
-        var runtime = new SmithyClientRuntime(transport);
+        var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runtime.InvokeAsync(Binding(new BodyProtocol(), [interceptor]), "input")
+            runtime.InvokeAsync(Binding(new BodyProtocol()), "input")
         );
         Assert.Empty(transport.Requests);
     }
@@ -348,93 +324,12 @@ public sealed class SmithyOperationInterceptorTests
     {
         var transport = new SequenceTransport(Buffered(HttpStatusCode.OK, "ok"));
         var interceptor = new DelegateInterceptor { BeforeRetryLoop = (_, _) => null! };
-        var runtime = new SmithyClientRuntime(transport);
+        var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runtime.InvokeAsync(Binding(new BodyProtocol(), [interceptor]), "input")
+            runtime.InvokeAsync(Binding(new BodyProtocol()), "input")
         );
         Assert.Empty(transport.Requests);
-    }
-
-    [Fact]
-    public void BindingInterceptorsDefaultToEmptyAndRejectNull()
-    {
-        Assert.Empty(Binding(new BodyProtocol()).Interceptors);
-        Assert.Throws<ArgumentException>(() => Binding(new BodyProtocol(), [null!]));
-    }
-
-    [Fact]
-    public void BindingMergesOncePerClientArray()
-    {
-        var binding = Binding(new BodyProtocol(), [new DelegateInterceptor()]);
-        IClientInterceptor[] first = [new DelegateInterceptor()];
-        IClientInterceptor[] second = [new DelegateInterceptor()];
-        var effective = typeof(SmithyOperationBinding<string, string>).GetMethod(
-            "EffectiveInterceptors",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic
-        )!;
-        IClientInterceptor[] Effective(IClientInterceptor[] client) =>
-            (IClientInterceptor[])effective.Invoke(binding, [client])!;
-
-        var firstMerged = Effective(first);
-        var secondMerged = Effective(second);
-
-        Assert.Same(firstMerged, Effective(first));
-        Assert.Same(secondMerged, Effective(second));
-        Assert.Equal(2, firstMerged.Length);
-        Assert.Same(first[0], firstMerged[0]);
-    }
-
-    [Fact]
-    public void LegacyConstructorWithoutInterceptorsIsKept()
-    {
-        var constructor = typeof(SmithyOperationBinding<string, string>).GetConstructor([
-            typeof(ShapeId),
-            typeof(ShapeId),
-            typeof(IClientOperationProtocol<string, string>),
-            typeof(IReadOnlyList<string>),
-            typeof(Func<string, string>),
-            typeof(NSmithy.Core.Serde.OperationSchema<string, string>),
-        ]);
-
-        Assert.NotNull(constructor);
-        var binding =
-            (SmithyOperationBinding<string, string>)
-                constructor.Invoke([
-                    ShapeId.Parse("example.weather#Weather"),
-                    ShapeId.Parse("example.weather#GetForecast"),
-                    new BodyProtocol(),
-                    null,
-                    null,
-                    null,
-                ]);
-        Assert.Empty(binding.Interceptors);
-    }
-
-    [Fact]
-    public async Task BindingSharedByRuntimesRunsEachRuntimesClientInterceptors()
-    {
-        List<string> calls = [];
-        var binding = Binding(new BodyProtocol(), [new OrderInterceptor("op", calls)]);
-        var first = new SmithyClientRuntime(
-            new SequenceTransport(Buffered(HttpStatusCode.OK, "ok")),
-            [new OrderInterceptor("first", calls)]
-        );
-        var second = new SmithyClientRuntime(
-            new SequenceTransport(Buffered(HttpStatusCode.OK, "ok")),
-            [new OrderInterceptor("second", calls)]
-        );
-
-        await first.InvokeAsync(binding, "input");
-        await second.InvokeAsync(binding, "input");
-        await first.InvokeAsync(binding, "input");
-
-        Assert.Equal(
-            ["first", "op", "second", "op", "first", "op"],
-            calls
-                .Where(call => call.EndsWith(":before-execution", StringComparison.Ordinal))
-                .Select(call => call[..call.IndexOf(':', StringComparison.Ordinal)])
-        );
     }
 
     [Fact]
@@ -489,14 +384,12 @@ public sealed class SmithyOperationInterceptorTests
     }
 
     private static SmithyOperationBinding<string, string> Binding(
-        IClientOperationProtocol<string, string> protocol,
-        IReadOnlyList<IClientInterceptor>? interceptors = null
+        IClientOperationProtocol<string, string> protocol
     ) =>
         new(
             ShapeId.Parse("example.weather#Weather"),
             ShapeId.Parse("example.weather#GetForecast"),
-            protocol,
-            interceptors: interceptors
+            protocol
         );
 
     private static SmithyHttpBody.Bytes Bytes(string text) => new(Encoding.UTF8.GetBytes(text));

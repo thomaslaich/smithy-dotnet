@@ -17,7 +17,6 @@ import java.util.Optional;
 import java.util.Set;
 import software.amazon.smithy.codegen.core.SmithyIntegration;
 import software.amazon.smithy.model.Model;
-import software.amazon.smithy.model.shapes.OperationShape;
 import software.amazon.smithy.model.shapes.ServiceShape;
 import software.amazon.smithy.model.shapes.ShapeId;
 import software.amazon.smithy.utils.SmithyUnstableApi;
@@ -79,28 +78,6 @@ public interface CSharpIntegration
    * authSchemes}, and for the properties an endpoint's auth scheme of the same id leaves out.
    */
   default List<EndpointDefaultAuthScheme> endpointDefaultAuthSchemes(ServiceShape service) {
-    return List.of();
-  }
-
-  /**
-   * Interceptors to attach to {@code operation}'s binding. They run after the client's interceptors
-   * on the request side and before them on the response side, for this operation only. Interceptors
-   * from all integrations are combined in integration order. Each is constructed once per client
-   * instance, when the client is constructed.
-   */
-  default List<ClientOperationInterceptor> clientOperationInterceptors(
-      GenerationContext context, ServiceShape service, OperationShape operation) {
-    return List.of();
-  }
-
-  /**
-   * Properties to add to {@code service}'s generated client config, such as settings that the
-   * interceptors from {@link #clientOperationInterceptors} read. A name may be declared by only one
-   * integration and must not clash with an endpoint parameter's property or a {@code
-   * SmithyClientConfig} member.
-   */
-  default List<ClientConfigProperty> clientConfigProperties(
-      GenerationContext context, ServiceShape service) {
     return List.of();
   }
 }

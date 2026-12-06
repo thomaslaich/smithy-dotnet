@@ -3,11 +3,10 @@ using NSmithy.Http;
 namespace NSmithy.Client;
 
 /// <summary>
-/// Hooks into the client request lifecycle. Register per client on
-/// <see cref="SmithyClientConfig.Interceptors"/>, or per operation on
-/// <see cref="SmithyOperationBinding{TInput, TOutput}.Interceptors"/>. Within each stage,
-/// request-side hooks run client interceptors first, then operation interceptors; response-side
-/// hooks run in reverse.
+/// Hooks into the client request lifecycle, registered on
+/// <see cref="SmithyClientConfig.Interceptors"/>. Request-side hooks run in registration order and
+/// response-side hooks in reverse. An interceptor that applies to some operations only checks
+/// <see cref="SmithyContextKeys.Operation"/>, for example for a trait.
 /// </summary>
 public interface IClientInterceptor
 {

@@ -28,7 +28,7 @@ public sealed class SmithyClientRuntime(
     // An array, not IReadOnlyList: this is foreach'd four times per invocation, and foreach over the
     // interface binds to IEnumerable<T>.GetEnumerator, which boxes an enumerator each time. Same
     // reasoning as the codec member-writer arrays.
-    private readonly IClientInterceptor[] clientInterceptors = [.. interceptors ?? []];
+    private readonly IClientInterceptor[] interceptors = [.. interceptors ?? []];
     private readonly ISmithyRetryStrategy? retryStrategy = retryStrategy;
     private readonly Uri? endpoint =
         endpoint is null || endpoint.IsAbsoluteUri
@@ -73,8 +73,7 @@ public sealed class SmithyClientRuntime(
     ) =>
         operationTimeout is null
         && retryStrategy is null
-        && clientInterceptors.Length == 0
-        && !binding.HasInterceptors
+        && interceptors.Length == 0
         && (endpointResolver is null || endpointResolver.StaticEndpoint is not null)
         && (binding.AuthSchemeIds.Count == 0 || authSchemes.Count == 0)
         && !SmithyClientTelemetry.ActivitySource.HasListeners()
@@ -150,7 +149,6 @@ public sealed class SmithyClientRuntime(
         var cancellationToken = timeoutSource?.Token ?? callerToken;
 
         var protocol = binding.Protocol;
-        var interceptors = binding.EffectiveInterceptors(clientInterceptors);
         var needsContext =
             interceptors.Length > 0
             || retryStrategy is not null
@@ -241,7 +239,7 @@ public sealed class SmithyClientRuntime(
 
             if (interceptors.Length > 0)
             {
-                input = ModifyInput(interceptors, context!, input);
+                input = ModifyInput(context!, input);
             }
 
             foreach (var interceptor in interceptors)
@@ -263,7 +261,6 @@ public sealed class SmithyClientRuntime(
 
             var response = await SendUnaryAsync(
                     context,
-                    interceptors,
                     request,
                     protocol,
                     tags,
@@ -347,11 +344,7 @@ public sealed class SmithyClientRuntime(
         }
     }
 
-    private static TInput ModifyInput<TInput>(
-        IClientInterceptor[] interceptors,
-        SmithyContext context,
-        TInput input
-    )
+    private TInput ModifyInput<TInput>(SmithyContext context, TInput input)
     {
         object? current = input;
         var changed = false;
@@ -380,7 +373,6 @@ public sealed class SmithyClientRuntime(
 
     private async Task<SmithyHttpClientResponse> SendUnaryAsync<TInput, TOutput>(
         SmithyContext? context,
-        IClientInterceptor[] interceptors,
         SmithyHttpRequest request,
         IClientOperationProtocol<TInput, TOutput> protocol,
         TagList tags,
@@ -411,7 +403,6 @@ public sealed class SmithyClientRuntime(
             {
                 attemptRequest = await ApplyRequestInterceptorsAsync(
                         context!,
-                        interceptors,
                         attemptRequest,
                         authScheme,
                         identityProperties,
@@ -454,7 +445,6 @@ public sealed class SmithyClientRuntime(
             {
                 response = await ApplyResponseInterceptorsAsync(
                         context!,
-                        interceptors,
                         response,
                         cancellationToken
                     )
@@ -521,9 +511,8 @@ public sealed class SmithyClientRuntime(
     private static bool IsReplayable(SmithyHttpBody body) =>
         body is not SmithyHttpBody.Streaming and not SmithyHttpBody.EventStreaming;
 
-    private static async ValueTask<SmithyHttpClientResponse> ApplyResponseInterceptorsAsync(
+    private async ValueTask<SmithyHttpClientResponse> ApplyResponseInterceptorsAsync(
         SmithyContext context,
-        IClientInterceptor[] interceptors,
         SmithyHttpClientResponse response,
         CancellationToken cancellationToken
     )
@@ -559,7 +548,6 @@ public sealed class SmithyClientRuntime(
 
     private async Task<SmithyHttpRequest> ApplyRequestInterceptorsAsync(
         SmithyContext context,
-        IClientInterceptor[] interceptors,
         SmithyHttpRequest request,
         ISmithyAuthScheme? authScheme,
         SmithyIdentityProperties? identityProperties,

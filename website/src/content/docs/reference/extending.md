@@ -37,10 +37,7 @@ Smithy's hooks (`preprocessModel`, `decorateSymbolProvider`, `interceptors`,
 | `additionalShapes(model, settings, service)` | Shapes the service does not reach through its operations, such as events it publishes | Everything, plus these shapes and the shapes they reference |
 
 Four more extend generated endpoint resolvers; see
-[Extending endpoint rules](#extending-endpoint-rules). `clientOperationInterceptors`
-attaches runtime interceptors to single operations of a generated client, and
-`clientConfigProperties` adds client configuration they can read; see
-[Adding operation interceptors](#adding-operation-interceptors). Through Smithy's
+[Extending endpoint rules](#extending-endpoint-rules). Through Smithy's
 `interceptors` hook, an integration can also append to code sections of the
 generated code, such as `ClientConfigDefaultsSection` for a client
 configuration's defaults.
@@ -190,63 +187,6 @@ service and any configured `closure`. The hook receives the model with mixins
 flattened and a dedicated input and output for every operation, before any
 integration's `preprocessModel`. A shape the model does not contain fails code
 generation.
-
-## Adding operation interceptors
-
-An integration can attach an `IClientInterceptor` to one operation's binding,
-for a concern only some operations have, such as a trait-driven header or
-response validation. Describe how to construct it in
-`clientOperationInterceptors`; the generator writes the C#:
-
-```java
-static final ClientConfigProperty PAYLOAD_KEY =
-    new ClientConfigProperty(
-        "PayloadKey",
-        CSharpProtocol.runtimeType("System.String").toBuilder()
-            .putProperty(SymbolProperties.IS_NULLABLE, true)
-            .build(),
-        "The key signed payloads use.");
-
-@Override
-public List<ClientConfigProperty> clientConfigProperties(
-    GenerationContext context, ServiceShape service) {
-  return List.of(PAYLOAD_KEY);
-}
-
-@Override
-public List<ClientOperationInterceptor> clientOperationInterceptors(
-    GenerationContext context, ServiceShape service, OperationShape operation) {
-  if (!operation.hasTrait(SignedPayloadTrait.class)) {
-    return List.of();
-  }
-  return List.of(
-      ClientOperationInterceptor.of(ACME_PAYLOAD_INTERCEPTOR, Argument.config(PAYLOAD_KEY)));
-}
-```
-
-The client constructs each interceptor once per client instance, as
-`new AcmePayloadInterceptor(config.PayloadKey)`. Arguments are typed:
-`Argument.config` reads a client config property an integration declares in
-`clientConfigProperties`, `Argument.operationSchema` passes the operation's
-schema, and `Argument.string`, `bool`, and `integer` pass literals.
-`ClientOperationInterceptor.genericOf` closes a generic interceptor over the
-operation's input and output types.
-
-A config property is added to `{Service}ClientConfig` and copied with it. Its
-name must start with an uppercase letter. A
-type marked with `SymbolProperties.IS_NULLABLE` is nullable; for any other type,
-set a default in `ClientConfigDefaultsSection`. Code generation fails if two
-integrations declare the same property, if a property clashes with an existing
-config member, or if an interceptor reads a property nobody declares.
-
-Operation interceptors run for that operation only. In each stage they run after the client's
-interceptors on the request side and before them on the response side.
-Interceptors from several integrations are combined in integration order. An
-operation without them keeps the runtime's fast path.
-
-:::note[C# only]
-F# clients do not have this hook yet.
-:::
 
 ## Extending endpoint rules
 

@@ -81,20 +81,15 @@ selection, which use the original input. A hook that replaces a streaming
 response body owns the original and must wrap or dispose it. An exception from
 `OnBeforeDeserializationAsync` ends the call; it is not retried.
 
-Generated code can also attach interceptors to a single operation, for features
-such as checksums. Within each stage they run after the client's interceptors on
-the request side and before them on the response side. So an operation
-interceptor can still change the request after your `OnBeforeTransmitAsync` sees
-it. `OnAfterTransmit` (and the debug interceptor) sees the response before any
-replacement; your `OnBeforeDeserializationAsync` sees the replaced response.
-
 The per-call `SmithyContext` is a typed value bag read through
 `SmithyContextKeys` — for example `context.Get(SmithyContextKeys.ServiceName)`.
 The runtime populates `ServiceName` and `OperationName` (`string`), `Attempt`
-(`int`), `Operation` (the operation's `IOperationSchema`, so an interceptor can
-check its traits, such as `context.Get(SmithyContextKeys.Operation).HasTrait(id)`),
-and — for clients constructed with an endpoint or `HttpClient` — `Endpoint`
-(`Uri`).
+(`int`), `Operation` (the operation's `IOperationSchema`), and — for clients
+constructed with an endpoint or `HttpClient` — `Endpoint` (`Uri`).
+
+Interceptors run for every operation. To act on some operations only, check the
+operation's traits and return early for the rest, for example
+`context.Get(SmithyContextKeys.Operation).HasTrait(id)`.
 
 ## Debug Logging
 
