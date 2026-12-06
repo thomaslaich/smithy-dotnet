@@ -235,6 +235,31 @@ public sealed class SmithyOperationInterceptorTests
     }
 
     [Fact]
+    public async Task ResponseHookFailureIsNotRetried()
+    {
+        var body = new TrackingStream();
+        var transport = new SequenceTransport(
+            Streamed(HttpStatusCode.OK, body),
+            Buffered(HttpStatusCode.OK, "ok")
+        );
+        var interceptor = new DelegateInterceptor
+        {
+            BeforeDeserialization = (_, _) => throw new FormatException("checksum mismatch"),
+        };
+        var runtime = new SmithyClientRuntime(
+            transport,
+            retryStrategy: new SmithySimpleRetryStrategy(maxAttempts: 2)
+        );
+
+        await Assert.ThrowsAsync<FormatException>(() =>
+            runtime.InvokeAsync(Binding(new BodyProtocol(streaming: true), [interceptor]), "input")
+        );
+
+        Assert.Single(transport.Requests);
+        Assert.True(body.Disposed);
+    }
+
+    [Fact]
     public async Task ReplacementStreamIsDisposedWhenErrorDecodingThrows()
     {
         var replacement = new TrackingStream();

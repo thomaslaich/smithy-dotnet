@@ -85,6 +85,9 @@ public sealed class SmithyOperationBinding<TInput, TOutput>
     /// </summary>
     public IReadOnlyList<IClientInterceptor> Interceptors => interceptors;
 
+    // Checked on every call; reads the array directly rather than through the interface.
+    internal bool HasInterceptors => interceptors.Length != 0;
+
     /// <summary>
     /// The client's interceptors followed by this binding's, merged once per client array.
     /// </summary>

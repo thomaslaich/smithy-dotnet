@@ -73,7 +73,7 @@ public sealed class SmithyClientRuntime(
         operationTimeout is null
         && retryStrategy is null
         && clientInterceptors.Length == 0
-        && binding.Interceptors.Count == 0
+        && !binding.HasInterceptors
         && (endpointResolver is null || endpointResolver.StaticEndpoint is not null)
         && (binding.AuthSchemeIds.Count == 0 || authSchemes.Count == 0)
         && !SmithyClientTelemetry.ActivitySource.HasListeners()
