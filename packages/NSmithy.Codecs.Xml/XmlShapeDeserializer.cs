@@ -127,7 +127,9 @@ internal readonly struct XmlShapeDeserializer(
                 continue;
             }
 
-            var child = ChildElement(element, member.ElementName);
+            var child =
+                ChildElement(element, member.ElementName)
+                ?? (member.MatchesAnyCase ? AnyCaseChild(element, plan, member) : null);
             if (
                 child is null
                 && !member.IsFlattened
@@ -147,6 +149,27 @@ internal readonly struct XmlShapeDeserializer(
                 schema.ReadMember(builder, index, ref nested);
             }
         }
+    }
+
+    // An element named in any case, unless its name is exactly another member's.
+    private static XElement? AnyCaseChild(XElement element, XmlShapePlan plan, XmlMemberPlan member)
+    {
+        foreach (var child in element.Elements())
+        {
+            var name = child.Name.LocalName;
+            if (
+                string.Equals(name, member.ElementName, StringComparison.OrdinalIgnoreCase)
+                && !plan.Members.Any(other =>
+                    !other.IsAttribute
+                    && string.Equals(other.ElementName, name, StringComparison.Ordinal)
+                )
+            )
+            {
+                return child;
+            }
+        }
+
+        return null;
     }
 
     public TCollection ReadList<TCollection, TElement, TBuilder>(
