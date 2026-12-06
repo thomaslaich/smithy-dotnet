@@ -26,6 +26,12 @@ internal sealed class XmlMemberPlan(
 
     public bool IsRequired { get; } = isRequired;
 
+    /// <summary>
+    /// Whether the element name matches in any case: true for an error's message, which awsQuery,
+    /// ec2Query, and restXml services send as <c>Message</c> whatever the model calls it.
+    /// </summary>
+    public bool MatchesAnyCase { get; init; }
+
     public Schema Target { get; } = target;
 
     public bool IsAttribute { get; } = memberTraits.ContainsKey(XmlAttributeTrait);
@@ -88,6 +94,7 @@ internal sealed class XmlShapePlan(ShapeKind kind)
 internal sealed class XmlPlans
 {
     private static readonly ShapeId XmlNameTrait = new("smithy.api", "xmlName");
+    private static readonly ShapeId ErrorTrait = new("smithy.api", "error");
 
     private readonly Dictionary<Schema, XmlShapePlan> plans = new(
         ReferenceEqualityComparer.Instance
@@ -141,7 +148,9 @@ internal sealed class XmlPlans
         {
             IStructSchema structure =>
             [
-                .. structure.Members.Select(member => Member(member, member.Name)),
+                .. structure.Members.Select(member =>
+                    Member(member, member.Name, IsErrorMessage(resolved, member))
+                ),
             ],
             IListSchema list => [Member(list.ElementMember, "member")],
             IMapSchema map => [Member(map.KeyMember, "key"), Member(map.ValueMember, "value")],
@@ -162,7 +171,21 @@ internal sealed class XmlPlans
         return plan;
     }
 
-    private XmlMemberPlan Member(MemberSchema member, string fallbackName) =>
+    // The member a generated exception takes as its message: the string member named
+    // "message" in any case.
+    private static bool IsErrorMessage(Schema structure, MemberSchema member) =>
+        structure.HasTrait(ErrorTrait)
+        && string.Equals(member.Name, "message", StringComparison.OrdinalIgnoreCase)
+        && Unwrap(member.Target).Kind == ShapeKind.String;
+
+    private static Schema Unwrap(Schema target) =>
+        target.Resolved is INullableSchema nullable ? nullable.Target.Resolved : target.Resolved;
+
+    private XmlMemberPlan Member(
+        MemberSchema member,
+        string fallbackName,
+        bool matchesAnyCase = false
+    ) =>
         new(
             member.Name,
             member.MemberTraits.TryGetValue(XmlNameTrait, out var name) && name.HasValue
@@ -172,5 +195,8 @@ internal sealed class XmlPlans
             member.Target,
             member.MemberTraits,
             this
-        );
+        )
+        {
+            MatchesAnyCase = matchesAnyCase,
+        };
 }

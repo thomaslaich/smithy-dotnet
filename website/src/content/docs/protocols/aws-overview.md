@@ -55,6 +55,8 @@ part of the AWS client stack:
   and IMDS credentials, with region resolution from the environment and profile
 - Standard retries with jitter, retry quotas, `Retry-After`, and modeled
   `@retryable` errors
+- Request and response checksums for `httpChecksum` operations, and DynamoDB's
+  `x-amz-crc32` check
 - Generated page and item paginators for modeled `@paginated` operations,
   waiters for `@waitable` operations, and smoke tests from `@smokeTests`
 - Clients for the supported AWS protocols when supplied with a Smithy model
@@ -69,7 +71,8 @@ This makes NSmithy useful for focused integrations, emulators, and clients built
 from your own Smithy models. See
 [Authentication](/smithy-dotnet/guides/client-configuration/authentication/),
 [Retry](/smithy-dotnet/guides/client-configuration/retry/), and
-[Pagination](/smithy-dotnet/guides/client-configuration/pagination/) for details.
+[Pagination](/smithy-dotnet/guides/client-configuration/pagination/), and
+[Checksums](/smithy-dotnet/guides/client-configuration/checksums/) for details.
 
 ## Examples
 

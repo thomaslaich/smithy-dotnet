@@ -80,4 +80,10 @@ public interface CSharpIntegration
   default List<EndpointDefaultAuthScheme> endpointDefaultAuthSchemes(ServiceShape service) {
     return List.of();
   }
+
+  /** Properties this integration adds to the service's generated client configuration. */
+  default List<ClientConfigProperty> clientConfigProperties(
+      GenerationContext context, ServiceShape service) {
+    return List.of();
+  }
 }

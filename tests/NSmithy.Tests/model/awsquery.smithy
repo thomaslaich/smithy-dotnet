@@ -14,7 +14,7 @@ service Fixtures {
 operation SendGreeting {
     input: QueryInput
     output: GreetingOutput
-    errors: [GreetingError]
+    errors: [GreetingError, NoSuchEntity, RenamedMessageError]
 }
 
 structure QueryInput {
@@ -42,6 +42,22 @@ structure GreetingOutput {
 structure GreetingError {
     Message: String
     Detail: String
+}
+
+/// Models its message in lower case, as IAM does, while the wire sends `<Message>`.
+@error("client")
+@httpError(404)
+structure NoSuchEntity {
+    message: String
+}
+
+@error("client")
+structure RenamedMessageError {
+    @xmlName("ErrorText")
+    message: String
+
+    @xmlName("ERRORTEXT")
+    diagnostic: String
 }
 
 list StringList {

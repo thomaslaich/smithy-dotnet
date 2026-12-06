@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using NSmithy.Core.Serde;
 using NSmithy.Http;
 
 namespace NSmithy.Client;
@@ -236,12 +237,28 @@ public sealed class SmithyClientRuntime(
                 interceptor.OnBeforeExecution(context!);
             }
 
+            if (interceptors.Length > 0)
+            {
+                input = ModifyInput(context!, input);
+            }
+
             foreach (var interceptor in interceptors)
             {
                 interceptor.OnBeforeSerialization(context!, input);
             }
 
             var request = protocol.SerializeRequest(input, callerToken);
+            foreach (var interceptor in interceptors)
+            {
+                request =
+                    await interceptor
+                        .OnBeforeRetryLoopAsync(context!, request, cancellationToken)
+                        .ConfigureAwait(false)
+                    ?? throw new InvalidOperationException(
+                        $"{interceptor.GetType().Name}.{nameof(IClientInterceptor.OnBeforeRetryLoopAsync)} returned null."
+                    );
+            }
+
             var response = await SendUnaryAsync(
                     context,
                     request,
@@ -327,6 +344,33 @@ public sealed class SmithyClientRuntime(
         }
     }
 
+    private TInput ModifyInput<TInput>(SmithyContext context, TInput input)
+    {
+        object? current = input;
+        var changed = false;
+        foreach (var interceptor in interceptors)
+        {
+            var next = interceptor.ModifyBeforeSerialization(context, current);
+            if (ReferenceEquals(next, current))
+            {
+                continue;
+            }
+
+            // Checked per hook so the next interceptor never sees a value of the wrong type.
+            if (next is not TInput)
+            {
+                throw new InvalidOperationException(
+                    $"{interceptor.GetType().Name}.{nameof(IClientInterceptor.ModifyBeforeSerialization)} returned null or a value that is not {typeof(TInput).Name}."
+                );
+            }
+
+            current = next;
+            changed = true;
+        }
+
+        return changed ? (TInput)current! : input;
+    }
+
     private async Task<SmithyHttpClientResponse> SendUnaryAsync<TInput, TOutput>(
         SmithyContext? context,
         SmithyHttpRequest request,
@@ -397,26 +441,41 @@ public sealed class SmithyClientRuntime(
                 continue;
             }
 
-            for (var i = interceptors.Length - 1; i >= 0; i--)
+            if (interceptors.Length > 0)
             {
-                interceptors[i].OnAfterTransmit(context!, response);
+                response = await ApplyResponseInterceptorsAsync(
+                        context!,
+                        response,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
             }
 
-            if (!protocol.IsErrorResponse(response))
+            Exception error;
+            try
             {
-                session?.RecordSuccess();
-                return response;
-            }
+                if (!protocol.IsErrorResponse(response))
+                {
+                    session?.RecordSuccess();
+                    return response;
+                }
 
-            var error =
-                await protocol
-                    .DeserializeErrorAsync(response, cancellationToken)
-                    .ConfigureAwait(false)
-                ?? new SmithyClientException(
-                    response.StatusCode,
-                    response.ReasonPhrase,
-                    protocol.ReadErrorCode(response)
-                );
+                error =
+                    await protocol
+                        .DeserializeErrorAsync(response, cancellationToken)
+                        .ConfigureAwait(false)
+                    ?? new SmithyClientException(
+                        response.StatusCode,
+                        response.ReasonPhrase,
+                        protocol.ReadErrorCode(response)
+                    );
+            }
+            catch
+            {
+                // Classification or error decoding failed; the response is still ours to release.
+                await DisposeBodyAsync(response).ConfigureAwait(false);
+                throw;
+            }
 
             attemptActivity?.SetStatus(ActivityStatusCode.Error, error.Message);
             attemptActivity?.SetTag("error.type", error.GetType().FullName);
@@ -451,6 +510,41 @@ public sealed class SmithyClientRuntime(
 
     private static bool IsReplayable(SmithyHttpBody body) =>
         body is not SmithyHttpBody.Streaming and not SmithyHttpBody.EventStreaming;
+
+    private async ValueTask<SmithyHttpClientResponse> ApplyResponseInterceptorsAsync(
+        SmithyContext context,
+        SmithyHttpClientResponse response,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            for (var i = interceptors.Length - 1; i >= 0; i--)
+            {
+                interceptors[i].OnAfterTransmit(context, response);
+            }
+
+            for (var i = interceptors.Length - 1; i >= 0; i--)
+            {
+                var interceptor = interceptors[i];
+                response =
+                    await interceptor
+                        .OnBeforeDeserializationAsync(context, response, cancellationToken)
+                        .ConfigureAwait(false)
+                    ?? throw new InvalidOperationException(
+                        $"{interceptor.GetType().Name}.{nameof(IClientInterceptor.OnBeforeDeserializationAsync)} returned null."
+                    );
+            }
+        }
+        catch
+        {
+            // Release the latest response; a hook that replaced a streaming body owns the original.
+            await DisposeBodyAsync(response).ConfigureAwait(false);
+            throw;
+        }
+
+        return response;
+    }
 
     private async Task<SmithyHttpRequest> ApplyRequestInterceptorsAsync(
         SmithyContext context,
@@ -589,8 +683,9 @@ public sealed class SmithyClientRuntime(
         return SmithyHostPrefix.Apply(resolvedEndpoint, binding.HostPrefix(input));
     }
 
-    // Service/operation ids and names, resolved endpoint/URI, auth scheme, and attempt.
-    private const int ContextKeyCount = 8;
+    // Service/operation ids and names, operation schema, resolved endpoint/URI, auth scheme, and
+    // attempt.
+    private const int ContextKeyCount = 9;
 
     private SmithyContext CreateContext<TInput, TOutput>(
         SmithyOperationBinding<TInput, TOutput> binding
@@ -601,6 +696,11 @@ public sealed class SmithyClientRuntime(
         context.Set(SmithyContextKeys.ServiceName, binding.ServiceId.Name);
         context.Set(SmithyContextKeys.OperationId, binding.OperationId);
         context.Set(SmithyContextKeys.OperationName, binding.OperationId.Name);
+        if (binding.Operation is { } operation)
+        {
+            context.Set<IOperationSchema>(SmithyContextKeys.Operation, operation);
+        }
+
         if (endpoint is not null)
         {
             context.Set(SmithyContextKeys.Endpoint, endpoint);

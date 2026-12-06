@@ -105,6 +105,14 @@
         }
       }
     },
+    "restxml": {
+      "plugins": {
+        "csharp-codegen": {
+          "service": "nsmithy.tests.restxml#Fixtures",
+          "baseNamespace": ""
+        }
+      }
+    },
     "server": {
       "plugins": {
         "csharp-codegen": {
@@ -171,6 +179,24 @@
         "csharp-codegen": {
           "service": "nsmithy.tests.endpointbindings#Routing",
           "baseNamespace": ""
+        }
+      }
+    },
+    "checksums": {
+      "plugins": {
+        "csharp-codegen": {
+          "service": "nsmithy.tests.checksums#Objects",
+          "baseNamespace": "",
+          "generateServer": false
+        }
+      }
+    },
+    "crc32": {
+      "plugins": {
+        "csharp-codegen": {
+          "service": "nsmithy.tests.crc32#Tables",
+          "baseNamespace": "",
+          "generateServer": false
         }
       }
     }

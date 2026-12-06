@@ -1,6 +1,7 @@
 namespace NSmithy.Client;
 
 using NSmithy.Core;
+using NSmithy.Core.Serde;
 
 public static class SmithyContextKeys
 {
@@ -11,6 +12,9 @@ public static class SmithyContextKeys
     public static ContextKey<string> OperationName { get; } = new("smithy.operationName");
 
     public static ContextKey<ShapeId> OperationId { get; } = new("smithy.operationId");
+
+    /// <summary>The operation's schema, with its traits, when the binding has one.</summary>
+    public static ContextKey<IOperationSchema> Operation { get; } = new("smithy.operation");
 
     public static ContextKey<Uri> Endpoint { get; } = new("smithy.endpoint");
 

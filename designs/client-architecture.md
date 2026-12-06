@@ -16,11 +16,13 @@ start execution
   -> create execution context
   -> resolve endpoint and select auth scheme
   -> run before-execution interceptors
-  -> prepare typed input
+  -> prepare typed input (interceptors may replace it)
   -> serialize request
+  -> run before-retry-loop interceptors (once per call)
   -> resolve auth identity and signer
   -> sign request
   -> transmit attempt
+  -> run before-deserialization interceptors (may replace the response)
   -> deserialize response or modeled error
   -> run completion interceptors
   -> return typed output
@@ -137,7 +139,13 @@ lifecycle stages:
 public interface IClientInterceptor
 {
     void OnBeforeExecution(SmithyContext context) { }
+    object? ModifyBeforeSerialization(SmithyContext context, object? input) => input;
     void OnBeforeSerialization(SmithyContext context, object? input) { }
+
+    ValueTask<SmithyHttpRequest> OnBeforeRetryLoopAsync(
+        SmithyContext context,
+        SmithyHttpRequest request,
+        CancellationToken cancellationToken = default);
 
     ValueTask<SmithyHttpRequest> OnBeforeSigningAsync(
         SmithyContext context,
@@ -150,6 +158,12 @@ public interface IClientInterceptor
         CancellationToken cancellationToken = default);
 
     void OnAfterTransmit(SmithyContext context, SmithyHttpClientResponse response) { }
+
+    ValueTask<SmithyHttpClientResponse> OnBeforeDeserializationAsync(
+        SmithyContext context,
+        SmithyHttpClientResponse response,
+        CancellationToken cancellationToken = default);
+
     void OnAfterDeserialization(SmithyContext context, object? output) { }
     void OnAfterExecution(SmithyContext context, Exception? exception) { }
 }
@@ -164,14 +178,110 @@ and invokes its signer between the user `OnBeforeSigningAsync` and
 `OnAfterExecution` runs on both success and failure; on failure it receives the
 exception that will propagate to the caller (a modeled error, a client
 exception, or a transport failure), so logging and metrics interceptors can
-observe outcomes. The signing, transmit, and after-transmit hooks run once per
-attempt — each retry is re-signed — while the remaining hooks run once per
-execution.
-
-Interceptors run in configured order before transmit and reverse order after
-transmit/completion. They are scoped to the client and must be safe for
+observe outcomes. The signing, transmit, after-transmit, and
+before-deserialization hooks run once per attempt — each retry is re-signed —
+while the remaining hooks run once per execution. Interceptors must be safe for
 concurrent calls unless explicitly documented otherwise.
 
+### Replacing input, request, and response
+
+- `ModifyBeforeSerialization` runs once per call, after `OnBeforeExecution`, and
+  may replace the typed input. Each hook's result is checked before the next
+  hook runs: returning the value it was given is always allowed (including a
+  null input), and a replacement must be an instance of the operation's input
+  type. Anything else, including a null replacement, throws
+  `InvalidOperationException` naming the hook. Changing the input is
+  protocol-agnostic, where patching headers after serialization only works for
+  header-bound members.
+- `OnBeforeRetryLoopAsync` runs once per call, after serialization and before
+  the first attempt. Every attempt starts from the request it returns, so work
+  such as a body checksum happens once per call. The request is as serialized:
+  the URI may still be relative, and endpoint headers and User-Agent are added
+  per attempt. It runs before the runtime decides whether the body is
+  replayable, so a hook may replace the body.
+- `OnBeforeDeserializationAsync` runs per attempt, after `OnAfterTransmit` and
+  before error classification, and may replace the response. Error
+  classification, modeled error deserialization, the retry strategy, and output
+  deserialization all see the replacement. A null result throws
+  `InvalidOperationException`. A failure ends the call like a deserialization
+  failure and is not retried.
+
+The runtime owns a streamed response body until it hands the response to the
+protocol. When `OnAfterTransmit`, `OnBeforeDeserializationAsync`,
+`IsErrorResponse`, or `DeserializeErrorAsync` throws, or a response hook returns
+null, the runtime disposes the streamed body of the latest response. A hook that
+replaces a streamed body owns the original and wraps or disposes it.
+
+Streaming and event-stream operations go through the same path as unary ones,
+so the response hook covers them; for an event-stream response it sees the raw
+stream.
+
+### Order and operation selection
+
+Interceptors come from `SmithyClientConfig.Interceptors`, followed by the
+service's own interceptors, which the generated client adds (see below).
+Request-side hooks,
+up to and including `OnBeforeTransmitAsync`, run in registration order;
+response-side hooks, from `OnAfterTransmit` on, run in reverse. Within a stage,
+a later interceptor sees the request after earlier ones changed it, and the
+response before they see it.
+
+Every interceptor runs for every operation. Each call's context carries the
+operation's schema under `SmithyContextKeys.Operation` (`IOperationSchema`), so
+an interceptor that applies to some operations only checks the schema's traits
+and returns early for the rest, as interceptors do in smithy-java through
+`hook.operation()`. The schema also gives the input's members and their traits,
+so an interceptor needs no schema lookup of its own.
+
+A code generation integration adds a service's own interceptors through
+`ClientInterceptorsSection`. The generated client constructs them when it is
+constructed, from the configuration it was given, so they take the caller's
+settings as constructor arguments, and passes them to
+`SmithyHttpClientEnvironment.Create` as `serviceInterceptors`. They run after
+the configuration's interceptors on the request side and before them on the
+response side, so a checksum covers the request a user interceptor produced
+and a response is validated before user interceptors see it. A client built on
+an injected `SmithyClientRuntime` uses that runtime's interceptors only.
+AWS checksums (`AwsHttpChecksumInterceptor`) and DynamoDB's `x-amz-crc32` check
+(`AwsResponseCrc32Interceptor`) are added this way.
+
+### Example: AWS checksums
+
+`AwsHttpChecksumInterceptor` applies `aws.protocols#httpChecksum` to the
+operations whose schema carries it, and builds a plan per operation schema once:
+the trait's settings and the `@httpHeader` or `@httpQuery` binding of its
+algorithm and validation-mode members.
+
+- `OnBeforeRetryLoopAsync` reads those members from the serialized request,
+  defaults them through the same binding (CRC32, `ENABLED`) as the AWS SDKs do,
+  computes the checksum over a buffered body once, and stores whether the call
+  validates its response under a private `ContextKey`. Members are read on the
+  request because a C# schema has no generic member accessors; a member bound
+  to the body is not read.
+- `OnBeforeDeserializationAsync` reads that decision and, for a 2xx response,
+  validates a buffered body or wraps a streamed one in a validating stream.
+
+`AwsResponseCrc32Interceptor` validates DynamoDB's `x-amz-crc32` with the
+response hook alone.
+
+### Open questions
+
+- **Retrying response-hook failures.** A checksum mismatch on a transient
+  corruption could be retried: pass the exception to the retry session's
+  `Classify` and let an `ISmithyRetryableError` opt in.
+- **Typed hooks.** Hooks take `object?` input and output, so an interceptor
+  casts to the operation's input type. A typed
+  `IClientInterceptor<TInput, TOutput>` is possible.
+- **Input replacement and endpoint resolution.** Endpoint resolution, host
+  prefix expansion, and auth scheme selection run before the hooks and use the
+  original input, so `ModifyBeforeSerialization` must not change members those
+  depend on. Running them after the hook would change what `OnBeforeExecution`
+  observes.
+- **Per-attempt body changes.** An interceptor that changes the body in
+  `OnBeforeSigningAsync` invalidates a checksum `OnBeforeRetryLoopAsync`
+  computed. The checksum interceptor could recompute in its own
+  `OnBeforeSigningAsync`, registered after the others, at the cost of
+  per-attempt work.
 ## Endpoint Resolution
 
 Endpoint resolution can be per operation. The resolver sees the operation's
