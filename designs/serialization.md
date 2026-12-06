@@ -241,7 +241,10 @@ modeled default if it has one, and every other member goes through
 required string enum's ordinal 0 (the synthetic `UNSPECIFIED`) or an unknown
 ordinal reads as its unknown value. A singular message field that occurs more
 than once is read as the concatenation of its occurrences, which is how
-protobuf merges them, and is completed once. An absent
+protobuf merges them, and is completed once. A oneof, whether a union's own
+message or inlined, keeps its last case, and merges that case's occurrences when
+it is a message; a `google.protobuf.Value` merges its `struct_value` or
+`list_value` the same way. An absent
 repeated or map field reads as an empty collection. Message fields keep proto3
 presence: read `Strict`, a missing required structure, timestamp
 (`google.protobuf.Timestamp`), or document (`google.protobuf.Value`) still

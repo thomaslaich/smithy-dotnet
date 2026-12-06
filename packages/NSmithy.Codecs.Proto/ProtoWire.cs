@@ -778,6 +778,9 @@ internal static class ProtoWire
     {
         var reader = new ProtoReader(bytes);
         var result = Document.Null;
+        // The kind oneof's last case wins; a repeated struct_value or list_value merges into it.
+        Dictionary<string, Document>? fields = null;
+        List<Document>? items = null;
         while (!reader.End)
         {
             var (number, wireType) = reader.ReadTag();
@@ -785,24 +788,37 @@ internal static class ProtoWire
             {
                 case ValueNullField:
                     reader.ReadVarint();
-                    result = Document.Null;
+                    (result, fields, items) = (Document.Null, null, null);
                     break;
                 case ValueNumberField:
-                    result = Document.From(
-                        (decimal)BitConverter.UInt64BitsToDouble(reader.ReadFixed64())
+                    (result, fields, items) = (
+                        Document.From(
+                            (decimal)BitConverter.UInt64BitsToDouble(reader.ReadFixed64())
+                        ),
+                        null,
+                        null
                     );
                     break;
                 case ValueStringField:
-                    result = Document.From(Encoding.UTF8.GetString(reader.ReadLengthDelimited()));
+                    (result, fields, items) = (
+                        Document.From(Encoding.UTF8.GetString(reader.ReadLengthDelimited())),
+                        null,
+                        null
+                    );
                     break;
                 case ValueBoolField:
-                    result = Document.From(reader.ReadVarint() != 0);
+                    (result, fields, items) = (Document.From(reader.ReadVarint() != 0), null, null);
                     break;
                 case ValueStructField:
-                    result = DecodeDocumentStruct(reader.ReadLengthDelimited());
+                    items = null;
+                    DecodeDocumentStruct(
+                        reader.ReadLengthDelimited(),
+                        fields ??= new(StringComparer.Ordinal)
+                    );
                     break;
                 case ValueListField:
-                    result = DecodeDocumentList(reader.ReadLengthDelimited());
+                    fields = null;
+                    DecodeDocumentList(reader.ReadLengthDelimited(), items ??= []);
                     break;
                 default:
                     reader.SkipField(wireType);
@@ -810,12 +826,16 @@ internal static class ProtoWire
             }
         }
 
-        return result;
+        return fields is not null ? Document.From(fields)
+            : items is not null ? Document.From(items)
+            : result;
     }
 
-    private static Document DecodeDocumentStruct(ReadOnlySpan<byte> bytes)
+    private static void DecodeDocumentStruct(
+        ReadOnlySpan<byte> bytes,
+        Dictionary<string, Document> fields
+    )
     {
-        var fields = new Dictionary<string, Document>(StringComparer.Ordinal);
         var reader = new ProtoReader(bytes);
         while (!reader.End)
         {
@@ -830,8 +850,6 @@ internal static class ProtoWire
                 reader.SkipField(wireType);
             }
         }
-
-        return Document.From(fields);
     }
 
     private static (string Key, Document Value) DecodeStructEntry(ReadOnlySpan<byte> bytes)
@@ -859,9 +877,8 @@ internal static class ProtoWire
         return (key, value);
     }
 
-    private static Document DecodeDocumentList(ReadOnlySpan<byte> bytes)
+    private static void DecodeDocumentList(ReadOnlySpan<byte> bytes, List<Document> items)
     {
-        var items = new List<Document>();
         var reader = new ProtoReader(bytes);
         while (!reader.End)
         {
@@ -875,8 +892,6 @@ internal static class ProtoWire
                 reader.SkipField(wireType);
             }
         }
-
-        return Document.From(items);
     }
 
     /// <summary>

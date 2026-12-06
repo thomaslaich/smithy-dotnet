@@ -558,6 +558,140 @@ public sealed class ProtoCodecTests
     }
 
     /// <summary>
+    /// protobuf merges repeated occurrences of a oneof's message case and starts over when the case
+    /// changes, whether the case sits in the union's own message or inlined in the structure's.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ReadModes))]
+    public void MergesSplitUnionMessageCases(WireReadMode mode)
+    {
+        var chosen = Codec(ChosenSchema.Schema, mode);
+        var merged = new Chosen(new Choice.Simple(new Simple("a", 5)));
+
+        // choice { simple { name: "a" } simple { value: 5 } }
+        Assert.Equal(
+            merged,
+            chosen.Deserialize([0x0A, 0x09, 0x12, 0x03, 0x0A, 0x01, 0x61, 0x12, 0x02, 0x10, 0x05])
+        );
+        // choice { simple { name: "a" } } choice { simple { value: 5 } }
+        Assert.Equal(
+            merged,
+            chosen.Deserialize([
+                0x0A,
+                0x05,
+                0x12,
+                0x03,
+                0x0A,
+                0x01,
+                0x61,
+                0x0A,
+                0x04,
+                0x12,
+                0x02,
+                0x10,
+                0x05,
+            ])
+        );
+        // choice { simple { name: "a" } text: "b" simple { value: 5 } }: the case change resets.
+        Assert.Equal(
+            new Chosen(new Choice.Simple(new Simple("", 5))),
+            chosen.Deserialize([
+                0x0A,
+                0x0C,
+                0x12,
+                0x03,
+                0x0A,
+                0x01,
+                0x61,
+                0x0A,
+                0x01,
+                0x62,
+                0x12,
+                0x02,
+                0x10,
+                0x05,
+            ])
+        );
+
+        var filtered = Codec(FilteredSchema.Schema, mode);
+        // simple { name: "a" } simple { value: 5 }
+        Assert.Equal(
+            new Filtered(new InlinedChoice.Simple(new Simple("a", 5))),
+            filtered.Deserialize([0x1A, 0x03, 0x0A, 0x01, 0x61, 0x1A, 0x02, 0x10, 0x05])
+        );
+        // simple { name: "a" } num: 7 simple { value: 5 }
+        Assert.Equal(
+            new Filtered(new InlinedChoice.Simple(new Simple("", 5))),
+            filtered.Deserialize([0x1A, 0x03, 0x0A, 0x01, 0x61, 0x10, 0x07, 0x1A, 0x02, 0x10, 0x05])
+        );
+        // simple { name: "a" } num: 7
+        Assert.Equal(
+            new Filtered(new InlinedChoice.Num(7)),
+            filtered.Deserialize([0x1A, 0x03, 0x0A, 0x01, 0x61, 0x10, 0x07])
+        );
+    }
+
+    /// <summary>
+    /// A google.protobuf.Value merges like any message: a repeated list_value or struct_value
+    /// accumulates, and a different kind replaces it.
+    /// </summary>
+    [Fact]
+    public void MergesSplitDocumentValues()
+    {
+        var codec = ProtoCodecFactory.Default.FromSchema(EnvelopeSchema.Schema);
+        // Value { list_value { values { string_value: "x" } } }
+        byte[] listX = [0x0A, 0x07, 0x32, 0x05, 0x0A, 0x03, 0x1A, 0x01, 0x78];
+        byte[] listY = [0x0A, 0x07, 0x32, 0x05, 0x0A, 0x03, 0x1A, 0x01, 0x79];
+        // Value { struct_value { fields { key: "k" value { bool_value: true } } } }
+        byte[] structK =
+        [
+            0x0A,
+            0x0B,
+            0x2A,
+            0x09,
+            0x0A,
+            0x07,
+            0x0A,
+            0x01,
+            0x6B,
+            0x12,
+            0x02,
+            0x20,
+            0x01,
+        ];
+        byte[] structJ =
+        [
+            0x0A,
+            0x0B,
+            0x2A,
+            0x09,
+            0x0A,
+            0x07,
+            0x0A,
+            0x01,
+            0x6A,
+            0x12,
+            0x02,
+            0x20,
+            0x01,
+        ];
+
+        var list = codec.Deserialize([.. listX, .. listY]).Payload.AsArray();
+        Assert.Equal(["x", "y"], list.Select(item => item.AsString()));
+
+        var fields = codec.Deserialize([.. structK, .. structJ]).Payload.AsObject();
+        Assert.Equal(["j", "k"], fields.Keys.Order());
+
+        Assert.Equal(
+            ["y"],
+            codec
+                .Deserialize([.. listX, .. structK, .. listY])
+                .Payload.AsArray()
+                .Select(item => item.AsString())
+        );
+    }
+
+    /// <summary>
     /// The encoder writes a set zero value explicitly rather than omitting it, which every proto3
     /// parser accepts and which reads back the same as the omitted form.
     /// </summary>

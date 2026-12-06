@@ -18,7 +18,8 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   which the proto codec rejected with `MissingRequiredMemberException`. An absent required
   scalar now reads as its zero value on both sides (`""`, an empty blob, `0` for an `intEnum`,
   a string enum's unknown value), unless the member has a nonzero `@default`, which an absent
-  field still reads as. Occurrences of a singular message field now merge, as protobuf requires.
+  field still reads as. Occurrences of a singular message field, a oneof's message case, and a `google.protobuf.Value`
+  now merge, as protobuf requires.
   A missing required structure, timestamp, or document still fails on a server and is filled on a
   client; a server now rejects a missing required timestamp instead of reading year 0001.
   `ProtoCodecFactory` now honors `CodecFactoryOptions.ReadMode`.

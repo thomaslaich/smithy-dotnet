@@ -157,7 +157,8 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
     /// Reads a message's fields into <paramref name="builder"/> in one pass. A scalar field that
     /// occurs more than once is read each time, so the last occurrence wins. A singular message
     /// field's occurrences merge, as protobuf requires: they are read once, after the pass, as one
-    /// message made of their concatenated bytes. A repeated or map field is read once, at its first
+    /// message made of their concatenated bytes; an inlined oneof merges its active case's
+    /// occurrences and starts over when the case changes. A repeated or map field is read once, at its first
     /// occurrence, by a deserializer that scans the rest of the message for all of them, since
     /// protobuf lets other fields come between. An absent required scalar takes its zero value.
     /// </summary>
@@ -174,11 +175,16 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
         Span<bool> read =
             members.Length <= 256 ? stackalloc bool[members.Length] : new bool[members.Length];
 
-        // Each singular message field's first occurrence, and every occurrence of one that repeats.
+        // Each merging field's first occurrence and inlined oneof case, and every occurrence of one
+        // that repeats.
         Span<ProtoOccurrence> firsts =
             plan.Messages.Length == 0 ? default
             : members.Length <= 64 ? stackalloc ProtoOccurrence[members.Length]
             : new ProtoOccurrence[members.Length];
+        Span<int> cases =
+            plan.Messages.Length == 0 ? default
+            : members.Length <= 64 ? stackalloc int[members.Length]
+            : new int[members.Length];
         List<ProtoOccurrence>?[]? repeats = null;
 
         // One handler for the whole message rather than one per field: a try region inside the loop
@@ -227,10 +233,16 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
                 var occurrence = new ProtoOccurrence(message.Start + start, length, wireType);
                 if (member.MergesOccurrences)
                 {
-                    if (!read[field.Member])
+                    if (
+                        !read[field.Member]
+                        || cases[field.Member] != field.Case
+                        || !MergesCase(member, field.Case)
+                    )
                     {
                         read[field.Member] = true;
                         firsts[field.Member] = occurrence;
+                        cases[field.Member] = field.Case;
+                        repeats?[field.Member] = null;
                     }
                     else
                     {
@@ -263,8 +275,14 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
 
                 var member = members[index];
                 var nested = repeats?[index] is { } parts
-                    ? Concatenate(payload, parts, member, mode)
-                    : new ProtoShapeDeserializer(payload, firsts[index], member, mode);
+                    ? Concatenate(payload, parts, member, mode, cases[index])
+                    : new ProtoShapeDeserializer(
+                        payload,
+                        firsts[index],
+                        member,
+                        mode,
+                        cases[index]
+                    );
                 reading = member;
                 schema.ReadMember(builder, index, ref nested);
                 reading = null;
@@ -303,12 +321,17 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
         }
     }
 
+    // A oneof's message case merges with an earlier occurrence of the same case; a scalar replaces it.
+    private static bool MergesCase(ProtoMemberPlan union, int @case) =>
+        @case < 0 || union.Shape!.Members[@case].IsMessage;
+
     // Merging protobuf messages is parsing their concatenation.
     private static ProtoShapeDeserializer Concatenate(
         byte[] payload,
         List<ProtoOccurrence> parts,
         ProtoMemberPlan member,
-        WireReadMode mode
+        WireReadMode mode,
+        int @case = -1
     )
     {
         var merged = new byte[parts.Sum(part => part.Length)];
@@ -323,7 +346,8 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
             merged,
             new ProtoOccurrence(0, merged.Length, WireType.Len),
             member,
-            mode
+            mode,
+            @case
         );
     }
 
@@ -480,9 +504,12 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
             return schema.DeserializeCase(@case, ref inlined);
         }
 
-        // A union message holds one case's field; if several arrive, the last wins. A case this
-        // model does not know (a newer peer's) reads as no value.
-        (ProtoOccurrence Value, int Case)? found = null;
+        // A union message holds one case's field; if several arrive, the last case wins, and its
+        // occurrences merge if it is a message, as protobuf merges a oneof. A case this model does
+        // not know (a newer peer's) reads as no value.
+        var active = -1;
+        ProtoOccurrence first = default;
+        List<ProtoOccurrence>? parts = null;
         var reader = Reader;
         while (!reader.End)
         {
@@ -494,21 +521,28 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
             }
 
             var (start, length) = reader.ReadValueRange(wireType);
-            found = (new ProtoOccurrence(value.Start + start, length, wireType), field.Member);
+            var occurrence = new ProtoOccurrence(value.Start + start, length, wireType);
+            if (field.Member == active && plan.Members[active].IsMessage)
+            {
+                (parts ??= [first]).Add(occurrence);
+            }
+            else
+            {
+                active = field.Member;
+                first = occurrence;
+                parts = null;
+            }
         }
 
-        if (found is not { } match)
+        if (active < 0)
         {
             return default!;
         }
 
-        var nested = new ProtoShapeDeserializer(
-            payload,
-            match.Value,
-            plan.Members[match.Case],
-            mode
-        );
-        return schema.DeserializeCase(match.Case, ref nested);
+        var nested = parts is null
+            ? new ProtoShapeDeserializer(payload, first, plan.Members[active], mode)
+            : Concatenate(payload, parts, plan.Members[active], mode);
+        return schema.DeserializeCase(active, ref nested);
     }
 }
 

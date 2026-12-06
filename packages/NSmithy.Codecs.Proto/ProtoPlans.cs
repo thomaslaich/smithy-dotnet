@@ -72,12 +72,12 @@ internal sealed class ProtoMemberPlan
     public bool IsMessage { get; }
 
     /// <summary>
-    /// Whether the field is a structure's singular message field, whose occurrences merge. An
-    /// inlined union's cases are fields of the enclosing message, so it has none of its own.
+    /// Whether the field is a structure's singular message field, or an inlined union whose cases
+    /// are fields of the structure, whose occurrences merge.
     /// </summary>
     public bool MergesOccurrences { get; private set; }
 
-    internal void MarkStructureField() => MergesOccurrences = IsMessage && !IsInlinedUnion;
+    internal void MarkStructureField() => MergesOccurrences = IsMessage;
 
     /// <summary>A string enum's values by proto ordinal minus one (0 is UNSPECIFIED).</summary>
     public string[]? EnumValues { get; }
@@ -110,7 +110,7 @@ internal sealed class ProtoShapePlan(ShapeKind kind, bool sparse)
     /// </summary>
     public int[] RequiredScalars { get; private set; } = [];
 
-    /// <summary>A structure's singular message fields, whose occurrences merge.</summary>
+    /// <summary>A structure's singular message fields and inlined unions, whose occurrences merge.</summary>
     public int[] Messages { get; private set; } = [];
 
     /// <summary>Whether a list's elements are packed into one length-delimited field.</summary>

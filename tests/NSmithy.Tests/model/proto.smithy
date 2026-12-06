@@ -314,6 +314,9 @@ union InlinedChoice {
 
     @protoIndex(2)
     num: Integer
+
+    @protoIndex(3)
+    simple: Simple
 }
 
 structure Filtered {
