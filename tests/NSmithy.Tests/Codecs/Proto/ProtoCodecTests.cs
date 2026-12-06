@@ -378,6 +378,58 @@ public sealed class ProtoCodecTests
         Assert.Equal([0x08, 0x00], codec.Serialize(result));
     }
 
+    /// <summary>
+    /// The last occurrence of a scalar field wins, including an ordinal with no member, which
+    /// reads as the unknown variant rather than leaving the earlier value in place.
+    /// </summary>
+    [Theory]
+    [InlineData((byte)0x00)]
+    [InlineData((byte)0x09)]
+    public void LastStringEnumOccurrenceWins(byte ordinal)
+    {
+        var codec = ProtoCodecFactory.Default.FromSchema(PaintingSchema.Schema);
+
+        var result = codec.Deserialize([0x08, 0x02, 0x08, ordinal]);
+
+        Assert.Equal("", result.Shade.Value);
+        Assert.Equal([0x08, 0x00], codec.Serialize(result));
+        Assert.Equal(new Painting(Color.Green), codec.Deserialize([0x08, ordinal, 0x08, 0x02]));
+    }
+
+    /// <summary>
+    /// protobuf merges the occurrences of a singular message field, so a message split across
+    /// several of them reads as one, completed once.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ReadModes))]
+    public void MergesASplitMessageField(WireReadMode mode)
+    {
+        // inner: name "a" (0A 03 0A 01 61), then inner: value 5 (0A 02 10 05).
+        Assert.Equal(
+            new Outer(new Simple("a", 5)),
+            Codec(OuterSchema.Schema, mode)
+                .Deserialize([0x0A, 0x03, 0x0A, 0x01, 0x61, 0x0A, 0x02, 0x10, 0x05])
+        );
+
+        // A later occurrence supplies the required timestamp the first left out.
+        Assert.Equal(
+            DateTimeOffset.UnixEpoch.AddSeconds(5),
+            Codec(StampedHolderSchema.Schema, mode)
+                .Deserialize([0x0A, 0x00, 0x0A, 0x04, 0x0A, 0x02, 0x08, 0x05])
+                .Stamped.At
+        );
+
+        // Nested message fields merge too, and the last scalar wins.
+        Assert.Equal(
+            new Wrapper(new Outer(new Simple("b", 5))),
+            Codec(WrapperSchema.Schema, mode)
+                .Deserialize([
+                    .. (byte[])[0x0A, 0x07, 0x0A, 0x05, 0x0A, 0x01, 0x61, 0x10, 0x05],
+                    .. (byte[])[0x0A, 0x05, 0x0A, 0x03, 0x0A, 0x01, 0x62],
+                ])
+        );
+    }
+
     [Theory]
     [MemberData(nameof(ReadModes))]
     public void ReadsAbsentScalarsInANestedMessageAsZeroValues(WireReadMode mode)
@@ -420,8 +472,13 @@ public sealed class ProtoCodecTests
     public void ReadModeReachesListElementsAndMapValues()
     {
         byte[] list = [0x0A, 0x00];
-        Assert.Throws<MissingRequiredMemberException>(() =>
-            ProtoCodecFactory.Default.FromSchema(OutersSchema.Schema).Deserialize(list)
+        Assert.Equal(
+            ["items", "0", "inner"],
+            Assert
+                .Throws<MissingRequiredMemberException>(() =>
+                    ProtoCodecFactory.Default.FromSchema(OutersSchema.Schema).Deserialize(list)
+                )
+                .PathTokens
         );
         Assert.Equal(
             new Outer(new Simple("", 0)),
@@ -435,8 +492,15 @@ public sealed class ProtoCodecTests
 
         // One entry: key "k" (0A 01 6B), value an empty Outer (12 00).
         byte[] map = [0x0A, 0x05, 0x0A, 0x01, 0x6B, 0x12, 0x00];
-        Assert.Throws<MissingRequiredMemberException>(() =>
-            ProtoCodecFactory.Default.FromSchema(OuterMapHolderSchema.Schema).Deserialize(map)
+        Assert.Equal(
+            ["items", "k", "inner"],
+            Assert
+                .Throws<MissingRequiredMemberException>(() =>
+                    ProtoCodecFactory
+                        .Default.FromSchema(OuterMapHolderSchema.Schema)
+                        .Deserialize(map)
+                )
+                .PathTokens
         );
         Assert.Equal(
             new Outer(new Simple("", 0)),

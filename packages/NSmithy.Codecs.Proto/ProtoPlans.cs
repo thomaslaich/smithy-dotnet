@@ -23,6 +23,12 @@ internal sealed class ProtoMemberPlan
         var unwrapped = ProtoWire.Unwrap(target);
         Kind = unwrapped.Kind;
         IsInlinedUnion = ProtoWire.IsInlinedUnion(unwrapped);
+        IsMessage =
+            Kind
+                is ShapeKind.Structure
+                    or ShapeKind.Union
+                    or ShapeKind.Timestamp
+                    or ShapeKind.Document;
         Shape = plans.ForTarget(target);
         if (Kind is not (ShapeKind.List or ShapeKind.Set or ShapeKind.Map))
         {
@@ -59,19 +65,24 @@ internal sealed class ProtoMemberPlan
     /// </summary>
     public bool IsInlinedUnion { get; }
 
+    /// <summary>
+    /// Whether the field is a proto message (structure, union, Timestamp, Value), which unlike a
+    /// scalar has presence.
+    /// </summary>
+    public bool IsMessage { get; }
+
+    /// <summary>
+    /// Whether the field is a structure's singular message field, whose occurrences merge. An
+    /// inlined union's cases are fields of the enclosing message, so it has none of its own.
+    /// </summary>
+    public bool MergesOccurrences { get; private set; }
+
+    internal void MarkStructureField() => MergesOccurrences = IsMessage && !IsInlinedUnion;
+
     /// <summary>A string enum's values by proto ordinal minus one (0 is UNSPECIFIED).</summary>
     public string[]? EnumValues { get; }
 
     public FrozenDictionary<string, int>? EnumOrdinals { get; }
-
-    /// <summary>Whether a string enum field's ordinal names one of the enum's values.</summary>
-    public bool IsKnownEnumOrdinal(byte[] payload, ProtoOccurrence occurrence)
-    {
-        var ordinal = new ProtoReader(
-            payload.AsSpan(occurrence.Start, occurrence.Length)
-        ).ReadVarint();
-        return ordinal > 0 && ordinal <= (ulong)EnumValues!.Length;
-    }
 
     /// <summary>The plan of the member's target when it is an aggregate.</summary>
     public ProtoShapePlan? Shape { get; }
@@ -99,6 +110,9 @@ internal sealed class ProtoShapePlan(ShapeKind kind, bool sparse)
     /// </summary>
     public int[] RequiredMessages { get; private set; } = [];
 
+    /// <summary>A structure's singular message fields, whose occurrences merge.</summary>
+    public int[] Messages { get; private set; } = [];
+
     /// <summary>Whether a list's elements are packed into one length-delimited field.</summary>
     public bool Packed { get; private set; }
 
@@ -109,17 +123,23 @@ internal sealed class ProtoShapePlan(ShapeKind kind, bool sparse)
         [
             .. Enumerable
                 .Range(0, members.Length)
-                .Where(index =>
-                    members[index]
-                        is {
-                            IsRequired: true,
-                            Kind: ShapeKind.Structure
-                                or ShapeKind.Union
-                                or ShapeKind.Timestamp
-                                or ShapeKind.Document
-                        }
-                ),
+                .Where(index => members[index] is { IsRequired: true, IsMessage: true }),
         ];
+        if (Kind == ShapeKind.Structure)
+        {
+            foreach (var member in members)
+            {
+                member.MarkStructureField();
+            }
+
+            Messages =
+            [
+                .. Enumerable
+                    .Range(0, members.Length)
+                    .Where(index => members[index].MergesOccurrences),
+            ];
+        }
+
         Packed =
             Kind is ShapeKind.List or ShapeKind.Set && ProtoWire.IsPackableScalar(members[0].Kind);
         fields = [];

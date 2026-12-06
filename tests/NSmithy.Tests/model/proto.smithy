@@ -34,6 +34,7 @@ operation UseShapes {
         outers: Outers
         outerMap: OuterMapHolder
         stamped: Stamped
+        stampedHolder: StampedHolder
         chosen: Chosen
         filtered: Filtered
     }
@@ -284,6 +285,12 @@ structure Stamped {
     @required
     @protoIndex(1)
     at: Timestamp
+}
+
+structure StampedHolder {
+    @required
+    @protoIndex(1)
+    stamped: Stamped
 }
 
 union Choice {

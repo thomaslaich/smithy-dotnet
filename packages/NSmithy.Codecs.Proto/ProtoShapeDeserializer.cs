@@ -125,12 +125,15 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
     public Document ReadDocument() => ProtoWire.DecodeDocumentValue(Bytes);
 
     // 0 is the synthetic proto UNSPECIFIED, which has no Smithy enum member; it and any ordinal
-    // this model does not know read as no value.
+    // this model does not know read as the unknown variant for a required member, the same value
+    // an absent one completes to, and as no value elsewhere.
     public string ReadStringEnum()
     {
-        var ordinal = (int)Reader.ReadVarint();
+        var ordinal = Reader.ReadVarint();
         var values = entry.EnumValues!;
-        return ordinal > 0 && ordinal <= values.Length ? values[ordinal - 1] : null!;
+        return ordinal > 0 && ordinal <= (ulong)values.Length ? values[ordinal - 1]
+            : entry.IsRequired ? string.Empty
+            : null!;
     }
 
     public int ReadIntEnum() => (int)Reader.ReadVarint();
@@ -151,11 +154,13 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
     }
 
     /// <summary>
-    /// Reads a message's fields into <paramref name="builder"/> in one pass. A field that occurs
-    /// more than once is read each time, so the last occurrence wins. A repeated or map field is
-    /// read once, at its first occurrence, by a deserializer that scans the rest of the message for
-    /// all of them, since protobuf lets other fields come between. Read
-    /// <see cref="WireReadMode.Strict"/>, an absent required message field throws.
+    /// Reads a message's fields into <paramref name="builder"/> in one pass. A scalar field that
+    /// occurs more than once is read each time, so the last occurrence wins. A singular message
+    /// field's occurrences merge, as protobuf requires: they are read once, after the pass, as one
+    /// message made of their concatenated bytes. A repeated or map field is read once, at its first
+    /// occurrence, by a deserializer that scans the rest of the message for all of them, since
+    /// protobuf lets other fields come between. Read <see cref="WireReadMode.Strict"/>, an absent
+    /// required message field throws.
     /// </summary>
     private static void ReadMessage<T, TBuilder>(
         byte[] payload,
@@ -169,6 +174,13 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
         var members = plan.Members;
         Span<bool> read =
             members.Length <= 256 ? stackalloc bool[members.Length] : new bool[members.Length];
+
+        // Each singular message field's first occurrence, and every occurrence of one that repeats.
+        Span<ProtoOccurrence> firsts =
+            plan.Messages.Length == 0 ? default
+            : members.Length <= 64 ? stackalloc ProtoOccurrence[members.Length]
+            : new ProtoOccurrence[members.Length];
+        List<ProtoOccurrence>?[]? repeats = null;
 
         // One handler for the whole message rather than one per field: a try region inside the loop
         // would keep the JIT from optimizing the loop body.
@@ -192,6 +204,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
                     if (!read[field.Member])
                     {
                         read[field.Member] = true;
+                        reading = member;
                         var all = new ProtoShapeDeserializer(
                             payload,
                             member,
@@ -204,6 +217,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
                             )
                         );
                         schema.ReadMember(builder, field.Member, ref all);
+                        reading = null;
                     }
 
                     reader.SkipField(wireType);
@@ -212,14 +226,19 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
 
                 var (start, length) = reader.ReadValueRange(wireType);
                 var occurrence = new ProtoOccurrence(message.Start + start, length, wireType);
-
-                // A string enum ordinal with no Smithy member (0 is UNSPECIFIED) reads as absent,
-                // so a required one completes to the unknown variant.
-                if (
-                    member.Kind == ShapeKind.Enum
-                    && !member.IsKnownEnumOrdinal(payload, occurrence)
-                )
+                if (member.MergesOccurrences)
                 {
+                    if (!read[field.Member])
+                    {
+                        read[field.Member] = true;
+                        firsts[field.Member] = occurrence;
+                    }
+                    else
+                    {
+                        repeats ??= new List<ProtoOccurrence>?[members.Length];
+                        (repeats[field.Member] ??= [firsts[field.Member]]).Add(occurrence);
+                    }
+
                     continue;
                 }
 
@@ -233,6 +252,22 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
                 read[field.Member] = true;
                 reading = member;
                 schema.ReadMember(builder, field.Member, ref nested);
+                reading = null;
+            }
+
+            foreach (var index in plan.Messages)
+            {
+                if (!read[index])
+                {
+                    continue;
+                }
+
+                var member = members[index];
+                var nested = repeats?[index] is { } parts
+                    ? Concatenate(payload, parts, member, mode)
+                    : new ProtoShapeDeserializer(payload, firsts[index], member, mode);
+                reading = member;
+                schema.ReadMember(builder, index, ref nested);
                 reading = null;
             }
         }
@@ -271,6 +306,30 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
         }
     }
 
+    // Merging protobuf messages is parsing their concatenation.
+    private static ProtoShapeDeserializer Concatenate(
+        byte[] payload,
+        List<ProtoOccurrence> parts,
+        ProtoMemberPlan member,
+        WireReadMode mode
+    )
+    {
+        var merged = new byte[parts.Sum(part => part.Length)];
+        var offset = 0;
+        foreach (var part in parts)
+        {
+            payload.AsSpan(part.Start, part.Length).CopyTo(merged.AsSpan(offset));
+            offset += part.Length;
+        }
+
+        return new ProtoShapeDeserializer(
+            merged,
+            new ProtoOccurrence(0, merged.Length, WireType.Len),
+            member,
+            mode
+        );
+    }
+
     public TCollection ReadList<TCollection, TElement, TBuilder>(
         ListSchema<TCollection, TElement, TBuilder> schema
     )
@@ -279,42 +338,55 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
         var element = plan.Members[0];
         var builder = schema.CreateTypedBuilder();
         var fields = new ProtoReader(payload.AsSpan(value.Start, value.Length));
-        while (!fields.End)
+        var index = 0;
+        try
         {
-            var (fieldNumber, fieldWireType) = fields.ReadTag();
-            if (fieldNumber != repeatedField)
+            while (!fields.End)
             {
-                fields.SkipField(fieldWireType);
-                continue;
-            }
-
-            var (fieldStart, fieldLength) = fields.ReadValueRange(fieldWireType);
-            var occurrence = new ProtoOccurrence(
-                value.Start + fieldStart,
-                fieldLength,
-                fieldWireType
-            );
-            // A packable element may arrive packed in one length-delimited field or one per field.
-            if (occurrence.WireType == WireType.Len && plan.Packed)
-            {
-                var packed = new ProtoReader(payload.AsSpan(occurrence.Start, occurrence.Length));
-                while (!packed.End)
+                var (fieldNumber, fieldWireType) = fields.ReadTag();
+                if (fieldNumber != repeatedField)
                 {
-                    var (start, length) = packed.ReadValueRange(element.WireType);
-                    var item = new ProtoShapeDeserializer(
-                        payload,
-                        new ProtoOccurrence(occurrence.Start + start, length, element.WireType),
-                        element,
-                        mode
-                    );
-                    schema.DeserializeElement(builder, ref item);
+                    fields.SkipField(fieldWireType);
+                    continue;
                 }
 
-                continue;
-            }
+                var (fieldStart, fieldLength) = fields.ReadValueRange(fieldWireType);
+                var occurrence = new ProtoOccurrence(
+                    value.Start + fieldStart,
+                    fieldLength,
+                    fieldWireType
+                );
+                // A packable element may arrive packed in one length-delimited field or one per field.
+                if (occurrence.WireType == WireType.Len && plan.Packed)
+                {
+                    var packed = new ProtoReader(
+                        payload.AsSpan(occurrence.Start, occurrence.Length)
+                    );
+                    while (!packed.End)
+                    {
+                        var (start, length) = packed.ReadValueRange(element.WireType);
+                        var item = new ProtoShapeDeserializer(
+                            payload,
+                            new ProtoOccurrence(occurrence.Start + start, length, element.WireType),
+                            element,
+                            mode
+                        );
+                        schema.DeserializeElement(builder, ref item);
+                        index++;
+                    }
 
-            var single = new ProtoShapeDeserializer(payload, occurrence, element, mode);
-            schema.DeserializeElement(builder, ref single);
+                    continue;
+                }
+
+                var single = new ProtoShapeDeserializer(payload, occurrence, element, mode);
+                schema.DeserializeElement(builder, ref single);
+                index++;
+            }
+        }
+        catch (MissingRequiredMemberException exception)
+        {
+            exception.PrependPathToken(index.ToString(CultureInfo.InvariantCulture));
+            throw;
         }
 
         return schema.Build(builder);
@@ -328,63 +400,74 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
         var valuePlan = plan.Members[1];
         var builder = schema.CreateTypedBuilder();
         var fields = new ProtoReader(payload.AsSpan(value.Start, value.Length));
-        while (!fields.End)
+        string? reading = null;
+        try
         {
-            var (fieldNumber, fieldWireType) = fields.ReadTag();
-            if (fieldNumber != repeatedField)
+            while (!fields.End)
             {
-                fields.SkipField(fieldWireType);
-                continue;
-            }
-
-            var (fieldStart, fieldLength) = fields.ReadValueRange(fieldWireType);
-            var occurrence = new ProtoOccurrence(
-                value.Start + fieldStart,
-                fieldLength,
-                fieldWireType
-            );
-            var key = string.Empty;
-            ProtoOccurrence? entryValue = null;
-            var reader = new ProtoReader(payload.AsSpan(occurrence.Start, occurrence.Length));
-            while (!reader.End)
-            {
-                var (number, wireType) = reader.ReadTag();
-                switch (number)
+                var (fieldNumber, fieldWireType) = fields.ReadTag();
+                if (fieldNumber != repeatedField)
                 {
-                    case 1:
-                        var (keyStart, keyLength) = reader.ReadValueRange(wireType);
-                        key = Encoding.UTF8.GetString(
-                            payload.AsSpan(occurrence.Start + keyStart, keyLength)
-                        );
-                        break;
-                    case 2:
-                        var (start, length) = reader.ReadValueRange(wireType);
-                        entryValue = new ProtoOccurrence(
-                            occurrence.Start + start,
-                            length,
-                            wireType
-                        );
-                        break;
-                    default:
-                        reader.SkipField(wireType);
-                        break;
+                    fields.SkipField(fieldWireType);
+                    continue;
                 }
-            }
 
-            if (entryValue is not { } present)
-            {
-                schema.Add(builder, key, default!);
-                continue;
-            }
+                var (fieldStart, fieldLength) = fields.ReadValueRange(fieldWireType);
+                var occurrence = new ProtoOccurrence(
+                    value.Start + fieldStart,
+                    fieldLength,
+                    fieldWireType
+                );
+                var key = string.Empty;
+                ProtoOccurrence? entryValue = null;
+                var reader = new ProtoReader(payload.AsSpan(occurrence.Start, occurrence.Length));
+                while (!reader.End)
+                {
+                    var (number, wireType) = reader.ReadTag();
+                    switch (number)
+                    {
+                        case 1:
+                            var (keyStart, keyLength) = reader.ReadValueRange(wireType);
+                            key = Encoding.UTF8.GetString(
+                                payload.AsSpan(occurrence.Start + keyStart, keyLength)
+                            );
+                            break;
+                        case 2:
+                            var (start, length) = reader.ReadValueRange(wireType);
+                            entryValue = new ProtoOccurrence(
+                                occurrence.Start + start,
+                                length,
+                                wireType
+                            );
+                            break;
+                        default:
+                            reader.SkipField(wireType);
+                            break;
+                    }
+                }
 
-            var nested = new ProtoShapeDeserializer(
-                payload,
-                present,
-                valuePlan,
-                mode,
-                sparse: plan.Sparse
-            );
-            schema.DeserializeEntry(builder, key, ref nested);
+                if (entryValue is not { } present)
+                {
+                    schema.Add(builder, key, default!);
+                    continue;
+                }
+
+                var nested = new ProtoShapeDeserializer(
+                    payload,
+                    present,
+                    valuePlan,
+                    mode,
+                    sparse: plan.Sparse
+                );
+                reading = key;
+                schema.DeserializeEntry(builder, key, ref nested);
+                reading = null;
+            }
+        }
+        catch (MissingRequiredMemberException exception) when (reading is not null)
+        {
+            exception.PrependPathToken(reading);
+            throw;
         }
 
         return schema.Build(builder);
