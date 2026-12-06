@@ -12,10 +12,12 @@ internal sealed class ProtoMemberPlan
         int fieldNumber,
         Schema target,
         IReadOnlyDictionary<ShapeId, Trait> memberTraits,
-        ProtoPlans plans
+        ProtoPlans plans,
+        bool isRequired = false
     )
     {
         Name = name;
+        IsRequired = isRequired;
         FieldNumber = fieldNumber;
         Target = target;
         var unwrapped = ProtoWire.Unwrap(target);
@@ -40,6 +42,9 @@ internal sealed class ProtoMemberPlan
 
     public int FieldNumber { get; }
 
+    /// <summary>Whether the member is a structure's <c>@required</c> member.</summary>
+    public bool IsRequired { get; }
+
     public Schema Target { get; }
 
     public ShapeKind Kind { get; }
@@ -58,6 +63,15 @@ internal sealed class ProtoMemberPlan
     public string[]? EnumValues { get; }
 
     public FrozenDictionary<string, int>? EnumOrdinals { get; }
+
+    /// <summary>Whether a string enum field's ordinal names one of the enum's values.</summary>
+    public bool IsKnownEnumOrdinal(byte[] payload, ProtoOccurrence occurrence)
+    {
+        var ordinal = new ProtoReader(
+            payload.AsSpan(occurrence.Start, occurrence.Length)
+        ).ReadVarint();
+        return ordinal > 0 && ordinal <= (ulong)EnumValues!.Length;
+    }
 
     /// <summary>The plan of the member's target when it is an aggregate.</summary>
     public ProtoShapePlan? Shape { get; }
@@ -79,12 +93,33 @@ internal sealed class ProtoShapePlan(ShapeKind kind, bool sparse)
 
     public ProtoMemberPlan[] Members { get; private set; } = [];
 
+    /// <summary>
+    /// Required members whose field is a proto message (structure, union, Timestamp, Value), which
+    /// unlike a scalar can be absent rather than zero.
+    /// </summary>
+    public int[] RequiredMessages { get; private set; } = [];
+
     /// <summary>Whether a list's elements are packed into one length-delimited field.</summary>
     public bool Packed { get; private set; }
 
     public void SetMembers(ProtoMemberPlan[] members)
     {
         Members = members;
+        RequiredMessages =
+        [
+            .. Enumerable
+                .Range(0, members.Length)
+                .Where(index =>
+                    members[index]
+                        is {
+                            IsRequired: true,
+                            Kind: ShapeKind.Structure
+                                or ShapeKind.Union
+                                or ShapeKind.Timestamp
+                                or ShapeKind.Document
+                        }
+                ),
+        ];
         Packed =
             Kind is ShapeKind.List or ShapeKind.Set && ProtoWire.IsPackableScalar(members[0].Kind);
         fields = [];
@@ -203,7 +238,8 @@ internal sealed class ProtoPlans
                                     : ProtoWire.FieldNumber(member.Id, member.MemberTraits, index),
                                 member.Target,
                                 member.MemberTraits,
-                                this
+                                this,
+                                member.IsRequired
                             )
                     ),
                 ],

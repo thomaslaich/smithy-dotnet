@@ -13,6 +13,13 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Fixed
 
+- **gRPC reads an empty required string from a proto3 peer.** proto3 leaves a zero value off the
+  wire, so a Google.Protobuf or Grpc.Net peer sends a `@required` string set to `""` as no field,
+  which the proto codec rejected with `MissingRequiredMemberException`. An absent required
+  scalar now reads as its zero value on both sides (`""`, an empty blob, an enum's unknown value).
+  A missing required structure, timestamp, or document still fails on a server and is filled on a
+  client; a server now rejects a missing required timestamp instead of reading year 0001.
+  `ProtoCodecFactory` now honors `CodecFactoryOptions.ReadMode`.
 - **AWS JSON requests leave out unset top-level defaults.** An `awsJson1_0` or `awsJson1_1`
   request no longer sends the modeled default of a top-level input member the caller did not set,
   as Smithy requires of `@input` structures and as the other protocols already did. Nested

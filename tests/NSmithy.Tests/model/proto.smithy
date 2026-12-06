@@ -29,6 +29,13 @@ operation UseShapes {
         query: Query
         envelope: Envelope
         unnumbered: Unnumbered
+        zeroValues: ZeroValues
+        wrapper: Wrapper
+        outers: Outers
+        outerMap: OuterMapHolder
+        stamped: Stamped
+        chosen: Chosen
+        filtered: Filtered
     }
 }
 
@@ -207,4 +214,102 @@ structure Unnumbered {
 
     @required
     value: Integer
+}
+
+/// Required members whose proto3 zero value a peer leaves off the wire.
+structure ZeroValues {
+    @required
+    @protoIndex(1)
+    text: String
+
+    @required
+    @protoIndex(2)
+    data: Blob
+
+    @required
+    @protoIndex(3)
+    shade: Color
+
+    @required
+    @protoIndex(4)
+    cat: Category
+
+    @required
+    @protoIndex(5)
+    flag: Boolean
+
+    @required
+    @protoIndex(6)
+    count: Long
+
+    @required
+    @protoIndex(7)
+    ratio: Double
+}
+
+structure Outer {
+    @required
+    @protoIndex(1)
+    inner: Simple
+}
+
+structure Wrapper {
+    @required
+    @protoIndex(1)
+    outer: Outer
+}
+
+list OuterList {
+    member: Outer
+}
+
+structure Outers {
+    @required
+    @protoIndex(1)
+    items: OuterList
+}
+
+map OuterMap {
+    key: String
+    value: Outer
+}
+
+structure OuterMapHolder {
+    @required
+    @protoIndex(1)
+    items: OuterMap
+}
+
+structure Stamped {
+    @required
+    @protoIndex(1)
+    at: Timestamp
+}
+
+union Choice {
+    @protoIndex(1)
+    text: String
+
+    @protoIndex(2)
+    simple: Simple
+}
+
+structure Chosen {
+    @required
+    @protoIndex(1)
+    choice: Choice
+}
+
+@protoInlinedOneOf
+union InlinedChoice {
+    @protoIndex(1)
+    text: String
+
+    @protoIndex(2)
+    num: Integer
+}
+
+structure Filtered {
+    @required
+    filter: InlinedChoice
 }

@@ -233,10 +233,19 @@ generated code knows about it, and `BuildZeroValue` completes a fresh builder
 the same way. A union has no zero value and still fails.
 
 Protocol Buffers is the exception: proto3 leaves a zero value off the wire, so
-presence says nothing about what the sender meant. Its codec records presence
-but never completes. An absent repeated or map field reads as an empty
-collection, and the generated `Build` still rejects a required member that
-stayed unset.
+an absent scalar field says nothing about what the sender meant. Its codec
+completes every structure `Lenient` on both sides, so an absent required
+scalar reads as its zero value, and a string enum's ordinal 0 (the synthetic
+`UNSPECIFIED`) or an unknown ordinal reads as its unknown value. An absent
+repeated or map field reads as an empty collection. Message fields keep proto3
+presence: read `Strict`, a missing required structure, timestamp
+(`google.protobuf.Timestamp`), or document (`google.protobuf.Value`) still
+fails, and read `Lenient` it is filled like any other. A missing required union
+fails on both sides. The encoder writes a zero value the caller set rather than
+omitting it, which every proto3 parser accepts and which reads back the same:
+the same writer serves `optional` fields and oneof cases, whose zero must be on
+the wire, and members with a nonzero default, which an omitted zero would turn
+back into the default.
 
 For each operation, the generator emits an `OperationSchema<TInput, TOutput>`
 that references the input and output schemas, the operation traits, and the

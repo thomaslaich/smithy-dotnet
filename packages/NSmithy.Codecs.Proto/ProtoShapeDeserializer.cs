@@ -14,11 +14,19 @@ internal readonly record struct ProtoOccurrence(int Start, int Length, WireType 
 /// belongs to. A repeated or map field instead reads every occurrence the enclosing message held,
 /// since protobuf lets a message repeat a field anywhere among its others.
 /// </summary>
+/// <remarks>
+/// proto3 leaves a scalar field off the wire when it holds its zero value, so an absent required
+/// scalar reads as that zero value whatever the <see cref="WireReadMode"/>. A required message
+/// (structure, Timestamp, Value) can be absent; read <see cref="WireReadMode.Strict"/> that throws
+/// <see cref="MissingRequiredMemberException"/>, read <see cref="WireReadMode.Lenient"/> it takes
+/// its zero value. A required union has no zero value and always throws.
+/// </remarks>
 internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
 {
     private readonly byte[] payload;
     private readonly ProtoOccurrence value;
     private readonly ProtoMemberPlan entry;
+    private readonly WireReadMode mode;
 
     // The field number a repeated or map field is read under, scanned for across the range of the
     // enclosing message in `value`; 0 when this reads one value.
@@ -34,6 +42,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
         byte[] payload,
         ProtoOccurrence value,
         ProtoMemberPlan entry,
+        WireReadMode mode,
         int @case = -1,
         bool sparse = false
     )
@@ -41,6 +50,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
         this.payload = payload;
         this.value = value;
         this.entry = entry;
+        this.mode = mode;
         this.@case = @case;
         this.sparse = sparse;
     }
@@ -48,12 +58,14 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
     private ProtoShapeDeserializer(
         byte[] payload,
         ProtoMemberPlan entry,
+        WireReadMode mode,
         int repeatedField,
         ProtoOccurrence range
     )
     {
         this.payload = payload;
         this.entry = entry;
+        this.mode = mode;
         this.repeatedField = repeatedField;
         value = range;
         @case = -1;
@@ -132,7 +144,9 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
     public T ReadStruct<T, TBuilder>(StructSchema<T, TBuilder> schema)
     {
         var builder = schema.CreateTypedBuilder();
-        ReadMessage(payload, value, entry.Shape!, schema, builder);
+        ReadMessage(payload, value, entry.Shape!, mode, schema, builder);
+        // Absent scalars are proto3 zero values on either side; required messages were checked.
+        schema.CompleteMembers(builder, WireReadMode.Lenient);
         return schema.Build(builder);
     }
 
@@ -140,18 +154,20 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
     /// Reads a message's fields into <paramref name="builder"/> in one pass. A field that occurs
     /// more than once is read each time, so the last occurrence wins. A repeated or map field is
     /// read once, at its first occurrence, by a deserializer that scans the rest of the message for
-    /// all of them, since protobuf lets other fields come between.
+    /// all of them, since protobuf lets other fields come between. Read
+    /// <see cref="WireReadMode.Strict"/>, an absent required message field throws.
     /// </summary>
     private static void ReadMessage<T, TBuilder>(
         byte[] payload,
         ProtoOccurrence message,
         ProtoShapePlan plan,
+        WireReadMode mode,
         StructSchema<T, TBuilder> schema,
         TBuilder builder
     )
     {
         var members = plan.Members;
-        Span<bool> collectionsRead =
+        Span<bool> read =
             members.Length <= 256 ? stackalloc bool[members.Length] : new bool[members.Length];
 
         // One handler for the whole message rather than one per field: a try region inside the loop
@@ -173,12 +189,13 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
                 var member = members[field.Member];
                 if (member.Kind is ShapeKind.List or ShapeKind.Set or ShapeKind.Map)
                 {
-                    if (!collectionsRead[field.Member])
+                    if (!read[field.Member])
                     {
-                        collectionsRead[field.Member] = true;
+                        read[field.Member] = true;
                         var all = new ProtoShapeDeserializer(
                             payload,
                             member,
+                            mode,
                             number,
                             new ProtoOccurrence(
                                 message.Start + tagStart,
@@ -194,12 +211,26 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
                 }
 
                 var (start, length) = reader.ReadValueRange(wireType);
+                var occurrence = new ProtoOccurrence(message.Start + start, length, wireType);
+
+                // A string enum ordinal with no Smithy member (0 is UNSPECIFIED) reads as absent,
+                // so a required one completes to the unknown variant.
+                if (
+                    member.Kind == ShapeKind.Enum
+                    && !member.IsKnownEnumOrdinal(payload, occurrence)
+                )
+                {
+                    continue;
+                }
+
                 var nested = new ProtoShapeDeserializer(
                     payload,
-                    new ProtoOccurrence(message.Start + start, length, wireType),
+                    occurrence,
                     member,
+                    mode,
                     field.Case
                 );
+                read[field.Member] = true;
                 reading = member;
                 schema.ReadMember(builder, field.Member, ref nested);
                 reading = null;
@@ -215,18 +246,27 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
         for (var index = 0; index < members.Length; index++)
         {
             var member = members[index];
-            if (
-                member.Kind is ShapeKind.List or ShapeKind.Set or ShapeKind.Map
-                && !collectionsRead[index]
-            )
+            if (member.Kind is ShapeKind.List or ShapeKind.Set or ShapeKind.Map && !read[index])
             {
                 var none = new ProtoShapeDeserializer(
                     payload,
                     member,
+                    mode,
                     member.FieldNumber,
                     new ProtoOccurrence(message.Start + message.Length, 0, WireType.Len)
                 );
                 schema.ReadMember(builder, index, ref none);
+            }
+        }
+
+        if (mode == WireReadMode.Strict)
+        {
+            foreach (var index in plan.RequiredMessages)
+            {
+                if (!read[index])
+                {
+                    throw new MissingRequiredMemberException(members[index].Name);
+                }
             }
         }
     }
@@ -264,7 +304,8 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
                     var item = new ProtoShapeDeserializer(
                         payload,
                         new ProtoOccurrence(occurrence.Start + start, length, element.WireType),
-                        element
+                        element,
+                        mode
                     );
                     schema.DeserializeElement(builder, ref item);
                 }
@@ -272,7 +313,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
                 continue;
             }
 
-            var single = new ProtoShapeDeserializer(payload, occurrence, element);
+            var single = new ProtoShapeDeserializer(payload, occurrence, element, mode);
             schema.DeserializeElement(builder, ref single);
         }
 
@@ -340,6 +381,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
                 payload,
                 present,
                 valuePlan,
+                mode,
                 sparse: plan.Sparse
             );
             schema.DeserializeEntry(builder, key, ref nested);
@@ -354,7 +396,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
         // An inlined oneof's field was found among the enclosing message's fields.
         if (@case >= 0)
         {
-            var inlined = new ProtoShapeDeserializer(payload, value, plan.Members[@case]);
+            var inlined = new ProtoShapeDeserializer(payload, value, plan.Members[@case], mode);
             return schema.DeserializeCase(@case, ref inlined);
         }
 
@@ -380,7 +422,12 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
             return default!;
         }
 
-        var nested = new ProtoShapeDeserializer(payload, match.Value, plan.Members[match.Case]);
+        var nested = new ProtoShapeDeserializer(
+            payload,
+            match.Value,
+            plan.Members[match.Case],
+            mode
+        );
         return schema.DeserializeCase(match.Case, ref nested);
     }
 }

@@ -317,4 +317,195 @@ public sealed class ProtoCodecTests
             StringComparison.Ordinal
         );
     }
+
+    private static readonly CodecFactoryOptions Lenient = new() { ReadMode = WireReadMode.Lenient };
+
+    public static TheoryData<WireReadMode> ReadModes() =>
+        new(WireReadMode.Strict, WireReadMode.Lenient);
+
+    private static ICodec<T> Codec<T>(Schema<T> schema, WireReadMode mode) =>
+        ProtoCodecFactory.Default.FromSchema(schema, new CodecFactoryOptions { ReadMode = mode });
+
+    /// <summary>
+    /// proto3 leaves a zero-valued scalar off the wire, so <c>Simple("", 5)</c> arrives as only its
+    /// value field. The empty name is the sender's value, not a missing one.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ReadModes))]
+    public void ReadsAnAbsentRequiredStringAsEmpty(WireReadMode mode)
+    {
+        var codec = Codec(SimpleSchema.Schema, mode);
+
+        Assert.Equal(new Simple("", 5), codec.Deserialize([0x10, 0x05]));
+        Assert.Equal(new Simple("", 0), codec.Deserialize([]));
+    }
+
+    [Theory]
+    [MemberData(nameof(ReadModes))]
+    public void ReadsAbsentRequiredScalarsAsZeroValues(WireReadMode mode)
+    {
+        var codec = Codec(ZeroValuesSchema.Schema, mode);
+
+        var result = codec.Deserialize([]);
+
+        Assert.Equal("", result.Text);
+        Assert.Empty(result.Data);
+        Assert.Equal("", result.Shade.Value);
+        Assert.Equal(Category.Unspecified, result.Cat);
+        Assert.False(result.Flag);
+        Assert.Equal(0, result.Count);
+        Assert.Equal(0, result.Ratio);
+
+        var round = codec.Deserialize(codec.Serialize(result));
+        Assert.Equal(result with { Data = round.Data }, round);
+        Assert.Empty(round.Data);
+    }
+
+    /// <summary>
+    /// Ordinal 0 is the synthetic UNSPECIFIED value, which no Smithy member names, so it and an
+    /// ordinal this model does not know read as the enum's unknown variant.
+    /// </summary>
+    [Theory]
+    [InlineData((byte)0x00)]
+    [InlineData((byte)0x09)]
+    public void ReadsAStringEnumOrdinalWithNoMemberAsUnknown(byte ordinal)
+    {
+        var codec = ProtoCodecFactory.Default.FromSchema(PaintingSchema.Schema);
+
+        var result = codec.Deserialize([0x08, ordinal]);
+
+        Assert.Equal("", result.Shade.Value);
+        Assert.Equal([0x08, 0x00], codec.Serialize(result));
+    }
+
+    [Theory]
+    [MemberData(nameof(ReadModes))]
+    public void ReadsAbsentScalarsInANestedMessageAsZeroValues(WireReadMode mode)
+    {
+        var codec = Codec(OuterSchema.Schema, mode);
+
+        Assert.Equal(new Outer(new Simple("", 5)), codec.Deserialize([0x0A, 0x02, 0x10, 0x05]));
+        Assert.Equal(new Outer(new Simple("", 0)), codec.Deserialize([0x0A, 0x00]));
+    }
+
+    /// <summary>
+    /// A message field, unlike a scalar, can be absent, so a missing required structure fails as a
+    /// server reads it and takes its zero value as a client reads it.
+    /// </summary>
+    [Fact]
+    public void AbsentRequiredStructureFollowsTheReadMode()
+    {
+        var strict = Assert.Throws<MissingRequiredMemberException>(() =>
+            ProtoCodecFactory.Default.FromSchema(OuterSchema.Schema).Deserialize([])
+        );
+        Assert.Equal("inner", strict.MemberName);
+        Assert.Equal(
+            new Outer(new Simple("", 0)),
+            ProtoCodecFactory.Default.FromSchema(OuterSchema.Schema, Lenient).Deserialize([])
+        );
+
+        var nested = Assert.Throws<MissingRequiredMemberException>(() =>
+            ProtoCodecFactory.Default.FromSchema(WrapperSchema.Schema).Deserialize([0x0A, 0x00])
+        );
+        Assert.Equal(["outer", "inner"], nested.PathTokens);
+        Assert.Equal(
+            new Wrapper(new Outer(new Simple("", 0))),
+            ProtoCodecFactory
+                .Default.FromSchema(WrapperSchema.Schema, Lenient)
+                .Deserialize([0x0A, 0x00])
+        );
+    }
+
+    [Fact]
+    public void ReadModeReachesListElementsAndMapValues()
+    {
+        byte[] list = [0x0A, 0x00];
+        Assert.Throws<MissingRequiredMemberException>(() =>
+            ProtoCodecFactory.Default.FromSchema(OutersSchema.Schema).Deserialize(list)
+        );
+        Assert.Equal(
+            new Outer(new Simple("", 0)),
+            Assert.Single(
+                ProtoCodecFactory
+                    .Default.FromSchema(OutersSchema.Schema, Lenient)
+                    .Deserialize(list)
+                    .Items
+            )
+        );
+
+        // One entry: key "k" (0A 01 6B), value an empty Outer (12 00).
+        byte[] map = [0x0A, 0x05, 0x0A, 0x01, 0x6B, 0x12, 0x00];
+        Assert.Throws<MissingRequiredMemberException>(() =>
+            ProtoCodecFactory.Default.FromSchema(OuterMapHolderSchema.Schema).Deserialize(map)
+        );
+        Assert.Equal(
+            new Outer(new Simple("", 0)),
+            ProtoCodecFactory
+                .Default.FromSchema(OuterMapHolderSchema.Schema, Lenient)
+                .Deserialize(map)
+                .Items["k"]
+        );
+    }
+
+    [Fact]
+    public void AbsentRequiredTimestampAndDocumentFollowTheReadMode()
+    {
+        Assert.Throws<MissingRequiredMemberException>(() =>
+            ProtoCodecFactory.Default.FromSchema(StampedSchema.Schema).Deserialize([])
+        );
+        Assert.Equal(
+            DateTimeOffset.UnixEpoch,
+            ProtoCodecFactory.Default.FromSchema(StampedSchema.Schema, Lenient).Deserialize([]).At
+        );
+
+        Assert.Throws<MissingRequiredMemberException>(() =>
+            ProtoCodecFactory.Default.FromSchema(EnvelopeSchema.Schema).Deserialize([])
+        );
+        Assert.Equal(
+            Document.Null,
+            ProtoCodecFactory
+                .Default.FromSchema(EnvelopeSchema.Schema, Lenient)
+                .Deserialize([])
+                .Payload
+        );
+    }
+
+    /// <summary>A union has no zero value, so a missing required one fails on either side.</summary>
+    [Theory]
+    [MemberData(nameof(ReadModes))]
+    public void AbsentRequiredUnionThrows(WireReadMode mode)
+    {
+        Assert.Equal(
+            "choice",
+            Assert
+                .Throws<MissingRequiredMemberException>(() =>
+                    Codec(ChosenSchema.Schema, mode).Deserialize([])
+                )
+                .MemberName
+        );
+        Assert.Equal(
+            "filter",
+            Assert
+                .Throws<MissingRequiredMemberException>(() =>
+                    Codec(FilteredSchema.Schema, mode).Deserialize([])
+                )
+                .MemberName
+        );
+    }
+
+    /// <summary>
+    /// The encoder writes a set zero value explicitly rather than omitting it, which every proto3
+    /// parser accepts and which reads back the same as the omitted form.
+    /// </summary>
+    [Fact]
+    public void WritesSetZeroValuesExplicitly()
+    {
+        var codec = ProtoCodecFactory.Default.FromSchema(SimpleSchema.Schema);
+
+        var bytes = codec.Serialize(new Simple("", 0));
+
+        Assert.Equal([0x0A, 0x00, 0x10, 0x00], bytes);
+        Assert.Equal(new Simple("", 0), codec.Deserialize(bytes));
+        Assert.Equal(new Simple("", 0), codec.Deserialize([]));
+    }
 }

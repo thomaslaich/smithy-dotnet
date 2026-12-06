@@ -8,7 +8,7 @@ use smithy.framework#ValidationException
 /// Shapes the grpc tests exercise, generated so the tests use the same schemas a consumer would.
 service Fixtures {
     version: "1"
-    operations: [SayHello, WatchConstrained, Watch, Upload, Chat, UseShapes]
+    operations: [SayHello, WatchConstrained, Watch, Upload, Chat, Describe, UseShapes]
     errors: [ValidationException]
 }
 
@@ -65,6 +65,19 @@ operation Chat {
     }
     output := {
         events: ChatEvent
+    }
+}
+
+operation Describe {
+    input := {
+        @required
+        @protoIndex(1)
+        subject: Echo
+    }
+    output := {
+        @required
+        @protoIndex(1)
+        subject: Echo
     }
 }
 

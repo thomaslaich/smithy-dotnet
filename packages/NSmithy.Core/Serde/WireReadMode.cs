@@ -13,7 +13,8 @@ namespace NSmithy.Core.Serde;
 /// as its zero value (Smithy's client error correction; see
 /// <see cref="StructSchema{T, TBuilder}.CompleteMembers"/>). Codec factories read
 /// <see cref="Strict"/> unless told otherwise, so a reader that does not say which side it is on
-/// keeps the server's rules.
+/// keeps the server's rules. Protocol Buffers reads an absent scalar as its zero value in both
+/// modes, since proto3 leaves zero values off the wire; only absent message fields follow the mode.
 /// </remarks>
 public enum WireReadMode
 {
