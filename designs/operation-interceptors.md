@@ -1,0 +1,213 @@
+# Operation Interceptors
+
+Per-operation client concerns, such as AWS flexible checksums, written as
+client interceptors instead of protocol decorators.
+
+## Problem
+
+Some client features apply only to operations that carry a trait, and need to
+touch the input, the request, and the response of one call. AWS flexible
+checksums (`@httpChecksum`) are the driving case. They need to:
+
+- run only for the operations with the trait, configured per operation by
+  generated code (member accessors, values from the client config);
+- read the typed input (the algorithm and validation-mode members), and default
+  those members before serialization;
+- add a header and a body checksum before signing, once per call rather than per
+  retry attempt;
+- replace the response before the protocol reads it: validate a buffered body,
+  wrap a streamed body in a validating stream;
+- carry a per-call decision from the request side to the response side;
+- cost nothing for operations that do not use them.
+
+The interceptor model had two gaps. No hook could replace the response, so a
+streamed body could not be wrapped. And interceptors were registered only per
+client, so a feature could not attach to one operation without looking up the
+operation on every call. A protocol decorator with an untyped per-request state
+slot filled the gap, at the cost of a codegen hook that wraps the protocol and
+state that bypasses `SmithyContext`.
+
+## Runtime
+
+### New hooks
+
+`IClientInterceptor` gains three hooks. All have default implementations, so the
+change is additive.
+
+```csharp
+object? ModifyBeforeSerialization(SmithyContext context, object? input) => input;
+
+ValueTask<SmithyHttpRequest> OnBeforeRetryLoopAsync(
+    SmithyContext context, SmithyHttpRequest request, CancellationToken cancellationToken = default)
+    => ValueTask.FromResult(request);
+
+ValueTask<SmithyHttpClientResponse> OnBeforeDeserializationAsync(
+    SmithyContext context, SmithyHttpClientResponse response, CancellationToken cancellationToken = default)
+    => ValueTask.FromResult(response);
+```
+
+- `ModifyBeforeSerialization` runs once per call, after `OnBeforeExecution`, and
+  may replace the input. The result must be an instance of the operation's input
+  type; anything else, including null, throws `InvalidOperationException`.
+  Changing the input is protocol-agnostic, where patching headers after
+  serialization only works for header-bound members.
+- `OnBeforeRetryLoopAsync` runs once per call, after serialization and before
+  the first attempt. Every attempt starts from the request it returns, so a body
+  checksum is computed once. The request is as serialized: the URI may still be
+  relative, and endpoint headers and User-Agent are added per attempt. It runs
+  before the runtime decides whether the body is replayable, so a hook may
+  replace the body.
+- `OnBeforeDeserializationAsync` runs per attempt, after `OnAfterTransmit` and
+  before error classification, and may replace the response. Error
+  classification, modeled error deserialization, the retry strategy, and output
+  deserialization all see the replacement. A null result throws
+  `InvalidOperationException`. When a hook throws or returns null, the runtime
+  disposes the streaming body of the latest response; a hook that replaced a
+  streaming body owns the original and must wrap or dispose it.
+
+All invocations go through `SmithyClientRuntime.InvokeAsync`. Streaming and
+event-stream operations use the same path as unary ones, so the response hook
+covers them; for an event-stream response it sees the raw stream. The runtime's
+direct path is taken only when there are no interceptors.
+
+### Interceptors on the operation binding
+
+`SmithyOperationBinding<TInput, TOutput>` takes an optional trailing
+`IReadOnlyList<IClientInterceptor>? interceptors` and exposes `Interceptors`
+(empty when none). A null element throws.
+
+The effective interceptors of a call are the client's followed by the
+binding's. The binding caches the merged array, keyed by the client array's
+identity, so a call allocates nothing; a binding shared by several runtimes
+rebuilds it when the client array changes, and a race only rebuilds it again.
+An operation with no binding interceptors uses the client array as is, and keeps
+the direct path when nothing else rules it out.
+
+Binding interceptors also run when a generated client is built on an injected
+`SmithyClientRuntime`, where `config.Interceptors` is not used, and users cannot
+remove them by editing `config.Interceptors`.
+
+### Order
+
+With client interceptors C and binding interceptors B:
+
+| Stage | Runs | Order |
+| --- | --- | --- |
+| `OnBeforeExecution` | once | C, B |
+| `ModifyBeforeSerialization` | once | C, B |
+| `OnBeforeSerialization` | once | C, B |
+| serialize | once | |
+| `OnBeforeRetryLoopAsync` | once | C, B |
+| `OnBeforeSigningAsync` | per attempt | C, B |
+| sign | per attempt | |
+| `OnBeforeTransmitAsync` | per attempt | C, B |
+| transmit | per attempt | |
+| `OnAfterTransmit` | per attempt | B, C |
+| `OnBeforeDeserializationAsync` | per attempt | B, C |
+| classify error, deserialize | | |
+| `OnAfterDeserialization` | once | B, C |
+| `OnAfterExecution` | once | B, C |
+
+An operation interceptor sees the request after user interceptors have finished
+with it, and sees the response before they do. A user interceptor that logs the
+response body therefore sees the validated or wrapped body.
+
+## Code generation
+
+`CSharpIntegration` gains:
+
+```java
+default List<String> clientOperationInterceptors(
+    GenerationContext context, CSharpWriter writer, ServiceShape service, OperationShape operation)
+```
+
+It returns C# expressions of type `IClientInterceptor`. `ClientGenerator`
+collects them from all integrations, in integration order, and emits
+`interceptors: [ ... ]` as the last argument of that operation's binding. When
+no integration returns any, the binding is written exactly as before.
+
+The expressions are emitted in every client constructor and evaluated once per
+client instance. In scope: `config` (the non-null `{Service}ClientConfig`; read
+values from it, do not capture it), `serviceProtocol`, `this.runtime`,
+`this.environment`, and static members such as schema accessors. Constructor
+parameters (`endpoint`, `httpClient`, `runtime`) are not in every constructor and
+must not be used.
+
+The F# generator builds its bindings itself and has its own
+`FSharpIntegration`, so it has no equivalent hook yet. The runtime changes apply
+to F# clients.
+
+## Why the binding scope
+
+smithy-java registers interceptors per client and lets them filter on the
+operation. NSmithy keeps that scope and adds the binding scope, because:
+
+- generated code creates a typed instance per operation, configured with member
+  accessors and config values, with no per-call operation lookup;
+- binding interceptors run on clients built on an injected runtime;
+- users cannot drop them by editing `config.Interceptors`;
+- operations without them keep the direct path. For signed AWS calls this gains
+  nothing, since signing already leaves the direct path, but non-AWS
+  integrations benefit.
+
+The cost is a second scope with ordering rules, described above.
+
+## API impact
+
+- `IClientInterceptor`: three new default-implemented members. Source and binary
+  compatible for implementers.
+- `SmithyOperationBinding`: a new trailing optional constructor parameter. Source
+  compatible; binary breaking for code compiled against the old constructor.
+  Generated code is regenerated on build.
+- `CSharpIntegration.clientOperationInterceptors`: new default method,
+  `@SmithyUnstableApi` like the rest of the interface.
+- A throwing `OnAfterTransmit` now also releases a streamed response body.
+
+## Migrating AWS checksums
+
+A later change can move flexible checksums onto these hooks. The AWS
+integration returns, for each operation with `@httpChecksum`:
+
+```csharp
+new AwsHttpChecksumInterceptor<TInput>(
+    operationSchema,
+    config.RequestChecksumCalculation,
+    config.ResponseChecksumValidation,
+    /* member accessors for the algorithm and validation mode */)
+```
+
+- `ModifyBeforeSerialization` defaults the algorithm and validation-mode
+  members on a copy of the input, and stores the per-call decision under a
+  private `ContextKey`.
+- `OnBeforeRetryLoopAsync` computes the checksum over a buffered body once and
+  adds the header, before signing.
+- `OnBeforeDeserializationAsync` reads the decision from the context, validates
+  a buffered body, or wraps a streamed one in a validating stream.
+- DynamoDB's `x-amz-crc32` needs only the response hook.
+
+This removes the `OperationState` slot on `SmithyHttpRequest` and
+`SmithyHttpClientResponse`, `WithOperationState`,
+`DecoratedClientOperationProtocol`, and `decorateClientOperationProtocol`. The
+`clientConfigProperties` hook the checksum work adds stays.
+
+## Open questions
+
+- **Retrying response-hook failures.** A failure in
+  `OnBeforeDeserializationAsync` ends the call like a deserialization failure.
+  A checksum mismatch on a transient corruption could be retried: pass the
+  exception to the retry session's `Classify` and let an `ISmithyRetryableError`
+  opt in.
+- **Typed hooks.** Hooks take `object?` input and output. A binding interceptor
+  is generic in `TInput` and casts, which suffices for generated code. A typed
+  `IClientInterceptor<TInput, TOutput>` could come later.
+- **Input replacement and endpoint resolution.** Endpoint resolution, host
+  prefix expansion, and auth scheme selection run before the hooks and use the
+  original input, so `ModifyBeforeSerialization` must not change members those
+  depend on. Moving them after the hook would change what `OnBeforeExecution`
+  observes.
+- **Per-attempt body changes.** A user interceptor that changes the body in
+  `OnBeforeSigningAsync` after `OnBeforeRetryLoopAsync` computed a checksum
+  invalidates it. An operation interceptor could recompute in its own
+  `OnBeforeSigningAsync`, which runs after the client's, at the cost of
+  per-attempt work.
+- **F#.** No codegen hook for F# clients yet.

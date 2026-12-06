@@ -31,6 +31,14 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - **AWS JSON 1.0 conformance.** The official `awsJson1_0` client cases now run, including the
   `@awsQueryCompatible` fixture service: 29/29 requests and 39/41 responses pass. See
   [Protocol Status](https://thomaslaich.github.io/smithy-dotnet/protocols/status/) for the gaps.
+- **Operation-scoped client interceptors.** `IClientInterceptor` gains three default-implemented
+  hooks: `ModifyBeforeSerialization` replaces the typed input, `OnBeforeRetryLoopAsync` replaces
+  the serialized request once per call, and `OnBeforeDeserializationAsync` replaces the response
+  per attempt, before error classification, so it can validate or wrap a streamed body.
+  `SmithyOperationBinding` takes interceptors that run for that operation only, inside the
+  client's, and code generation integrations attach them with `clientOperationInterceptors`. The
+  binding's constructor gains a trailing optional parameter: source compatible, but code compiled
+  against the old constructor must be recompiled.
 
 ### Changed
 

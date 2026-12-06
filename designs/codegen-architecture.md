@@ -156,6 +156,11 @@ what a service generates:
 | `serviceGenerator(context, service)` | A service that does not fit request/response, such as messaging | Shapes, schemas, and operations |
 | `additionalShapes(model, settings, service)` | Shapes the service does not reach through its operations, such as events it publishes | Everything, plus these shapes and their closures |
 
+`clientOperationInterceptors(context, writer, service, operation)` returns C#
+expressions of type `IClientInterceptor` that the client attaches to one
+operation's binding, for per-operation concerns such as checksums. See
+[operation-interceptors.md](operation-interceptors.md).
+
 The endpoint rules hooks are described in [endpoint-rules.md](endpoint-rules.md).
 Generators also expose code sections to the `interceptors` hook:
 `ClientConfigDefaultsSection` is the body of the parameterless

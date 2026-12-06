@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.Set;
 import software.amazon.smithy.codegen.core.SmithyIntegration;
 import software.amazon.smithy.model.Model;
+import software.amazon.smithy.model.shapes.OperationShape;
 import software.amazon.smithy.model.shapes.ServiceShape;
 import software.amazon.smithy.model.shapes.ShapeId;
 import software.amazon.smithy.utils.SmithyUnstableApi;
@@ -78,6 +79,27 @@ public interface CSharpIntegration
    * authSchemes}, and for the properties an endpoint's auth scheme of the same id leaves out.
    */
   default List<EndpointDefaultAuthScheme> endpointDefaultAuthSchemes(ServiceShape service) {
+    return List.of();
+  }
+
+  /**
+   * C# expressions of type {@code IClientInterceptor} to attach to {@code operation}'s binding.
+   * They run after the client's interceptors on the request side and before them on the response
+   * side, for this operation only. Expressions from all integrations are combined in integration
+   * order.
+   *
+   * <p>Each expression is emitted in every client constructor and evaluated once per client
+   * instance. In scope there: {@code config} (the non-null {@code {Service}ClientConfig}; read
+   * values from it, do not capture it), {@code serviceProtocol}, {@code this.runtime}, {@code
+   * this.environment}, and static members such as schema accessors. Constructor parameters such as
+   * {@code endpoint}, {@code httpClient} and {@code runtime} are not in scope in every constructor
+   * and must not be used. Render type names with {@code writer} so their namespaces are imported.
+   */
+  default List<String> clientOperationInterceptors(
+      GenerationContext context,
+      CSharpWriter writer,
+      ServiceShape service,
+      OperationShape operation) {
     return List.of();
   }
 }

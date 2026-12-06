@@ -37,7 +37,9 @@ Smithy's hooks (`preprocessModel`, `decorateSymbolProvider`, `interceptors`,
 | `additionalShapes(model, settings, service)` | Shapes the service does not reach through its operations, such as events it publishes | Everything, plus these shapes and the shapes they reference |
 
 Four more extend generated endpoint resolvers; see
-[Extending endpoint rules](#extending-endpoint-rules). Through Smithy's
+[Extending endpoint rules](#extending-endpoint-rules). `clientOperationInterceptors`
+attaches runtime interceptors to single operations of a generated client; see
+[Adding operation interceptors](#adding-operation-interceptors). Through Smithy's
 `interceptors` hook, an integration can also append to code sections of the
 generated code, such as `ClientConfigDefaultsSection` for a client
 configuration's defaults.
@@ -187,6 +189,40 @@ service and any configured `closure`. The hook receives the model with mixins
 flattened and a dedicated input and output for every operation, before any
 integration's `preprocessModel`. A shape the model does not contain fails code
 generation.
+
+## Adding operation interceptors
+
+An integration can attach an `IClientInterceptor` to one operation's binding,
+for a concern only some operations have, such as a trait-driven header or
+response validation. Return C# expressions from `clientOperationInterceptors`:
+
+```java
+@Override
+public List<String> clientOperationInterceptors(
+    GenerationContext context, CSharpWriter writer, ServiceShape service, OperationShape operation) {
+  if (!operation.hasTrait(SignedPayloadTrait.class)) {
+    return List.of();
+  }
+  return List.of("new " + writer.typeName(ACME_PAYLOAD_INTERCEPTOR) + "(config.PayloadKey)");
+}
+```
+
+Each expression is emitted in every client constructor and evaluated once per
+client instance. In scope are `config` (the client's non-null configuration;
+read values from it, do not keep it), `serviceProtocol`, `this.runtime`,
+`this.environment`, and static members such as schema accessors. Do not use
+constructor parameters such as `endpoint`, `httpClient`, or `runtime`: not every
+constructor has them. Render type names with `writer` so their namespaces are
+imported.
+
+Operation interceptors run for that operation only, after the client's
+interceptors on the request side and before them on the response side.
+Expressions from several integrations are combined in integration order. An
+operation without them keeps the runtime's fast path.
+
+:::note[C# only]
+F# clients do not have this hook yet.
+:::
 
 ## Extending endpoint rules
 

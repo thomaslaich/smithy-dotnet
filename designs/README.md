@@ -14,6 +14,7 @@ tradeoffs.
 | [serialization.md](serialization.md) | Schema algebra, compiled codecs, protocol binding, and constraint validation |
 | [http-interfaces.md](http-interfaces.md) | HTTP transport abstractions |
 | [client-architecture.md](client-architecture.md) | Generated client lifecycle, config, interceptors, auth, retries |
+| [operation-interceptors.md](operation-interceptors.md) | Operation-scoped client interceptors and the hooks that replace input, request, and response |
 | [endpoint-rules.md](endpoint-rules.md) | Generated endpoint resolvers from Smithy endpoint rules (BDD) |
 | [aws-credentials.md](aws-credentials.md) | AWS credential chain and default region resolution |
 | [waiters.md](waiters.md) | Generated waiters from `@waitable`, with acceptors compiled to C# |

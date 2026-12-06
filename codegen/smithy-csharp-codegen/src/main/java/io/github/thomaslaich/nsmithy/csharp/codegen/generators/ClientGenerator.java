@@ -45,6 +45,8 @@ public final class ClientGenerator implements Runnable {
   private final CSharpWriter writer;
   private final ServiceShape service;
   private final Optional<EndpointRules> endpointRules;
+  // Integrations are asked once per operation; every constructor writes the same arguments.
+  private final Map<ShapeId, String> operationInterceptors = new LinkedHashMap<>();
 
   public ClientGenerator(GenerationContext c, CSharpWriter w, ServiceShape s) {
     this(c, w, s, EndpointRules.of(c, s));
@@ -797,17 +799,36 @@ public final class ClientGenerator implements Runnable {
             "operationSchema", SchemaGenerator.operationSchemaAccessor(writer, context, op));
         writer.putContext("authSchemes", operationAuthSchemesLiteral(op));
         writer.putContext("hostPrefix", operationHostPrefixLiteral(op));
+        writer.putContext(
+            "interceptors",
+            operationInterceptors.computeIfAbsent(
+                op.getId(), id -> operationInterceptorsArgument(op)));
         writer.write(
             """
             this.${operation:L}Binding = new ${binding:T}<${inputType:L}, ${outputType:L}>(
                 ${serviceSchema:L}.Id, ${operationSchema:L}.Id,
                 serviceProtocol.ForClientOperation(${operationSchema:L}),
-                ${authSchemes:L}, ${hostPrefix:L}, ${operationSchema:L});\
+                ${authSchemes:L}, ${hostPrefix:L}, ${operationSchema:L}${interceptors:L});\
             """);
       }
     } finally {
       writer.popState();
     }
+  }
+
+  /**
+   * The trailing {@code interceptors:} argument collected from integrations in their order, or an
+   * empty string so bindings without interceptors are unchanged.
+   */
+  private String operationInterceptorsArgument(OperationShape op) {
+    List<String> expressions =
+        context.integrations().stream()
+            .flatMap(i -> i.clientOperationInterceptors(context, writer, service, op).stream())
+            .toList();
+    if (expressions.isEmpty()) {
+      return "";
+    }
+    return ", interceptors: [" + String.join(", ", expressions) + "]";
   }
 
   /**

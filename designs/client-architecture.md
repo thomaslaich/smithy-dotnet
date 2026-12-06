@@ -16,11 +16,13 @@ start execution
   -> create execution context
   -> resolve endpoint and select auth scheme
   -> run before-execution interceptors
-  -> prepare typed input
+  -> prepare typed input (interceptors may replace it)
   -> serialize request
+  -> run before-retry-loop interceptors (once per call)
   -> resolve auth identity and signer
   -> sign request
   -> transmit attempt
+  -> run before-deserialization interceptors (may replace the response)
   -> deserialize response or modeled error
   -> run completion interceptors
   -> return typed output
@@ -137,7 +139,13 @@ lifecycle stages:
 public interface IClientInterceptor
 {
     void OnBeforeExecution(SmithyContext context) { }
+    object? ModifyBeforeSerialization(SmithyContext context, object? input) => input;
     void OnBeforeSerialization(SmithyContext context, object? input) { }
+
+    ValueTask<SmithyHttpRequest> OnBeforeRetryLoopAsync(
+        SmithyContext context,
+        SmithyHttpRequest request,
+        CancellationToken cancellationToken = default);
 
     ValueTask<SmithyHttpRequest> OnBeforeSigningAsync(
         SmithyContext context,
@@ -150,6 +158,12 @@ public interface IClientInterceptor
         CancellationToken cancellationToken = default);
 
     void OnAfterTransmit(SmithyContext context, SmithyHttpClientResponse response) { }
+
+    ValueTask<SmithyHttpClientResponse> OnBeforeDeserializationAsync(
+        SmithyContext context,
+        SmithyHttpClientResponse response,
+        CancellationToken cancellationToken = default);
+
     void OnAfterDeserialization(SmithyContext context, object? output) { }
     void OnAfterExecution(SmithyContext context, Exception? exception) { }
 }
@@ -164,13 +178,20 @@ and invokes its signer between the user `OnBeforeSigningAsync` and
 `OnAfterExecution` runs on both success and failure; on failure it receives the
 exception that will propagate to the caller (a modeled error, a client
 exception, or a transport failure), so logging and metrics interceptors can
-observe outcomes. The signing, transmit, and after-transmit hooks run once per
-attempt — each retry is re-signed — while the remaining hooks run once per
-execution.
+observe outcomes. The signing, transmit, after-transmit, and
+before-deserialization hooks run once per attempt — each retry is re-signed —
+while the remaining hooks run once per execution. `ModifyBeforeSerialization`
+replaces the typed input, `OnBeforeRetryLoopAsync` replaces the serialized
+request that every attempt starts from, and `OnBeforeDeserializationAsync`
+replaces the response before error classification and deserialization.
 
 Interceptors run in configured order before transmit and reverse order after
-transmit/completion. They are scoped to the client and must be safe for
-concurrent calls unless explicitly documented otherwise.
+transmit/completion. Client interceptors come from `SmithyClientConfig.Interceptors`.
+An operation binding can carry its own interceptors, which generated code
+attaches for per-operation concerns; they run after the client's on the request
+side and before them on the response side. Interceptors must be safe for
+concurrent calls unless explicitly documented otherwise. See
+[operation-interceptors.md](operation-interceptors.md).
 
 ## Endpoint Resolution
 

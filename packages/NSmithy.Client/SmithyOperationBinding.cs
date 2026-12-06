@@ -7,9 +7,10 @@ namespace NSmithy.Client;
 /// <summary>
 /// A precomputed operation handle: the Smithy identifiers plus the operation-bound protocol.
 /// Generated clients build one binding per unary operation at construction and pass it to
-/// <see cref="SmithyClientRuntime.InvokeAsync{TInput, TOutput}"/> on every call. Pure data —
+/// <see cref="SmithyClientRuntime.InvokeAsync{TInput, TOutput}"/> on every call. Built once —
 /// request-mutating traits (<c>@requestCompression</c>, <c>@httpChecksumRequired</c>) are applied
-/// by the protocol during serialization.
+/// by the protocol during serialization, and per-operation concerns by its
+/// <see cref="Interceptors"/>.
 /// </summary>
 public sealed class SmithyOperationBinding<TInput, TOutput>
 {
@@ -19,7 +20,8 @@ public sealed class SmithyOperationBinding<TInput, TOutput>
         IClientOperationProtocol<TInput, TOutput> protocol,
         IReadOnlyList<string>? authSchemeIds = null,
         Func<TInput, string>? hostPrefix = null,
-        OperationSchema<TInput, TOutput>? operation = null
+        OperationSchema<TInput, TOutput>? operation = null,
+        IReadOnlyList<IClientInterceptor>? interceptors = null
     )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(serviceId.Name, nameof(serviceId));
@@ -41,7 +43,55 @@ public sealed class SmithyOperationBinding<TInput, TOutput>
         HostPrefix = hostPrefix;
         ActivityName = $"{serviceId.Name}.{operationId.Name}";
         ServiceIdTag = serviceId.ToString();
+        if (interceptors is { Count: > 0 })
+        {
+            this.interceptors = [.. interceptors];
+            if (Array.IndexOf(this.interceptors, null) >= 0)
+            {
+                throw new ArgumentException(
+                    "Interceptors must not contain null.",
+                    nameof(interceptors)
+                );
+            }
+        }
     }
+
+    private readonly IClientInterceptor[] interceptors = [];
+    private InterceptorCache? interceptorCache;
+
+    /// <summary>
+    /// Interceptors for this operation only. They run after the client's interceptors on the
+    /// request side and before them on the response side.
+    /// </summary>
+    public IReadOnlyList<IClientInterceptor> Interceptors => interceptors;
+
+    /// <summary>
+    /// The client's interceptors followed by this binding's. The merged array is cached per client
+    /// array, so a call allocates nothing; a race only rebuilds it.
+    /// </summary>
+    internal IClientInterceptor[] EffectiveInterceptors(IClientInterceptor[] client)
+    {
+        if (interceptors.Length == 0)
+        {
+            return client;
+        }
+
+        if (client.Length == 0)
+        {
+            return interceptors;
+        }
+
+        var cache = interceptorCache;
+        if (cache is null || !ReferenceEquals(cache.Client, client))
+        {
+            cache = new InterceptorCache(client, [.. client, .. interceptors]);
+            interceptorCache = cache;
+        }
+
+        return cache.All;
+    }
+
+    private sealed record InterceptorCache(IClientInterceptor[] Client, IClientInterceptor[] All);
 
     /// <summary>The modeled operation, when available. Generated clients always supply it.</summary>
     public OperationSchema<TInput, TOutput>? Operation { get; }
