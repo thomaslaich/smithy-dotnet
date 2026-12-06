@@ -95,6 +95,7 @@ public final class RuntimeTypes {
       type("NSmithy.Http.IServerOperationProtocol");
   public static final Symbol I_SERVICE_PROTOCOL = type("NSmithy.Http.IServiceProtocol");
   public static final Symbol SMITHY_CLIENT_CONFIG = type("NSmithy.Client.SmithyClientConfig");
+  public static final Symbol I_CLIENT_INTERCEPTOR = type("NSmithy.Client.IClientInterceptor");
   public static final Symbol SMITHY_CLIENT_RUNTIME = type("NSmithy.Client.SmithyClientRuntime");
   public static final Symbol SMITHY_HOST_LABEL = type("NSmithy.Client.SmithyHostLabel");
   public static final Symbol SMITHY_HOST_PREFIX = type("NSmithy.Client.SmithyHostPrefix");

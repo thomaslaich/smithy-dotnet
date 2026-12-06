@@ -13,7 +13,9 @@ import io.github.thomaslaich.nsmithy.csharp.codegen.GenerationContext;
 import io.github.thomaslaich.nsmithy.csharp.codegen.RuntimeTypes;
 import io.github.thomaslaich.nsmithy.csharp.codegen.endpoints.EndpointRules;
 import io.github.thomaslaich.nsmithy.csharp.codegen.integrations.CSharpProtocol;
+import io.github.thomaslaich.nsmithy.csharp.codegen.integrations.ClientConfigProperty;
 import io.github.thomaslaich.nsmithy.csharp.codegen.sections.ClientConfigDefaultsSection;
+import io.github.thomaslaich.nsmithy.csharp.codegen.sections.ClientInterceptorsSection;
 import io.github.thomaslaich.nsmithy.csharp.codegen.support.ProtocolSupport;
 import io.github.thomaslaich.nsmithy.csharp.codegen.waiters.WaiterMethods;
 import io.github.thomaslaich.nsmithy.csharp.codegen.writer.CSharpWriter;
@@ -45,6 +47,7 @@ public final class ClientGenerator implements Runnable {
   private final CSharpWriter writer;
   private final ServiceShape service;
   private final Optional<EndpointRules> endpointRules;
+  private String serviceInterceptors;
 
   public ClientGenerator(GenerationContext c, CSharpWriter w, ServiceShape s) {
     this(c, w, s, EndpointRules.of(c, s));
@@ -486,6 +489,8 @@ public final class ClientGenerator implements Runnable {
       boolean needsRuntime,
       boolean needsIdempotency,
       List<OperationShape> operations) {
+    // Rendered up front, outside the constructor templates being written.
+    serviceInterceptors();
     writer.pushState();
     try {
       writer.putContext("client", typeName);
@@ -573,6 +578,23 @@ public final class ClientGenerator implements Runnable {
           }
           """);
       writer.write("");
+
+      if (needsRuntime && !serviceInterceptors().isEmpty()) {
+        writer.putContext("interceptor", RuntimeTypes.I_CLIENT_INTERCEPTOR);
+        writer.putContext("list", RuntimeTypes.LIST);
+        writer.putContext("readOnlyList", RuntimeTypes.I_READ_ONLY_LIST);
+        writer.putContext("statements", serviceInterceptors());
+        writer.write(
+            """
+            private static ${readOnlyList:T}<${interceptor:T}> ServiceInterceptors(${client:L}Config config)
+            {
+                var interceptors = new ${list:T}<${interceptor:T}>();
+                ${statements:L|}
+                return interceptors;
+            }
+            """);
+        writer.write("");
+      }
     } finally {
       writer.popState();
     }
@@ -617,11 +639,16 @@ public final class ClientGenerator implements Runnable {
       writer.putContext("preference", preference);
       writer.putContext("httpClientArgument", httpClient);
       writer.putContext("endpointResolver", modeledEndpointResolverArgument());
+      writer.putContext(
+          "serviceInterceptors",
+          serviceInterceptors().isEmpty()
+              ? ""
+              : ", serviceInterceptors: ServiceInterceptors(config)");
       writer.write(
           """
           this.environment = ${environment:T}.Create(
               ${serviceSchema:L}, config, static () => new ${protocol:L}(),
-              ModeledAuthSchemes, ${preference:L}, ${httpClientArgument:L}${endpointResolver:L});
+              ModeledAuthSchemes, ${preference:L}, ${httpClientArgument:L}${endpointResolver:L}${serviceInterceptors:L});
           this.runtime = environment.Runtime;
           var serviceProtocol = environment.ServiceProtocol;\
           """);
@@ -638,19 +665,30 @@ public final class ClientGenerator implements Runnable {
   private void writeConfigClass(String typeName) {
     List<EndpointRules.ConfigParameter> parameters =
         endpointRules.map(EndpointRules::configParameters).orElse(List.of());
+    List<ClientConfigProperty> extraProperties =
+        context.integrations().stream()
+            .flatMap(integration -> integration.clientConfigProperties(context, service).stream())
+            .toList();
     writer.pushState();
     try {
       writer.putContext("config", typeName + "Config");
       writer.putContext("baseConfig", RuntimeTypes.SMITHY_CLIENT_CONFIG);
       writer.putContext("defaults", writer.consumer(this::writeConfigDefaults));
-      writer.putContext("hasParameters", !parameters.isEmpty());
+      writer.putContext("hasParameters", !parameters.isEmpty() || !extraProperties.isEmpty());
       writer.putContext(
           "assignments",
-          writer.consumer(
-              w -> parameters.forEach(p -> w.write("$1L = source.$1L;", p.property()))));
+          writer.consumer(w -> {
+            parameters.forEach(p -> w.write("$1L = source.$1L;", p.property()));
+            extraProperties.forEach(p -> w.write("$1L = source.$1L;", p.name()));
+          }));
       writer.putContext(
           "properties",
           writer.consumer(w -> {
+            for (ClientConfigProperty property : extraProperties) {
+              w.write("");
+              w.writeXmlDocs(property.documentation(), Map.of());
+              w.write("public $T $L { get; set; }", property.type(), property.name());
+            }
             for (EndpointRules.ConfigParameter parameter : parameters) {
               w.write("");
               if (parameter.documentation() != null) {
@@ -714,6 +752,22 @@ public final class ClientGenerator implements Runnable {
             + " $T(endpoint)",
         resolver,
         RuntimeTypes.STATIC_ENDPOINT_RESOLVER);
+  }
+
+  /**
+   * The statements integrations append to {@link ClientInterceptorsSection}, or an empty string
+   * when there are none, so a client without service interceptors renders as before.
+   */
+  private String serviceInterceptors() {
+    if (serviceInterceptors == null) {
+      serviceInterceptors =
+          writer
+              .format(
+                  "$C",
+                  writer.consumer(w -> w.injectSection(new ClientInterceptorsSection(service))))
+              .strip();
+    }
+    return serviceInterceptors;
   }
 
   private void writeConfigDefaults(CSharpWriter writer) {
