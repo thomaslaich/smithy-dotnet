@@ -11,6 +11,11 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.24.0]
+
+Clients compute and check AWS checksums, interceptors can replace the input, request and response,
+and gRPC reads empty required strings from proto3 peers.
+
 ### Fixed
 
 - **gRPC reads an empty required string from a proto3 peer.** proto3 leaves a zero value off the
@@ -37,7 +42,6 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   the member `message` now reads the `<Message>` the service sends, so the exception's `Message`
   is the service's text rather than "Exception of type ... was thrown". The error message element
   matches in any case, as the protocols require; other members still match exactly.
-
 - **`@awsQueryCompatible` error codes.** RPC v2 clients of such a service send
   `x-amzn-query-mode: true`, and RPC v2 servers answer a modeled error that has an `@awsQueryError`
   code with `x-amzn-query-error`. RPC v2 and AWS JSON clients take an unmodeled error's
@@ -80,7 +84,6 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   explicit endpoint. Paginators are generated code, and nullability is fixed in the generated
   types. DynamoDB's service schema drops from 1.7 MB of C# to 3 KB, and first access to S3's
   service schema from 85 ms to 4 ms.
-
 - **RPC v2 servers read an empty request body as an empty structure.** A request without a body
   for an operation with a `@required` input member is now rejected as missing that member, instead
   of the handler receiving a null input. **Breaking:** subclasses of `RpcV2Protocol` must
@@ -1223,7 +1226,8 @@ without a separate codegen step or a Java installation.
   `NSmithy.Protocols.RestXml`, `NSmithy.Protocols.RpcV2Cbor`.
 - **Tooling:** `NSmithy.Templates`, `dotnet-nsmithy`.
 
-[Unreleased]: https://github.com/thomaslaich/smithy-dotnet/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/thomaslaich/smithy-dotnet/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/thomaslaich/smithy-dotnet/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/thomaslaich/smithy-dotnet/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/thomaslaich/smithy-dotnet/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/thomaslaich/smithy-dotnet/compare/v0.20.1...v0.21.0
