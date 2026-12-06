@@ -47,8 +47,11 @@ ValueTask<SmithyHttpClientResponse> OnBeforeDeserializationAsync(
 ```
 
 - `ModifyBeforeSerialization` runs once per call, after `OnBeforeExecution`, and
-  may replace the input. The result must be an instance of the operation's input
-  type; anything else, including null, throws `InvalidOperationException`.
+  may replace the input. Each hook's result is checked before the next hook runs:
+  returning the value it was given is always allowed (including a null input),
+  and a replacement must be an instance of the operation's input type. Anything
+  else, including a null replacement, throws `InvalidOperationException` naming
+  the hook.
   Changing the input is protocol-agnostic, where patching headers after
   serialization only works for header-bound members.
 - `OnBeforeRetryLoopAsync` runs once per call, after serialization and before
@@ -77,9 +80,10 @@ direct path is taken only when there are no interceptors.
 (empty when none). A null element throws.
 
 The effective interceptors of a call are the client's followed by the
-binding's. The binding caches the merged array, keyed by the client array's
-identity, so a call allocates nothing; a binding shared by several runtimes
-rebuilds it when the client array changes, and a race only rebuilds it again.
+binding's. The binding merges them once per client array, in a
+`ConditionalWeakTable` keyed by that array, so a call allocates nothing even when
+one binding is shared by several runtimes, and the binding keeps no runtime's
+interceptors alive.
 An operation with no binding interceptors uses the client array as is, and keeps
 the direct path when nothing else rules it out.
 
@@ -108,9 +112,18 @@ With client interceptors C and binding interceptors B:
 | `OnAfterDeserialization` | once | B, C |
 | `OnAfterExecution` | once | B, C |
 
-An operation interceptor sees the request after user interceptors have finished
-with it, and sees the response before they do. A user interceptor that logs the
-response body therefore sees the validated or wrapped body.
+Within a stage, an operation interceptor sees the request after client
+interceptors have handled it in that stage, and sees the response before they do
+in that stage. Stages still run in lifecycle order, so:
+
+- a client `OnBeforeSigningAsync` or `OnBeforeTransmitAsync` sees the request
+  before the operation's hook of the same stage changes it. Only a client
+  `OnBeforeTransmitAsync` sees signing's result, and no client hook sees the
+  final request after an operation's `OnBeforeTransmitAsync`.
+- `OnAfterTransmit` runs before any response replacement, so it sees the raw
+  response (as `DebugInterceptor` does). A replacement is seen by client
+  `OnBeforeDeserializationAsync` hooks, which run after the operation's, and by
+  the protocol.
 
 ## Code generation
 
@@ -156,12 +169,14 @@ The cost is a second scope with ordering rules, described above.
 
 - `IClientInterceptor`: three new default-implemented members. Source and binary
   compatible for implementers.
-- `SmithyOperationBinding`: a new trailing optional constructor parameter. Source
-  compatible; binary breaking for code compiled against the old constructor.
-  Generated code is regenerated on build.
+- `SmithyOperationBinding`: a new constructor with a trailing optional
+  `interceptors` parameter. The previous six-parameter constructor stays, with
+  all parameters required, so libraries compiled against it keep working, and
+  existing calls bind to it unchanged.
 - `CSharpIntegration.clientOperationInterceptors`: new default method,
   `@SmithyUnstableApi` like the rest of the interface.
-- A throwing `OnAfterTransmit` now also releases a streamed response body.
+- A throwing `OnAfterTransmit`, `IsErrorResponse`, or `DeserializeErrorAsync`
+  now also releases a streamed response body.
 
 ## Migrating AWS checksums
 

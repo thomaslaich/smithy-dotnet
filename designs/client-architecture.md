@@ -185,8 +185,8 @@ replaces the typed input, `OnBeforeRetryLoopAsync` replaces the serialized
 request that every attempt starts from, and `OnBeforeDeserializationAsync`
 replaces the response before error classification and deserialization.
 
-Interceptors run in configured order before transmit and reverse order after
-transmit/completion. Client interceptors come from `SmithyClientConfig.Interceptors`.
+Interceptors run in configured order through `OnBeforeTransmitAsync` and in
+reverse order from `OnAfterTransmit` on. Client interceptors come from `SmithyClientConfig.Interceptors`.
 An operation binding can carry its own interceptors, which generated code
 attaches for per-operation concerns; they run after the client's on the request
 side and before them on the response side. Interceptors must be safe for

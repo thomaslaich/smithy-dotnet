@@ -37,8 +37,7 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   per attempt, before error classification, so it can validate or wrap a streamed body.
   `SmithyOperationBinding` takes interceptors that run for that operation only, inside the
   client's, and code generation integrations attach them with `clientOperationInterceptors`. The
-  binding's constructor gains a trailing optional parameter: source compatible, but code compiled
-  against the old constructor must be recompiled.
+  binding's previous constructor stays, so compiled client libraries keep working.
 
 ### Changed
 

@@ -352,23 +352,29 @@ public sealed class SmithyClientRuntime(
         TInput input
     )
     {
-        object? original = input;
-        var current = original;
+        object? current = input;
+        var changed = false;
         foreach (var interceptor in interceptors)
         {
-            current = interceptor.ModifyBeforeSerialization(context, current);
+            var next = interceptor.ModifyBeforeSerialization(context, current);
+            if (ReferenceEquals(next, current))
+            {
+                continue;
+            }
+
+            // Checked per hook so the next interceptor never sees a value of the wrong type.
+            if (next is not TInput)
+            {
+                throw new InvalidOperationException(
+                    $"{interceptor.GetType().Name}.{nameof(IClientInterceptor.ModifyBeforeSerialization)} returned null or a value that is not {typeof(TInput).Name}."
+                );
+            }
+
+            current = next;
+            changed = true;
         }
 
-        if (ReferenceEquals(current, original))
-        {
-            return input;
-        }
-
-        return current is TInput typed
-            ? typed
-            : throw new InvalidOperationException(
-                $"{nameof(IClientInterceptor.ModifyBeforeSerialization)} returned null or a value that is not {typeof(TInput).Name}."
-            );
+        return changed ? (TInput)current! : input;
     }
 
     private async Task<SmithyHttpClientResponse> SendUnaryAsync<TInput, TOutput>(
@@ -454,21 +460,31 @@ public sealed class SmithyClientRuntime(
                     .ConfigureAwait(false);
             }
 
-            if (!protocol.IsErrorResponse(response))
+            Exception error;
+            try
             {
-                session?.RecordSuccess();
-                return response;
-            }
+                if (!protocol.IsErrorResponse(response))
+                {
+                    session?.RecordSuccess();
+                    return response;
+                }
 
-            var error =
-                await protocol
-                    .DeserializeErrorAsync(response, cancellationToken)
-                    .ConfigureAwait(false)
-                ?? new SmithyClientException(
-                    response.StatusCode,
-                    response.ReasonPhrase,
-                    protocol.ReadErrorCode(response)
-                );
+                error =
+                    await protocol
+                        .DeserializeErrorAsync(response, cancellationToken)
+                        .ConfigureAwait(false)
+                    ?? new SmithyClientException(
+                        response.StatusCode,
+                        response.ReasonPhrase,
+                        protocol.ReadErrorCode(response)
+                    );
+            }
+            catch
+            {
+                // Classification or error decoding failed; the response is still ours to release.
+                await DisposeBodyAsync(response).ConfigureAwait(false);
+                throw;
+            }
 
             attemptActivity?.SetStatus(ActivityStatusCode.Error, error.Message);
             attemptActivity?.SetTag("error.type", error.GetType().FullName);

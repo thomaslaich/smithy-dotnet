@@ -235,6 +235,76 @@ public sealed class SmithyOperationInterceptorTests
     }
 
     [Fact]
+    public async Task ReplacementStreamIsDisposedWhenErrorDecodingThrows()
+    {
+        var replacement = new TrackingStream();
+        var transport = new SequenceTransport(Buffered(HttpStatusCode.OK, "ok"));
+        var interceptor = new DelegateInterceptor
+        {
+            BeforeDeserialization = (_, _) => Streamed(HttpStatusCode.BadRequest, replacement),
+        };
+        var runtime = new SmithyClientRuntime(transport);
+
+        await Assert.ThrowsAsync<FormatException>(() =>
+            runtime.InvokeAsync(
+                Binding(new BodyProtocol(throwOnError: true), [interceptor]),
+                "input"
+            )
+        );
+
+        Assert.True(replacement.Disposed);
+    }
+
+    [Fact]
+    public async Task ModifyBeforeSerializationIsCheckedBeforeTheNextInterceptor()
+    {
+        object? seenBySecond = null;
+        var transport = new SequenceTransport(Buffered(HttpStatusCode.OK, "ok"));
+        var first = new DelegateInterceptor { ModifyInput = (_, _) => 42 };
+        var second = new DelegateInterceptor
+        {
+            ModifyInput = (_, input) =>
+            {
+                seenBySecond = input;
+                return "fixed";
+            },
+        };
+        var runtime = new SmithyClientRuntime(transport, [first, second]);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            runtime.InvokeAsync(Binding(new BodyProtocol()), "input")
+        );
+
+        Assert.StartsWith(nameof(DelegateInterceptor), error.Message, StringComparison.Ordinal);
+        Assert.Null(seenBySecond);
+        Assert.Empty(transport.Requests);
+    }
+
+    [Fact]
+    public async Task ModifyBeforeSerializationRejectsNullReplacement()
+    {
+        var transport = new SequenceTransport(Buffered(HttpStatusCode.OK, "ok"));
+        var interceptor = new DelegateInterceptor { ModifyInput = (_, _) => null };
+        var runtime = new SmithyClientRuntime(transport, [interceptor]);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            runtime.InvokeAsync(Binding(new BodyProtocol()), "input")
+        );
+    }
+
+    [Fact]
+    public async Task ModifyBeforeSerializationKeepsAnUnchangedNullInput()
+    {
+        var transport = new SequenceTransport(Buffered(HttpStatusCode.OK, "ok"));
+        var interceptor = new DelegateInterceptor { ModifyInput = (_, input) => input };
+        var runtime = new SmithyClientRuntime(transport, [interceptor]);
+
+        await runtime.InvokeAsync(Binding(new BodyProtocol()), null!);
+
+        Assert.Equal("/", Assert.Single(transport.Requests).RequestUri);
+    }
+
+    [Fact]
     public async Task ModifyBeforeSerializationRejectsWrongType()
     {
         var transport = new SequenceTransport(Buffered(HttpStatusCode.OK, "ok"));
@@ -265,6 +335,54 @@ public sealed class SmithyOperationInterceptorTests
     {
         Assert.Empty(Binding(new BodyProtocol()).Interceptors);
         Assert.Throws<ArgumentException>(() => Binding(new BodyProtocol(), [null!]));
+    }
+
+    [Fact]
+    public void BindingMergesOncePerClientArray()
+    {
+        var binding = Binding(new BodyProtocol(), [new DelegateInterceptor()]);
+        IClientInterceptor[] first = [new DelegateInterceptor()];
+        IClientInterceptor[] second = [new DelegateInterceptor()];
+        var effective = typeof(SmithyOperationBinding<string, string>).GetMethod(
+            "EffectiveInterceptors",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic
+        )!;
+        IClientInterceptor[] Effective(IClientInterceptor[] client) =>
+            (IClientInterceptor[])effective.Invoke(binding, [client])!;
+
+        var firstMerged = Effective(first);
+        var secondMerged = Effective(second);
+
+        Assert.Same(firstMerged, Effective(first));
+        Assert.Same(secondMerged, Effective(second));
+        Assert.Equal(2, firstMerged.Length);
+        Assert.Same(first[0], firstMerged[0]);
+    }
+
+    [Fact]
+    public void LegacyConstructorWithoutInterceptorsIsKept()
+    {
+        var constructor = typeof(SmithyOperationBinding<string, string>).GetConstructor([
+            typeof(ShapeId),
+            typeof(ShapeId),
+            typeof(IClientOperationProtocol<string, string>),
+            typeof(IReadOnlyList<string>),
+            typeof(Func<string, string>),
+            typeof(NSmithy.Core.Serde.OperationSchema<string, string>),
+        ]);
+
+        Assert.NotNull(constructor);
+        var binding =
+            (SmithyOperationBinding<string, string>)
+                constructor.Invoke([
+                    ShapeId.Parse("example.weather#Weather"),
+                    ShapeId.Parse("example.weather#GetForecast"),
+                    new BodyProtocol(),
+                    null,
+                    null,
+                    null,
+                ]);
+        Assert.Empty(binding.Interceptors);
     }
 
     [Fact]
@@ -446,7 +564,7 @@ public sealed class SmithyOperationInterceptorTests
     }
 
     // Echoes the input into the request path and reads the body text as the output.
-    private sealed class BodyProtocol(bool streaming = false)
+    private sealed class BodyProtocol(bool streaming = false, bool throwOnError = false)
         : IClientOperationProtocol<string, string>
     {
         public SmithyHttpRequest SerializeRequest(
@@ -474,7 +592,10 @@ public sealed class SmithyOperationInterceptorTests
         public ValueTask<Exception?> DeserializeErrorAsync(
             SmithyHttpClientResponse response,
             CancellationToken cancellationToken = default
-        ) => ValueTask.FromResult<Exception?>(null);
+        ) =>
+            throwOnError
+                ? throw new FormatException("malformed error")
+                : ValueTask.FromResult<Exception?>(null);
     }
 
     private sealed class UppercaseStream(Stream inner) : MemoryStream(ReadUpper(inner))

@@ -5,8 +5,9 @@ namespace NSmithy.Client;
 /// <summary>
 /// Hooks into the client request lifecycle. Register per client on
 /// <see cref="SmithyClientConfig.Interceptors"/>, or per operation on
-/// <see cref="SmithyOperationBinding{TInput, TOutput}.Interceptors"/>. Request-side hooks run
-/// client interceptors first, then operation interceptors; response-side hooks run in reverse.
+/// <see cref="SmithyOperationBinding{TInput, TOutput}.Interceptors"/>. Within each stage,
+/// request-side hooks run client interceptors first, then operation interceptors; response-side
+/// hooks run in reverse.
 /// </summary>
 public interface IClientInterceptor
 {
@@ -14,9 +15,10 @@ public interface IClientInterceptor
 
     /// <summary>
     /// Runs once per call, after <see cref="OnBeforeExecution"/> and before any
-    /// <see cref="OnBeforeSerialization"/>, and may replace the input. The result must be an
-    /// instance of the operation's input type. Endpoint resolution, host prefix and auth scheme
-    /// selection have already used the original input.
+    /// <see cref="OnBeforeSerialization"/>, and may replace the input. Returning the given value,
+    /// even null, keeps it; a replacement must be an instance of the operation's input type.
+    /// Endpoint resolution, host prefix and auth scheme selection have already used the original
+    /// input.
     /// </summary>
     object? ModifyBeforeSerialization(SmithyContext context, object? input) => input;
 

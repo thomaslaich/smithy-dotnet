@@ -215,7 +215,7 @@ constructor parameters such as `endpoint`, `httpClient`, or `runtime`: not every
 constructor has them. Render type names with `writer` so their namespaces are
 imported.
 
-Operation interceptors run for that operation only, after the client's
+Operation interceptors run for that operation only. In each stage they run after the client's
 interceptors on the request side and before them on the response side.
 Expressions from several integrations are combined in integration order. An
 operation without them keeps the runtime's fast path.

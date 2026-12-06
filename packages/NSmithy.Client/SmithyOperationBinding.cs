@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using NSmithy.Core;
 using NSmithy.Core.Serde;
 using NSmithy.Http;
@@ -14,6 +15,17 @@ namespace NSmithy.Client;
 /// </summary>
 public sealed class SmithyOperationBinding<TInput, TOutput>
 {
+    // Kept for libraries compiled against the constructor without interceptors.
+    public SmithyOperationBinding(
+        ShapeId serviceId,
+        ShapeId operationId,
+        IClientOperationProtocol<TInput, TOutput> protocol,
+        IReadOnlyList<string>? authSchemeIds,
+        Func<TInput, string>? hostPrefix,
+        OperationSchema<TInput, TOutput>? operation
+    )
+        : this(serviceId, operationId, protocol, authSchemeIds, hostPrefix, operation, null) { }
+
     public SmithyOperationBinding(
         ShapeId serviceId,
         ShapeId operationId,
@@ -53,11 +65,19 @@ public sealed class SmithyOperationBinding<TInput, TOutput>
                     nameof(interceptors)
                 );
             }
+
+            mergedInterceptors = [];
         }
     }
 
     private readonly IClientInterceptor[] interceptors = [];
-    private InterceptorCache? interceptorCache;
+
+    // Keyed weakly by the client's interceptor array, so a binding shared by several runtimes
+    // allocates nothing per call and keeps no runtime's interceptors alive.
+    private readonly ConditionalWeakTable<
+        IClientInterceptor[],
+        IClientInterceptor[]
+    >? mergedInterceptors;
 
     /// <summary>
     /// Interceptors for this operation only. They run after the client's interceptors on the
@@ -66,8 +86,7 @@ public sealed class SmithyOperationBinding<TInput, TOutput>
     public IReadOnlyList<IClientInterceptor> Interceptors => interceptors;
 
     /// <summary>
-    /// The client's interceptors followed by this binding's. The merged array is cached per client
-    /// array, so a call allocates nothing; a race only rebuilds it.
+    /// The client's interceptors followed by this binding's, merged once per client array.
     /// </summary>
     internal IClientInterceptor[] EffectiveInterceptors(IClientInterceptor[] client)
     {
@@ -81,17 +100,10 @@ public sealed class SmithyOperationBinding<TInput, TOutput>
             return interceptors;
         }
 
-        var cache = interceptorCache;
-        if (cache is null || !ReferenceEquals(cache.Client, client))
-        {
-            cache = new InterceptorCache(client, [.. client, .. interceptors]);
-            interceptorCache = cache;
-        }
-
-        return cache.All;
+        return mergedInterceptors!.TryGetValue(client, out var merged)
+            ? merged
+            : mergedInterceptors.GetValue(client, key => [.. key, .. interceptors]);
     }
-
-    private sealed record InterceptorCache(IClientInterceptor[] Client, IClientInterceptor[] All);
 
     /// <summary>The modeled operation, when available. Generated clients always supply it.</summary>
     public OperationSchema<TInput, TOutput>? Operation { get; }
