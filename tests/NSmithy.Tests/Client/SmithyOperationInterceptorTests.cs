@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using NSmithy.Client;
 using NSmithy.Core;
+using NSmithy.Core.Serde;
 using NSmithy.Http;
 
 namespace NSmithy.Tests.Client;
@@ -434,6 +435,57 @@ public sealed class SmithyOperationInterceptorTests
                 .Where(call => call.EndsWith(":before-execution", StringComparison.Ordinal))
                 .Select(call => call[..call.IndexOf(':', StringComparison.Ordinal)])
         );
+    }
+
+    [Fact]
+    public async Task ClientInterceptorReadsTheOperationSchemaFromTheContext()
+    {
+        var signed = ShapeId.Parse("acme#signedPayload");
+        var schema = Schemas.Operation(
+            ShapeId.Parse("example.weather#GetForecast"),
+            Schemas.String,
+            Schemas.String,
+            [new Trait(signed)]
+        );
+        bool? hasTrait = null;
+        var interceptor = new DelegateInterceptor
+        {
+            BeforeSerialization = (context, _) =>
+                hasTrait = context.Get(SmithyContextKeys.Operation).HasTrait(signed),
+        };
+        var runtime = new SmithyClientRuntime(
+            new SequenceTransport(Buffered(HttpStatusCode.OK, "ok")),
+            [interceptor]
+        );
+        var binding = new SmithyOperationBinding<string, string>(
+            ShapeId.Parse("example.weather#Weather"),
+            ShapeId.Parse("example.weather#GetForecast"),
+            new BodyProtocol(),
+            operation: schema
+        );
+
+        await runtime.InvokeAsync(binding, "input");
+
+        Assert.True(hasTrait);
+    }
+
+    [Fact]
+    public async Task ContextHasNoOperationSchemaWhenTheBindingHasNone()
+    {
+        bool? found = null;
+        var interceptor = new DelegateInterceptor
+        {
+            BeforeSerialization = (context, _) =>
+                found = context.TryGet(SmithyContextKeys.Operation, out IOperationSchema _),
+        };
+        var runtime = new SmithyClientRuntime(
+            new SequenceTransport(Buffered(HttpStatusCode.OK, "ok")),
+            [interceptor]
+        );
+
+        await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
+
+        Assert.False(found);
     }
 
     private static SmithyOperationBinding<string, string> Binding(

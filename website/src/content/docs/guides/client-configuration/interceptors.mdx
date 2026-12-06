@@ -91,8 +91,10 @@ replacement; your `OnBeforeDeserializationAsync` sees the replaced response.
 The per-call `SmithyContext` is a typed value bag read through
 `SmithyContextKeys` — for example `context.Get(SmithyContextKeys.ServiceName)`.
 The runtime populates `ServiceName` and `OperationName` (`string`), `Attempt`
-(`int`), and — for clients constructed with an endpoint or `HttpClient` —
-`Endpoint` (`Uri`).
+(`int`), `Operation` (the operation's `IOperationSchema`, so an interceptor can
+check its traits, such as `context.Get(SmithyContextKeys.Operation).HasTrait(id)`),
+and — for clients constructed with an endpoint or `HttpClient` — `Endpoint`
+(`Uri`).
 
 ## Debug Logging
 

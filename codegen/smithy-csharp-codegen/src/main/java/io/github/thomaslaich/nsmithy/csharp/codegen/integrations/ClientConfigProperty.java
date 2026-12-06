@@ -12,21 +12,25 @@ import software.amazon.smithy.utils.SmithyUnstableApi;
  * integration sets a default in {@code ClientConfigDefaultsSection}. Interceptors read it through
  * {@link ClientOperationInterceptor.Argument#config}.
  *
- * @param name the C# property name, such as {@code PayloadKey}
+ * @param name the C# property name, such as {@code PayloadKey}; it must start with an uppercase
+ *     letter
  * @param type the property's C# type
  * @param documentation the property's XML documentation summary, or null
  */
 @SmithyUnstableApi
 public record ClientConfigProperty(String name, Symbol type, String documentation) {
 
-  private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
+  // PascalCase, which also rules out C# keywords and the copy constructor's `source` parameter.
+  private static final Pattern PROPERTY_NAME = Pattern.compile("[A-Z][A-Za-z0-9_]*");
 
   public ClientConfigProperty {
     Objects.requireNonNull(name, "name");
     Objects.requireNonNull(type, "type");
-    if (!IDENTIFIER.matcher(name).matches()) {
+    if (!PROPERTY_NAME.matcher(name).matches()) {
       throw new IllegalArgumentException(
-          "Client config property name '" + name + "' is not a C# identifier.");
+          "Client config property name '"
+              + name
+              + "' must be a C# identifier starting with an uppercase letter.");
     }
   }
 }

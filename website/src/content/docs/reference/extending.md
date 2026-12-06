@@ -232,7 +232,8 @@ schema, and `Argument.string`, `bool`, and `integer` pass literals.
 `ClientOperationInterceptor.genericOf` closes a generic interceptor over the
 operation's input and output types.
 
-A config property is added to `{Service}ClientConfig` and copied with it. A
+A config property is added to `{Service}ClientConfig` and copied with it. Its
+name must start with an uppercase letter. A
 type marked with `SymbolProperties.IS_NULLABLE` is nullable; for any other type,
 set a default in `ClientConfigDefaultsSection`. Code generation fails if two
 integrations declare the same property, if a property clashes with an existing

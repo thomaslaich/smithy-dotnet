@@ -190,6 +190,17 @@ class ClientOperationInterceptorsIntegrationTest {
   }
 
   @Test
+  void aConfigPropertyNameMustBePascalCase() {
+    var type = CSharpProtocol.runtimeType("System.String");
+
+    // Keywords and the copy constructor's parameter are lowercase, so PascalCase excludes them.
+    for (String name : List.of("class", "source", "payloadKey", "_Key", "Payload-Key", "")) {
+      assertThrows(
+          IllegalArgumentException.class, () -> new ClientConfigProperty(name, type, null), name);
+    }
+  }
+
+  @Test
   void withoutContributionsTheClientAndConfigAreUnchanged() {
     String plain = generateClient(List.of(new PlainIntegration()));
 

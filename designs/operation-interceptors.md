@@ -91,6 +91,14 @@ Binding interceptors also run when a generated client is built on an injected
 `SmithyClientRuntime`, where `config.Interceptors` is not used, and users cannot
 remove them by editing `config.Interceptors`.
 
+### The operation schema in the context
+
+Every call's `SmithyContext` carries the binding's operation schema under
+`SmithyContextKeys.Operation` (`IOperationSchema`) when the binding has one, as
+generated bindings do. A client interceptor can then filter on the operation's
+traits or inspect its input members the way smithy-java's interceptors do,
+without its own schema lookup.
+
 ### Order
 
 With client interceptors C and binding interceptors B:
@@ -155,7 +163,9 @@ as before.
 `clientConfigProperties` adds properties to `{Service}ClientConfig`, copied by
 its copy constructor. A type carrying `SymbolProperties.IS_NULLABLE` is rendered
 nullable; otherwise the integration sets a default in
-`ClientConfigDefaultsSection`. Code generation fails when two integrations
+`ClientConfigDefaultsSection`. A name must start with an uppercase letter, which
+also rules out C# keywords and the copy constructor's `source` parameter. Code
+generation fails when two integrations
 declare the same name, when a name clashes with an endpoint parameter's
 property or a `SmithyClientConfig` member, or when an interceptor reads a
 config property no integration declares for the service.
@@ -186,7 +196,8 @@ to F# clients.
 ## Why the binding scope
 
 smithy-java registers interceptors per client and lets them filter on the
-operation. NSmithy keeps that scope and adds the binding scope, because:
+operation. NSmithy supports that too, through `SmithyContextKeys.Operation`, and
+adds the binding scope for interceptors an integration installs, because:
 
 - generated code creates a typed instance per operation, configured with member
   accessors and config values, with no per-call operation lookup;
@@ -206,6 +217,8 @@ The cost is a second scope with ordering rules, described above.
   `interceptors` parameter. The previous six-parameter constructor stays, with
   all parameters required, so libraries compiled against it keep working, and
   existing calls bind to it unchanged.
+- `SmithyContextKeys.Operation`: new key, set on every call whose binding has an
+  operation schema.
 - `CSharpIntegration.clientOperationInterceptors` and
   `clientConfigProperties`, with `ClientOperationInterceptor` and
   `ClientConfigProperty`: new, `@SmithyUnstableApi` like the rest of the

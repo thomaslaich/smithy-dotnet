@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using NSmithy.Core.Serde;
 using NSmithy.Http;
 
 namespace NSmithy.Client;
@@ -694,8 +695,9 @@ public sealed class SmithyClientRuntime(
         return SmithyHostPrefix.Apply(resolvedEndpoint, binding.HostPrefix(input));
     }
 
-    // Service/operation ids and names, resolved endpoint/URI, auth scheme, and attempt.
-    private const int ContextKeyCount = 8;
+    // Service/operation ids and names, operation schema, resolved endpoint/URI, auth scheme, and
+    // attempt.
+    private const int ContextKeyCount = 9;
 
     private SmithyContext CreateContext<TInput, TOutput>(
         SmithyOperationBinding<TInput, TOutput> binding
@@ -706,6 +708,11 @@ public sealed class SmithyClientRuntime(
         context.Set(SmithyContextKeys.ServiceName, binding.ServiceId.Name);
         context.Set(SmithyContextKeys.OperationId, binding.OperationId);
         context.Set(SmithyContextKeys.OperationName, binding.OperationId.Name);
+        if (binding.Operation is { } operation)
+        {
+            context.Set<IOperationSchema>(SmithyContextKeys.Operation, operation);
+        }
+
         if (endpoint is not null)
         {
             context.Set(SmithyContextKeys.Endpoint, endpoint);
