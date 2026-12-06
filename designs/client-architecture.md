@@ -180,18 +180,146 @@ exception that will propagate to the caller (a modeled error, a client
 exception, or a transport failure), so logging and metrics interceptors can
 observe outcomes. The signing, transmit, after-transmit, and
 before-deserialization hooks run once per attempt — each retry is re-signed —
-while the remaining hooks run once per execution. `ModifyBeforeSerialization`
-replaces the typed input, `OnBeforeRetryLoopAsync` replaces the serialized
-request that every attempt starts from, and `OnBeforeDeserializationAsync`
-replaces the response before error classification and deserialization.
+while the remaining hooks run once per execution. Interceptors must be safe for
+concurrent calls unless explicitly documented otherwise.
 
-Interceptors run in configured order through `OnBeforeTransmitAsync` and in
-reverse order from `OnAfterTransmit` on. Client interceptors come from `SmithyClientConfig.Interceptors`.
-An operation binding can carry its own interceptors, which generated code
-attaches for per-operation concerns; they run after the client's on the request
-side and before them on the response side. Interceptors must be safe for
-concurrent calls unless explicitly documented otherwise. See
-[operation-interceptors.md](operation-interceptors.md).
+### Replacing input, request, and response
+
+- `ModifyBeforeSerialization` runs once per call, after `OnBeforeExecution`, and
+  may replace the typed input. Each hook's result is checked before the next
+  hook runs: returning the value it was given is always allowed (including a
+  null input), and a replacement must be an instance of the operation's input
+  type. Anything else, including a null replacement, throws
+  `InvalidOperationException` naming the hook. Changing the input is
+  protocol-agnostic, where patching headers after serialization only works for
+  header-bound members.
+- `OnBeforeRetryLoopAsync` runs once per call, after serialization and before
+  the first attempt. Every attempt starts from the request it returns, so work
+  such as a body checksum happens once per call. The request is as serialized:
+  the URI may still be relative, and endpoint headers and User-Agent are added
+  per attempt. It runs before the runtime decides whether the body is
+  replayable, so a hook may replace the body.
+- `OnBeforeDeserializationAsync` runs per attempt, after `OnAfterTransmit` and
+  before error classification, and may replace the response. Error
+  classification, modeled error deserialization, the retry strategy, and output
+  deserialization all see the replacement. A null result throws
+  `InvalidOperationException`. A failure ends the call like a deserialization
+  failure and is not retried.
+
+The runtime owns a streamed response body until it hands the response to the
+protocol. When `OnAfterTransmit`, `OnBeforeDeserializationAsync`,
+`IsErrorResponse`, or `DeserializeErrorAsync` throws, or a response hook returns
+null, the runtime disposes the streamed body of the latest response. A hook that
+replaces a streamed body owns the original and wraps or disposes it.
+
+Streaming and event-stream operations go through the same path as unary ones,
+so the response hook covers them; for an event-stream response it sees the raw
+stream.
+
+### Client and operation interceptors
+
+Client interceptors come from `SmithyClientConfig.Interceptors` and run for
+every operation. Each call's context carries the operation's schema under
+`SmithyContextKeys.Operation` (`IOperationSchema`), so a client interceptor
+filters on the operation's traits or inspects its input members without a
+schema lookup of its own.
+
+An operation binding (`SmithyOperationBinding<TInput, TOutput>`) also carries
+interceptors, which a code generation integration attaches for concerns that
+only some operations have (see the codegen architecture's
+[operation interceptors](codegen-architecture.md#operation-interceptors)). A
+binding takes them as an optional trailing `interceptors` parameter and exposes
+them as `Interceptors`; a second constructor, with the six parameters before
+`interceptors` all required, keeps client libraries compiled without
+interceptors binding to the same entry point.
+
+A call's interceptors are the client's followed by the binding's. The binding
+merges them once per client array, in a `ConditionalWeakTable` keyed by that
+array, so a call allocates nothing even when one binding is shared by several
+runtimes, and the binding keeps no runtime's interceptors alive. A call with no
+interceptors at all takes the runtime's direct path.
+
+Interceptors run in that order on the request side and in reverse on the
+response side. With client interceptors C and binding interceptors B:
+
+| Stage | Runs | Order |
+| --- | --- | --- |
+| `OnBeforeExecution` | once | C, B |
+| `ModifyBeforeSerialization` | once | C, B |
+| `OnBeforeSerialization` | once | C, B |
+| serialize | once | |
+| `OnBeforeRetryLoopAsync` | once | C, B |
+| `OnBeforeSigningAsync` | per attempt | C, B |
+| sign | per attempt | |
+| `OnBeforeTransmitAsync` | per attempt | C, B |
+| transmit | per attempt | |
+| `OnAfterTransmit` | per attempt | B, C |
+| `OnBeforeDeserializationAsync` | per attempt | B, C |
+| classify error, deserialize | | |
+| `OnAfterDeserialization` | once | B, C |
+| `OnAfterExecution` | once | B, C |
+
+Within a stage, an operation interceptor sees the request after client
+interceptors have handled it, and sees the response before they do. Stages run
+in lifecycle order, so:
+
+- a client `OnBeforeSigningAsync` or `OnBeforeTransmitAsync` sees the request
+  before the operation's hook of the same stage changes it. Only a client
+  `OnBeforeTransmitAsync` sees signing's result, and no client hook sees the
+  final request after an operation's `OnBeforeTransmitAsync`.
+- `OnAfterTransmit` runs before any response replacement, so it sees the raw
+  response (as `DebugInterceptor` does). A replacement is seen by client
+  `OnBeforeDeserializationAsync` hooks, which run after the operation's, and by
+  the protocol.
+
+Operation interceptors are a scope of their own, rather than client
+interceptors that filter on the operation as in smithy-java, because:
+
+- generated code creates a typed instance per operation, configured with config
+  values and the operation schema, with no per-call operation lookup;
+- they run on clients built on an injected `SmithyClientRuntime`, where
+  `config.Interceptors` is not used;
+- users cannot drop them by editing `config.Interceptors`;
+- operations without them keep the direct path. Signed AWS calls leave the
+  direct path anyway, so this benefits non-AWS integrations.
+
+The cost is the second scope's ordering rules above.
+
+### Example: AWS flexible checksums
+
+Checksums (`@httpChecksum`) apply only to operations with the trait and touch
+the input, the request, and the response of a call. The AWS integration attaches
+a checksum interceptor to each such operation, configured with the client's
+`RequestChecksumCalculation` and `ResponseChecksumValidation` and the
+operation's schema:
+
+- `ModifyBeforeSerialization` defaults the algorithm and validation-mode
+  members on a copy of the input, and stores the per-call decision under a
+  private `ContextKey`.
+- `OnBeforeRetryLoopAsync` computes the checksum over a buffered body once and
+  adds the header, before signing.
+- `OnBeforeDeserializationAsync` reads the decision from the context, validates
+  a buffered body, or wraps a streamed one in a validating stream.
+- DynamoDB's `x-amz-crc32` uses only the response hook.
+
+### Open questions
+
+- **Retrying response-hook failures.** A checksum mismatch on a transient
+  corruption could be retried: pass the exception to the retry session's
+  `Classify` and let an `ISmithyRetryableError` opt in.
+- **Typed hooks.** Hooks take `object?` input and output. An operation
+  interceptor is generic in `TInput` and casts, which suffices for generated
+  code. A typed `IClientInterceptor<TInput, TOutput>` is possible.
+- **Input replacement and endpoint resolution.** Endpoint resolution, host
+  prefix expansion, and auth scheme selection run before the hooks and use the
+  original input, so `ModifyBeforeSerialization` must not change members those
+  depend on. Running them after the hook would change what `OnBeforeExecution`
+  observes.
+- **Per-attempt body changes.** A client interceptor that changes the body in
+  `OnBeforeSigningAsync` after `OnBeforeRetryLoopAsync` computed a checksum
+  invalidates it. An operation interceptor could recompute in its own
+  `OnBeforeSigningAsync`, which runs after the client's, at the cost of
+  per-attempt work.
 
 ## Endpoint Resolution
 
