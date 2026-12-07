@@ -39,19 +39,22 @@ server runtimes. It also sets the `SmithyGenerateMcp` MSBuild property, so the
 project's generated service definitions carry the JSON Schemas and prompts the
 adapter reads. A server that does not reference the package carries neither.
 
-When the service is generated in a project that does not reference
-`NSmithy.Server.Mcp` itself, such as a library the MCP host references, set
-the property there:
+The generated service definition implements an interface from
+`NSmithy.Server.Mcp`, so the project that generates the server must reference
+the package itself. When the server is generated in a library that the MCP
+host references, add the package to that library; its props turn on
+`SmithyGenerateMcp` there:
 
 ```xml title="Weather.Server.csproj"
-<PropertyGroup>
-  <SmithyGenerateMcp>true</SmithyGenerateMcp>
-</PropertyGroup>
+<ItemGroup>
+  <PackageReference Include="NSmithy.Server.Mcp" Version="NSMITHY_VERSION" />
+</ItemGroup>
 ```
 
-With your own `smithy-build.json` configuring `csharp-codegen` or
-`fsharp-codegen` per projection, set `"generateMcp": true` on the plugin
-instead. Registering a definition generated without it fails with an error
+The property also reaches a service that the project's `smithy-build.json`
+names, unless the file sets `generateMcp` itself. A file that configures
+`csharp-codegen` or `fsharp-codegen` in several projections keeps its own
+settings: set `"generateMcp": true` on the plugin there. Registering a definition generated without it fails with an error
 that names the setting.
 
 ## Register a generated service
