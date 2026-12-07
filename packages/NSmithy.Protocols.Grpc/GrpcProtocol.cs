@@ -614,7 +614,27 @@ public sealed class GrpcProtocol : IProtocol
         ThrowIfGrpcError(response.Trailer);
     }
 
-    private static async ValueTask<T> DeserializeSingleResponseAsync<T>(
+    private static ValueTask<T> DeserializeSingleResponseAsync<T>(
+        SmithyHttpClientResponse response,
+        ICodec<T> codec,
+        CancellationToken cancellationToken
+    )
+    {
+        if (response.Body is SmithyHttpBody.Bytes bytes)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            // No frame is no message; a zero-length frame is an all-default one.
+            return ValueTask.FromResult(
+                bytes.Content.Length == 0
+                    ? default!
+                    : codec.Deserialize(GrpcMessageFraming.ReadSingle(bytes.Content))
+            );
+        }
+
+        return DeserializeStreamedSingleResponseAsync(response, codec, cancellationToken);
+    }
+
+    private static async ValueTask<T> DeserializeStreamedSingleResponseAsync<T>(
         SmithyHttpClientResponse response,
         ICodec<T> codec,
         CancellationToken cancellationToken

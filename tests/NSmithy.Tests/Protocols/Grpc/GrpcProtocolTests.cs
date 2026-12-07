@@ -334,6 +334,39 @@ public sealed class GrpcProtocolTests
     }
 
     [Fact]
+    public async Task ABufferedResponseReadsLikeAStreamedOne()
+    {
+        var protocol = BuildProtocol();
+        var buffered = await ToClientResponseAsync(
+            protocol.SerializeResponse(new SayHelloOutput("hi"))
+        );
+        var streamed = new SmithyHttpClientResponse(
+            buffered.StatusCode,
+            null,
+            new MemoryStream(buffered.Content),
+            buffered.Headers,
+            buffered.ContentHeaders,
+            buffered.Trailer
+        );
+
+        Assert.Equal(new SayHelloOutput("hi"), await protocol.DeserializeResponseAsync(buffered));
+        Assert.Equal(new SayHelloOutput("hi"), await protocol.DeserializeResponseAsync(streamed));
+    }
+
+    [Fact]
+    public async Task ABufferedResponseHonorsCancellation()
+    {
+        var protocol = BuildProtocol();
+        var response = await ToClientResponseAsync(
+            protocol.SerializeResponse(new SayHelloOutput("hi"))
+        );
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            await protocol.DeserializeResponseAsync(response, new CancellationToken(true))
+        );
+    }
+
+    [Fact]
     public void ProtoCodecReturnsNullForUnrecognizedUnionCase()
     {
         // A peer (e.g. a newer Grpc.Net build) sends a union whose only field is a case number this

@@ -776,7 +776,23 @@ public abstract class RpcV2Protocol : IProtocol
         }
     }
 
-    private static async ValueTask<T> DeserializeSingleResponseAsync<T>(
+    private static ValueTask<T> DeserializeSingleResponseAsync<T>(
+        SmithyHttpClientResponse response,
+        Schema<T> schema,
+        ICodec<T> codec,
+        CancellationToken cancellationToken
+    )
+    {
+        if (response.Body is SmithyHttpBody.Bytes bytes)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(DeserializeSingle(bytes.Content, schema, codec));
+        }
+
+        return DeserializeStreamedSingleResponseAsync(response, schema, codec, cancellationToken);
+    }
+
+    private static async ValueTask<T> DeserializeStreamedSingleResponseAsync<T>(
         SmithyHttpClientResponse response,
         Schema<T> schema,
         ICodec<T> codec,
@@ -788,15 +804,25 @@ public abstract class RpcV2Protocol : IProtocol
         {
             using var stream = new MemoryStream();
             await body.CopyToAsync(stream, cancellationToken).ConfigureAwait(false);
-            var content = stream.GetBuffer().AsMemory(0, (int)stream.Length);
-            // An empty body is a structure with no members, whose required ones a client fills.
-            return content.Length == 0
-                ? schema.Resolved is IStructSchema<T> structure
-                    ? structure.BuildZeroValue()
-                    : default!
-                : codec.Deserialize(content);
+            return DeserializeSingle(
+                stream.GetBuffer().AsMemory(0, (int)stream.Length),
+                schema,
+                codec
+            );
         }
     }
+
+    // An empty body is a structure with no members, whose required ones a client fills.
+    private static T DeserializeSingle<T>(
+        ReadOnlyMemory<byte> content,
+        Schema<T> schema,
+        ICodec<T> codec
+    ) =>
+        content.Length == 0
+            ? schema.Resolved is IStructSchema<T> structure
+                ? structure.BuildZeroValue()
+                : default!
+            : codec.Deserialize(content);
 
     private static T? DeserializeEventMessage<T>(
         ICodec<T> codec,
