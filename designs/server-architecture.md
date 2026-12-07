@@ -151,7 +151,8 @@ faults, stay inside the binding and the catalog: an adapter names neither.
 The operation table carries only what every adapter needs. Metadata that one
 adapter needs is generated on request and found by that adapter on the
 definition. MCP is such an adapter: with `generateMcp` (MSBuild property
-`SmithyGenerateMcp`, which the `NSmithy.Server.Mcp` package turns on), the
+`SmithyGenerateMcp`, which the `NSmithy.Server.Mcp` package turns on in the
+project that references it), the
 generated definition also implements the adapter's `ISmithyMcpMetadata`,
 which holds the service's prompts and each unary operation's JSON Schemas:
 
@@ -162,15 +163,13 @@ public sealed class WeatherServiceDefinition : IServiceDefinition, ISmithyMcpMet
 
     public IReadOnlyList<ServicePromptDefinition> Prompts { get; } = [];
 
-    public OperationJsonSchemas? GetJsonSchemas(ShapeId operation)
-    {
-        if (operation == GetCitySchema.Schema.Id)
+    // A switch on the name compiles to a hash lookup; the full id guards it.
+    public OperationJsonSchemas? GetJsonSchemas(ShapeId operation) =>
+        operation.Name switch
         {
-            return GetCityJsonSchemas.Value;
-        }
-
-        return null;
-    }
+            "GetCity" when operation == GetCitySchema.Schema.Id => GetCityJsonSchemas.Value,
+            _ => null,
+        };
 
     // One nested class per operation, so its strings load on first use.
     private static class GetCityJsonSchemas { /* ... */ }

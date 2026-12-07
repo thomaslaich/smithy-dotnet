@@ -472,12 +472,12 @@ final class ServerGeneratorTest {
         containsIgnoringWhitespace(
             generated,
             """
-            public OperationJsonSchemas? GetJsonSchemas(ShapeId operation)
-            {
-                if (operation == global::Example.Example.Catalog.Schemas.NotifySchema.Schema.Id)
+            public OperationJsonSchemas? GetJsonSchemas(ShapeId operation) =>
+                operation.Name switch
                 {
-                    return NotifyJsonSchemas.Value;
-                }
+                    "Notify" when operation
+                        == global::Example.Example.Catalog.Schemas.NotifySchema.Schema.Id
+                        => NotifyJsonSchemas.Value,
             """),
         generated);
     assertTrue(generated.contains("private static class NotifyJsonSchemas"), generated);

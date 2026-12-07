@@ -159,28 +159,26 @@ public final class ServerGenerator implements Runnable {
       writer.putContext("operationJsonSchemas", RuntimeTypes.OPERATION_JSON_SCHEMAS);
       writer.putContext("shapeId", RuntimeTypes.SHAPE_ID);
       writer.putContext("unary", !unary.isEmpty());
+      // A switch on the name, which C# compiles to a hash lookup, with the full id as a guard.
       writer.putContext(
           "lookups",
           writer.consumer(w -> {
             for (OperationShape op : unary) {
               w.write(
-                  """
-                  if (operation == $L.Id)
-                  {
-                      return $L.Value;
-                  }
-                  """,
+                  "$L when operation == $L.Id => $L.Value,",
+                  CSharpNaming.formatString(op.getId().getName()),
                   SchemaGenerator.operationSchemaAccessor(w, context, op),
                   operationJsonSchemasClass(op));
             }
           }));
       writer.write(
           """
-          public ${operationJsonSchemas:T}? GetJsonSchemas(${shapeId:T} operation)${^unary} => null;${/unary}
-          ${?unary}{
-              ${lookups:C|}
-              return null;
-          }
+          public ${operationJsonSchemas:T}? GetJsonSchemas(${shapeId:T} operation) =>${^unary} null;${/unary}
+          ${?unary}    operation.Name switch
+              {
+                  ${lookups:C|}
+                  _ => null,
+              };
           ${/unary}\
           """);
     } finally {
