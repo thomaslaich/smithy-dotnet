@@ -15,9 +15,9 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 - **Codecs and validators share plans across operations.** Each codec factory, and the
   validator, plans a shape once and every codec it creates reuses the plan, so a client or server
-  no longer plans a shared shape once per operation. Binding a 60-operation restJson1 client
-  allocates 1.8 MB instead of 3.5 MB, and a second client of the same service takes 0.5 ms instead
-  of 1.6 ms. The new public `SchemaPlanCache<TPlan>` is the thread-safe cache behind it, for
+  no longer plans a shared shape once per operation. Constructing another client of a 60-operation
+  service allocates 1.8 MB instead of 3.5 MB on restJson1 and 0.7 MB instead of 3.0 MB on gRPC, and
+  is 2 to 6 times faster. The new public `SchemaPlanCache<TPlan>` is the thread-safe cache behind it, for
   custom codecs.
 
 ### Fixed

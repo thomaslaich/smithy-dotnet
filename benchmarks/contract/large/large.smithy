@@ -7,6 +7,7 @@ $version: "2"
 namespace nsmithy.bench.large
 
 use alloy.proto#grpc
+use alloy.proto#protoIndex
 use alloy.proto#protoWrapped
 use aws.protocols#restJson1
 use aws.protocols#restXml
@@ -92,6 +93,7 @@ service LargeService {
 @error("client")
 @httpError(403)
 structure AccessDeniedException {
+    @protoIndex(1)
     message: String
 }
 
@@ -99,37 +101,56 @@ structure AccessDeniedException {
 @httpError(429)
 @retryable(throttling: true)
 structure ThrottlingException {
+    @protoIndex(1)
     message: String
+
+    @protoIndex(2)
     retryAfterSeconds: Integer
 }
 
 @error("server")
 @httpError(500)
 structure InternalServerException {
+    @protoIndex(1)
     message: String
+
+    @protoIndex(2)
     requestId: String
 }
 
 @error("client")
 @httpError(404)
 structure ResourceNotFoundException {
+    @protoIndex(1)
     message: String
+
+    @protoIndex(2)
     resourceId: String
+
+    @protoIndex(3)
     resourceType: String
 }
 
 @error("client")
 @httpError(409)
 structure ConflictException {
+    @protoIndex(1)
     message: String
+
+    @protoIndex(2)
     resourceId: String
 }
 
 @error("client")
 @httpError(402)
 structure ServiceQuotaExceededException {
+    @protoIndex(1)
     message: String
+
+    @protoIndex(2)
     quotaCode: String
+
+    @protoIndex(3)
     serviceCode: String
 }
 
@@ -162,10 +183,12 @@ enum ResourceStatus {
 structure Tag {
     @required
     @length(min: 1, max: 128)
+    @protoIndex(1)
     key: String
 
     @required
     @length(max: 256)
+    @protoIndex(2)
     value: String
 }
 
@@ -184,20 +207,31 @@ list StringList {
 }
 
 union AttributeValue {
+    @protoIndex(1)
     s: String
+
+    @protoIndex(2)
     n: String
+
+    @protoIndex(3)
     b: Blob
+
+    @protoIndex(4)
     bool: Boolean
 
     @protoWrapped
+    @protoIndex(5)
     ss: StringList
 
     @protoWrapped
+    @protoIndex(6)
     l: AttributeValueList
 
     @protoWrapped
+    @protoIndex(7)
     m: AttributeMap
 
+    @protoIndex(8)
     null: Boolean
 }
 
@@ -212,9 +246,11 @@ map AttributeMap {
 
 structure Filter {
     @required
+    @protoIndex(1)
     name: String
 
     @required
+    @protoIndex(2)
     values: StringList
 }
 
@@ -223,70 +259,122 @@ list FilterList {
 }
 
 structure EncryptionSettings {
+    @protoIndex(1)
     enabled: Boolean
+
+    @protoIndex(2)
     kmsKeyId: Arn
+
+    @protoIndex(3)
     algorithm: String
 }
 
 structure NetworkSettings {
+    @protoIndex(1)
     subnetIds: StringList
+
+    @protoIndex(2)
     securityGroupIds: StringList
+
+    @protoIndex(3)
     publicAccess: Boolean
 }
 
 structure LoggingSettings {
+    @protoIndex(1)
     enabled: Boolean
+
+    @protoIndex(2)
     destination: Arn
+
+    @protoIndex(3)
     level: String
+
+    @protoIndex(4)
     retentionDays: Integer
 }
 
 structure CommonSettings {
+    @protoIndex(1)
     encryption: EncryptionSettings
+
+    @protoIndex(2)
     network: NetworkSettings
+
+    @protoIndex(3)
     logging: LoggingSettings
+
+    @protoIndex(4)
     attributes: AttributeMap
 }
 
 
 structure Widget {
     @required
+    @protoIndex(1)
     widgetId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     description: String
+
+    @protoIndex(6)
     createdAt: Timestamp
+
+    @protoIndex(7)
     updatedAt: Timestamp
+
+    @protoIndex(8)
     tags: TagList
+
+    @protoIndex(9)
     labels: TagMap
+
+    @protoIndex(10)
     settings: CommonSettings
+
+    @protoIndex(11)
     attributes: AttributeMap
+
+    @protoIndex(12)
     capacity: Integer
+
+    @protoIndex(13)
     sizeBytes: Long
 }
 
 structure WidgetSummary {
     @required
+    @protoIndex(1)
     widgetId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     createdAt: Timestamp
+
+    @protoIndex(6)
     tags: TagList
 }
 
@@ -299,21 +387,35 @@ list WidgetSummaryList {
 operation CreateWidget {
     input := {
         @required
+        @protoIndex(1)
         name: ResourceName
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
 
         @idempotencyToken
+        @protoIndex(8)
         clientToken: ClientToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         widget: Widget
     }
 
@@ -329,11 +431,13 @@ operation GetWidget {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         widgetId: ResourceId
     }
 
     output := {
         @required
+        @protoIndex(1)
         widget: Widget
     }
 
@@ -347,18 +451,31 @@ operation UpdateWidget {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         widgetId: ResourceId
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
     }
 
     output := {
         @required
+        @protoIndex(1)
         widget: Widget
     }
 
@@ -374,6 +491,7 @@ operation DeleteWidget {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         widgetId: ResourceId
     }
 
@@ -388,61 +506,94 @@ operation DeleteWidget {
 @http(method: "POST", uri: "/widgets/search")
 operation ListWidgets {
     input := {
+        @protoIndex(1)
         filters: FilterList
 
         @httpQuery("maxResults")
+        @protoIndex(2)
         maxResults: MaxResults
 
         @httpQuery("nextToken")
+        @protoIndex(3)
         nextToken: NextToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         items: WidgetSummaryList
 
+        @protoIndex(2)
         nextToken: NextToken
     }
 }
 
 structure Gadget {
     @required
+    @protoIndex(1)
     gadgetId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     description: String
+
+    @protoIndex(6)
     createdAt: Timestamp
+
+    @protoIndex(7)
     updatedAt: Timestamp
+
+    @protoIndex(8)
     tags: TagList
+
+    @protoIndex(9)
     labels: TagMap
+
+    @protoIndex(10)
     settings: CommonSettings
+
+    @protoIndex(11)
     attributes: AttributeMap
+
+    @protoIndex(12)
     capacity: Integer
+
+    @protoIndex(13)
     sizeBytes: Long
 }
 
 structure GadgetSummary {
     @required
+    @protoIndex(1)
     gadgetId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     createdAt: Timestamp
+
+    @protoIndex(6)
     tags: TagList
 }
 
@@ -455,21 +606,35 @@ list GadgetSummaryList {
 operation CreateGadget {
     input := {
         @required
+        @protoIndex(1)
         name: ResourceName
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
 
         @idempotencyToken
+        @protoIndex(8)
         clientToken: ClientToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         gadget: Gadget
     }
 
@@ -485,11 +650,13 @@ operation GetGadget {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         gadgetId: ResourceId
     }
 
     output := {
         @required
+        @protoIndex(1)
         gadget: Gadget
     }
 
@@ -503,18 +670,31 @@ operation UpdateGadget {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         gadgetId: ResourceId
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
     }
 
     output := {
         @required
+        @protoIndex(1)
         gadget: Gadget
     }
 
@@ -530,6 +710,7 @@ operation DeleteGadget {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         gadgetId: ResourceId
     }
 
@@ -544,61 +725,94 @@ operation DeleteGadget {
 @http(method: "POST", uri: "/gadgets/search")
 operation ListGadgets {
     input := {
+        @protoIndex(1)
         filters: FilterList
 
         @httpQuery("maxResults")
+        @protoIndex(2)
         maxResults: MaxResults
 
         @httpQuery("nextToken")
+        @protoIndex(3)
         nextToken: NextToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         items: GadgetSummaryList
 
+        @protoIndex(2)
         nextToken: NextToken
     }
 }
 
 structure Sprocket {
     @required
+    @protoIndex(1)
     sprocketId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     description: String
+
+    @protoIndex(6)
     createdAt: Timestamp
+
+    @protoIndex(7)
     updatedAt: Timestamp
+
+    @protoIndex(8)
     tags: TagList
+
+    @protoIndex(9)
     labels: TagMap
+
+    @protoIndex(10)
     settings: CommonSettings
+
+    @protoIndex(11)
     attributes: AttributeMap
+
+    @protoIndex(12)
     capacity: Integer
+
+    @protoIndex(13)
     sizeBytes: Long
 }
 
 structure SprocketSummary {
     @required
+    @protoIndex(1)
     sprocketId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     createdAt: Timestamp
+
+    @protoIndex(6)
     tags: TagList
 }
 
@@ -611,21 +825,35 @@ list SprocketSummaryList {
 operation CreateSprocket {
     input := {
         @required
+        @protoIndex(1)
         name: ResourceName
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
 
         @idempotencyToken
+        @protoIndex(8)
         clientToken: ClientToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         sprocket: Sprocket
     }
 
@@ -641,11 +869,13 @@ operation GetSprocket {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         sprocketId: ResourceId
     }
 
     output := {
         @required
+        @protoIndex(1)
         sprocket: Sprocket
     }
 
@@ -659,18 +889,31 @@ operation UpdateSprocket {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         sprocketId: ResourceId
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
     }
 
     output := {
         @required
+        @protoIndex(1)
         sprocket: Sprocket
     }
 
@@ -686,6 +929,7 @@ operation DeleteSprocket {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         sprocketId: ResourceId
     }
 
@@ -700,61 +944,94 @@ operation DeleteSprocket {
 @http(method: "POST", uri: "/sprockets/search")
 operation ListSprockets {
     input := {
+        @protoIndex(1)
         filters: FilterList
 
         @httpQuery("maxResults")
+        @protoIndex(2)
         maxResults: MaxResults
 
         @httpQuery("nextToken")
+        @protoIndex(3)
         nextToken: NextToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         items: SprocketSummaryList
 
+        @protoIndex(2)
         nextToken: NextToken
     }
 }
 
 structure Bucket {
     @required
+    @protoIndex(1)
     bucketId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     description: String
+
+    @protoIndex(6)
     createdAt: Timestamp
+
+    @protoIndex(7)
     updatedAt: Timestamp
+
+    @protoIndex(8)
     tags: TagList
+
+    @protoIndex(9)
     labels: TagMap
+
+    @protoIndex(10)
     settings: CommonSettings
+
+    @protoIndex(11)
     attributes: AttributeMap
+
+    @protoIndex(12)
     capacity: Integer
+
+    @protoIndex(13)
     sizeBytes: Long
 }
 
 structure BucketSummary {
     @required
+    @protoIndex(1)
     bucketId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     createdAt: Timestamp
+
+    @protoIndex(6)
     tags: TagList
 }
 
@@ -767,21 +1044,35 @@ list BucketSummaryList {
 operation CreateBucket {
     input := {
         @required
+        @protoIndex(1)
         name: ResourceName
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
 
         @idempotencyToken
+        @protoIndex(8)
         clientToken: ClientToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         bucket: Bucket
     }
 
@@ -797,11 +1088,13 @@ operation GetBucket {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         bucketId: ResourceId
     }
 
     output := {
         @required
+        @protoIndex(1)
         bucket: Bucket
     }
 
@@ -815,18 +1108,31 @@ operation UpdateBucket {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         bucketId: ResourceId
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
     }
 
     output := {
         @required
+        @protoIndex(1)
         bucket: Bucket
     }
 
@@ -842,6 +1148,7 @@ operation DeleteBucket {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         bucketId: ResourceId
     }
 
@@ -856,61 +1163,94 @@ operation DeleteBucket {
 @http(method: "POST", uri: "/buckets/search")
 operation ListBuckets {
     input := {
+        @protoIndex(1)
         filters: FilterList
 
         @httpQuery("maxResults")
+        @protoIndex(2)
         maxResults: MaxResults
 
         @httpQuery("nextToken")
+        @protoIndex(3)
         nextToken: NextToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         items: BucketSummaryList
 
+        @protoIndex(2)
         nextToken: NextToken
     }
 }
 
 structure Pipeline {
     @required
+    @protoIndex(1)
     pipelineId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     description: String
+
+    @protoIndex(6)
     createdAt: Timestamp
+
+    @protoIndex(7)
     updatedAt: Timestamp
+
+    @protoIndex(8)
     tags: TagList
+
+    @protoIndex(9)
     labels: TagMap
+
+    @protoIndex(10)
     settings: CommonSettings
+
+    @protoIndex(11)
     attributes: AttributeMap
+
+    @protoIndex(12)
     capacity: Integer
+
+    @protoIndex(13)
     sizeBytes: Long
 }
 
 structure PipelineSummary {
     @required
+    @protoIndex(1)
     pipelineId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     createdAt: Timestamp
+
+    @protoIndex(6)
     tags: TagList
 }
 
@@ -923,21 +1263,35 @@ list PipelineSummaryList {
 operation CreatePipeline {
     input := {
         @required
+        @protoIndex(1)
         name: ResourceName
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
 
         @idempotencyToken
+        @protoIndex(8)
         clientToken: ClientToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         pipeline: Pipeline
     }
 
@@ -953,11 +1307,13 @@ operation GetPipeline {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         pipelineId: ResourceId
     }
 
     output := {
         @required
+        @protoIndex(1)
         pipeline: Pipeline
     }
 
@@ -971,18 +1327,31 @@ operation UpdatePipeline {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         pipelineId: ResourceId
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
     }
 
     output := {
         @required
+        @protoIndex(1)
         pipeline: Pipeline
     }
 
@@ -998,6 +1367,7 @@ operation DeletePipeline {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         pipelineId: ResourceId
     }
 
@@ -1012,61 +1382,94 @@ operation DeletePipeline {
 @http(method: "POST", uri: "/pipelines/search")
 operation ListPipelines {
     input := {
+        @protoIndex(1)
         filters: FilterList
 
         @httpQuery("maxResults")
+        @protoIndex(2)
         maxResults: MaxResults
 
         @httpQuery("nextToken")
+        @protoIndex(3)
         nextToken: NextToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         items: PipelineSummaryList
 
+        @protoIndex(2)
         nextToken: NextToken
     }
 }
 
 structure Cluster {
     @required
+    @protoIndex(1)
     clusterId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     description: String
+
+    @protoIndex(6)
     createdAt: Timestamp
+
+    @protoIndex(7)
     updatedAt: Timestamp
+
+    @protoIndex(8)
     tags: TagList
+
+    @protoIndex(9)
     labels: TagMap
+
+    @protoIndex(10)
     settings: CommonSettings
+
+    @protoIndex(11)
     attributes: AttributeMap
+
+    @protoIndex(12)
     capacity: Integer
+
+    @protoIndex(13)
     sizeBytes: Long
 }
 
 structure ClusterSummary {
     @required
+    @protoIndex(1)
     clusterId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     createdAt: Timestamp
+
+    @protoIndex(6)
     tags: TagList
 }
 
@@ -1079,21 +1482,35 @@ list ClusterSummaryList {
 operation CreateCluster {
     input := {
         @required
+        @protoIndex(1)
         name: ResourceName
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
 
         @idempotencyToken
+        @protoIndex(8)
         clientToken: ClientToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         cluster: Cluster
     }
 
@@ -1109,11 +1526,13 @@ operation GetCluster {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         clusterId: ResourceId
     }
 
     output := {
         @required
+        @protoIndex(1)
         cluster: Cluster
     }
 
@@ -1127,18 +1546,31 @@ operation UpdateCluster {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         clusterId: ResourceId
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
     }
 
     output := {
         @required
+        @protoIndex(1)
         cluster: Cluster
     }
 
@@ -1154,6 +1586,7 @@ operation DeleteCluster {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         clusterId: ResourceId
     }
 
@@ -1168,61 +1601,94 @@ operation DeleteCluster {
 @http(method: "POST", uri: "/clusters/search")
 operation ListClusters {
     input := {
+        @protoIndex(1)
         filters: FilterList
 
         @httpQuery("maxResults")
+        @protoIndex(2)
         maxResults: MaxResults
 
         @httpQuery("nextToken")
+        @protoIndex(3)
         nextToken: NextToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         items: ClusterSummaryList
 
+        @protoIndex(2)
         nextToken: NextToken
     }
 }
 
 structure Volume {
     @required
+    @protoIndex(1)
     volumeId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     description: String
+
+    @protoIndex(6)
     createdAt: Timestamp
+
+    @protoIndex(7)
     updatedAt: Timestamp
+
+    @protoIndex(8)
     tags: TagList
+
+    @protoIndex(9)
     labels: TagMap
+
+    @protoIndex(10)
     settings: CommonSettings
+
+    @protoIndex(11)
     attributes: AttributeMap
+
+    @protoIndex(12)
     capacity: Integer
+
+    @protoIndex(13)
     sizeBytes: Long
 }
 
 structure VolumeSummary {
     @required
+    @protoIndex(1)
     volumeId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     createdAt: Timestamp
+
+    @protoIndex(6)
     tags: TagList
 }
 
@@ -1235,21 +1701,35 @@ list VolumeSummaryList {
 operation CreateVolume {
     input := {
         @required
+        @protoIndex(1)
         name: ResourceName
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
 
         @idempotencyToken
+        @protoIndex(8)
         clientToken: ClientToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         volume: Volume
     }
 
@@ -1265,11 +1745,13 @@ operation GetVolume {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         volumeId: ResourceId
     }
 
     output := {
         @required
+        @protoIndex(1)
         volume: Volume
     }
 
@@ -1283,18 +1765,31 @@ operation UpdateVolume {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         volumeId: ResourceId
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
     }
 
     output := {
         @required
+        @protoIndex(1)
         volume: Volume
     }
 
@@ -1310,6 +1805,7 @@ operation DeleteVolume {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         volumeId: ResourceId
     }
 
@@ -1324,61 +1820,94 @@ operation DeleteVolume {
 @http(method: "POST", uri: "/volumes/search")
 operation ListVolumes {
     input := {
+        @protoIndex(1)
         filters: FilterList
 
         @httpQuery("maxResults")
+        @protoIndex(2)
         maxResults: MaxResults
 
         @httpQuery("nextToken")
+        @protoIndex(3)
         nextToken: NextToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         items: VolumeSummaryList
 
+        @protoIndex(2)
         nextToken: NextToken
     }
 }
 
 structure Snapshot {
     @required
+    @protoIndex(1)
     snapshotId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     description: String
+
+    @protoIndex(6)
     createdAt: Timestamp
+
+    @protoIndex(7)
     updatedAt: Timestamp
+
+    @protoIndex(8)
     tags: TagList
+
+    @protoIndex(9)
     labels: TagMap
+
+    @protoIndex(10)
     settings: CommonSettings
+
+    @protoIndex(11)
     attributes: AttributeMap
+
+    @protoIndex(12)
     capacity: Integer
+
+    @protoIndex(13)
     sizeBytes: Long
 }
 
 structure SnapshotSummary {
     @required
+    @protoIndex(1)
     snapshotId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     createdAt: Timestamp
+
+    @protoIndex(6)
     tags: TagList
 }
 
@@ -1391,21 +1920,35 @@ list SnapshotSummaryList {
 operation CreateSnapshot {
     input := {
         @required
+        @protoIndex(1)
         name: ResourceName
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
 
         @idempotencyToken
+        @protoIndex(8)
         clientToken: ClientToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         snapshot: Snapshot
     }
 
@@ -1421,11 +1964,13 @@ operation GetSnapshot {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         snapshotId: ResourceId
     }
 
     output := {
         @required
+        @protoIndex(1)
         snapshot: Snapshot
     }
 
@@ -1439,18 +1984,31 @@ operation UpdateSnapshot {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         snapshotId: ResourceId
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
     }
 
     output := {
         @required
+        @protoIndex(1)
         snapshot: Snapshot
     }
 
@@ -1466,6 +2024,7 @@ operation DeleteSnapshot {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         snapshotId: ResourceId
     }
 
@@ -1480,61 +2039,94 @@ operation DeleteSnapshot {
 @http(method: "POST", uri: "/snapshots/search")
 operation ListSnapshots {
     input := {
+        @protoIndex(1)
         filters: FilterList
 
         @httpQuery("maxResults")
+        @protoIndex(2)
         maxResults: MaxResults
 
         @httpQuery("nextToken")
+        @protoIndex(3)
         nextToken: NextToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         items: SnapshotSummaryList
 
+        @protoIndex(2)
         nextToken: NextToken
     }
 }
 
 structure Function {
     @required
+    @protoIndex(1)
     functionId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     description: String
+
+    @protoIndex(6)
     createdAt: Timestamp
+
+    @protoIndex(7)
     updatedAt: Timestamp
+
+    @protoIndex(8)
     tags: TagList
+
+    @protoIndex(9)
     labels: TagMap
+
+    @protoIndex(10)
     settings: CommonSettings
+
+    @protoIndex(11)
     attributes: AttributeMap
+
+    @protoIndex(12)
     capacity: Integer
+
+    @protoIndex(13)
     sizeBytes: Long
 }
 
 structure FunctionSummary {
     @required
+    @protoIndex(1)
     functionId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     createdAt: Timestamp
+
+    @protoIndex(6)
     tags: TagList
 }
 
@@ -1547,21 +2139,35 @@ list FunctionSummaryList {
 operation CreateFunction {
     input := {
         @required
+        @protoIndex(1)
         name: ResourceName
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
 
         @idempotencyToken
+        @protoIndex(8)
         clientToken: ClientToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         function: Function
     }
 
@@ -1577,11 +2183,13 @@ operation GetFunction {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         functionId: ResourceId
     }
 
     output := {
         @required
+        @protoIndex(1)
         function: Function
     }
 
@@ -1595,18 +2203,31 @@ operation UpdateFunction {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         functionId: ResourceId
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
     }
 
     output := {
         @required
+        @protoIndex(1)
         function: Function
     }
 
@@ -1622,6 +2243,7 @@ operation DeleteFunction {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         functionId: ResourceId
     }
 
@@ -1636,61 +2258,94 @@ operation DeleteFunction {
 @http(method: "POST", uri: "/functions/search")
 operation ListFunctions {
     input := {
+        @protoIndex(1)
         filters: FilterList
 
         @httpQuery("maxResults")
+        @protoIndex(2)
         maxResults: MaxResults
 
         @httpQuery("nextToken")
+        @protoIndex(3)
         nextToken: NextToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         items: FunctionSummaryList
 
+        @protoIndex(2)
         nextToken: NextToken
     }
 }
 
 structure Queue {
     @required
+    @protoIndex(1)
     queueId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     description: String
+
+    @protoIndex(6)
     createdAt: Timestamp
+
+    @protoIndex(7)
     updatedAt: Timestamp
+
+    @protoIndex(8)
     tags: TagList
+
+    @protoIndex(9)
     labels: TagMap
+
+    @protoIndex(10)
     settings: CommonSettings
+
+    @protoIndex(11)
     attributes: AttributeMap
+
+    @protoIndex(12)
     capacity: Integer
+
+    @protoIndex(13)
     sizeBytes: Long
 }
 
 structure QueueSummary {
     @required
+    @protoIndex(1)
     queueId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     createdAt: Timestamp
+
+    @protoIndex(6)
     tags: TagList
 }
 
@@ -1703,21 +2358,35 @@ list QueueSummaryList {
 operation CreateQueue {
     input := {
         @required
+        @protoIndex(1)
         name: ResourceName
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
 
         @idempotencyToken
+        @protoIndex(8)
         clientToken: ClientToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         queue: Queue
     }
 
@@ -1733,11 +2402,13 @@ operation GetQueue {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         queueId: ResourceId
     }
 
     output := {
         @required
+        @protoIndex(1)
         queue: Queue
     }
 
@@ -1751,18 +2422,31 @@ operation UpdateQueue {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         queueId: ResourceId
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
     }
 
     output := {
         @required
+        @protoIndex(1)
         queue: Queue
     }
 
@@ -1778,6 +2462,7 @@ operation DeleteQueue {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         queueId: ResourceId
     }
 
@@ -1792,61 +2477,94 @@ operation DeleteQueue {
 @http(method: "POST", uri: "/queues/search")
 operation ListQueues {
     input := {
+        @protoIndex(1)
         filters: FilterList
 
         @httpQuery("maxResults")
+        @protoIndex(2)
         maxResults: MaxResults
 
         @httpQuery("nextToken")
+        @protoIndex(3)
         nextToken: NextToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         items: QueueSummaryList
 
+        @protoIndex(2)
         nextToken: NextToken
     }
 }
 
 structure Topic {
     @required
+    @protoIndex(1)
     topicId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     description: String
+
+    @protoIndex(6)
     createdAt: Timestamp
+
+    @protoIndex(7)
     updatedAt: Timestamp
+
+    @protoIndex(8)
     tags: TagList
+
+    @protoIndex(9)
     labels: TagMap
+
+    @protoIndex(10)
     settings: CommonSettings
+
+    @protoIndex(11)
     attributes: AttributeMap
+
+    @protoIndex(12)
     capacity: Integer
+
+    @protoIndex(13)
     sizeBytes: Long
 }
 
 structure TopicSummary {
     @required
+    @protoIndex(1)
     topicId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     createdAt: Timestamp
+
+    @protoIndex(6)
     tags: TagList
 }
 
@@ -1859,21 +2577,35 @@ list TopicSummaryList {
 operation CreateTopic {
     input := {
         @required
+        @protoIndex(1)
         name: ResourceName
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
 
         @idempotencyToken
+        @protoIndex(8)
         clientToken: ClientToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         topic: Topic
     }
 
@@ -1889,11 +2621,13 @@ operation GetTopic {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         topicId: ResourceId
     }
 
     output := {
         @required
+        @protoIndex(1)
         topic: Topic
     }
 
@@ -1907,18 +2641,31 @@ operation UpdateTopic {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         topicId: ResourceId
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
     }
 
     output := {
         @required
+        @protoIndex(1)
         topic: Topic
     }
 
@@ -1934,6 +2681,7 @@ operation DeleteTopic {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         topicId: ResourceId
     }
 
@@ -1948,61 +2696,94 @@ operation DeleteTopic {
 @http(method: "POST", uri: "/topics/search")
 operation ListTopics {
     input := {
+        @protoIndex(1)
         filters: FilterList
 
         @httpQuery("maxResults")
+        @protoIndex(2)
         maxResults: MaxResults
 
         @httpQuery("nextToken")
+        @protoIndex(3)
         nextToken: NextToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         items: TopicSummaryList
 
+        @protoIndex(2)
         nextToken: NextToken
     }
 }
 
 structure Stream {
     @required
+    @protoIndex(1)
     streamId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     description: String
+
+    @protoIndex(6)
     createdAt: Timestamp
+
+    @protoIndex(7)
     updatedAt: Timestamp
+
+    @protoIndex(8)
     tags: TagList
+
+    @protoIndex(9)
     labels: TagMap
+
+    @protoIndex(10)
     settings: CommonSettings
+
+    @protoIndex(11)
     attributes: AttributeMap
+
+    @protoIndex(12)
     capacity: Integer
+
+    @protoIndex(13)
     sizeBytes: Long
 }
 
 structure StreamSummary {
     @required
+    @protoIndex(1)
     streamId: ResourceId
 
     @required
+    @protoIndex(2)
     arn: Arn
 
     @required
+    @protoIndex(3)
     name: ResourceName
 
     @required
+    @protoIndex(4)
     status: ResourceStatus
 
+    @protoIndex(5)
     createdAt: Timestamp
+
+    @protoIndex(6)
     tags: TagList
 }
 
@@ -2015,21 +2796,35 @@ list StreamSummaryList {
 operation CreateStream {
     input := {
         @required
+        @protoIndex(1)
         name: ResourceName
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
 
         @idempotencyToken
+        @protoIndex(8)
         clientToken: ClientToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         stream: Stream
     }
 
@@ -2045,11 +2840,13 @@ operation GetStream {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         streamId: ResourceId
     }
 
     output := {
         @required
+        @protoIndex(1)
         stream: Stream
     }
 
@@ -2063,18 +2860,31 @@ operation UpdateStream {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         streamId: ResourceId
 
+        @protoIndex(2)
         description: String
+
+        @protoIndex(3)
         tags: TagList
+
+        @protoIndex(4)
         labels: TagMap
+
+        @protoIndex(5)
         settings: CommonSettings
+
+        @protoIndex(6)
         attributes: AttributeMap
+
+        @protoIndex(7)
         capacity: Integer
     }
 
     output := {
         @required
+        @protoIndex(1)
         stream: Stream
     }
 
@@ -2090,6 +2900,7 @@ operation DeleteStream {
     input := {
         @required
         @httpLabel
+        @protoIndex(1)
         streamId: ResourceId
     }
 
@@ -2104,19 +2915,24 @@ operation DeleteStream {
 @http(method: "POST", uri: "/streams/search")
 operation ListStreams {
     input := {
+        @protoIndex(1)
         filters: FilterList
 
         @httpQuery("maxResults")
+        @protoIndex(2)
         maxResults: MaxResults
 
         @httpQuery("nextToken")
+        @protoIndex(3)
         nextToken: NextToken
     }
 
     output := {
         @required
+        @protoIndex(1)
         items: StreamSummaryList
 
+        @protoIndex(2)
         nextToken: NextToken
     }
 }
