@@ -117,9 +117,12 @@ internal sealed class XmlPlans
             )
         );
 
-    /// <summary>The plan for a structure that excludes every member <paramref name="include"/> rejects.</summary>
+    /// <summary>
+    /// The plan for a structure that excludes every member <paramref name="include"/> rejects. Only
+    /// the source plan is built under the cache's lock; the projection's mask is computed after.
+    /// </summary>
     public XmlShapePlan ForProjection(Schema source, Func<string, bool> include) =>
-        plans.Build(() => ForTarget(source)!.Project(include));
+        plans.Build(() => ForTarget(source)!).Project(include);
 
     /// <summary>
     /// The plan for a member's target, or null when the target is a simple shape. Called inside a

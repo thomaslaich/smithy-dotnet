@@ -59,19 +59,24 @@ public sealed class CodecFactoryTests
     {
         // Codecs of one factory share plans, and clients are constructed concurrently: every codec
         // must see a recursive shape's plan whole, never one another thread is still building.
-        var factory = new JsonCodecFactory(honorJsonNameTrait: false);
         var input = new JsonFixtures.TreeNode(
             "root",
             [new JsonFixtures.TreeNode("leaf", [new JsonFixtures.TreeNode("deep")])]
         );
-        var expected = factory.FromSchema(JsonSchemas.TreeNodeSchema.Schema).SerializeText(input);
-
-        var payloads = new string[64][];
-        Parallel.For(
-            0,
-            payloads.Length,
-            index =>
+        // From a factory of its own, so the factory under test starts with no plans and its
+        // workers race to build them.
+        var expected = new JsonCodecFactory(honorJsonNameTrait: false)
+            .FromSchema(JsonSchemas.TreeNodeSchema.Schema)
+            .SerializeText(input);
+        var factory = new JsonCodecFactory(honorJsonNameTrait: false);
+        // Dedicated threads, so every worker is running when the barrier releases them.
+        var payloads = new string[Math.Clamp(Environment.ProcessorCount, 4, 16)][];
+        using var start = new Barrier(payloads.Length);
+        var workers = Enumerable
+            .Range(0, payloads.Length)
+            .Select(index => new Thread(() =>
             {
+                start.SignalAndWait();
                 var json = factory.FromSchema(JsonSchemas.TreeNodeSchema.Schema);
                 var cbor = CborCodecFactory.Default.FromSchema(JsonSchemas.TreeNodeSchema.Schema);
                 var xml = XmlCodecFactory.Default.FromSchema(JsonSchemas.TreeNodeSchema.Schema);
@@ -81,8 +86,10 @@ public sealed class CodecFactoryTests
                     json.SerializeText(cbor.Deserialize(cbor.Serialize(input))),
                     json.SerializeText(xml.Deserialize(xml.Serialize(input))),
                 ];
-            }
-        );
+            }))
+            .ToList();
+        workers.ForEach(worker => worker.Start());
+        workers.ForEach(worker => worker.Join());
 
         Assert.All(
             payloads.SelectMany(payload => payload),

@@ -48,16 +48,17 @@ internal sealed class CborShapePlan(ShapeKind kind, bool sparse)
 
     public int IndexOf(string name) => indexes.TryGetValue(name, out var index) ? index : -1;
 
-    /// <summary>A copy that excludes every member <paramref name="include"/> rejects.</summary>
-    public CborShapePlan Project(Func<string, bool> include)
-    {
-        var projected = new CborShapePlan(Kind, Sparse)
+    /// <summary>
+    /// A copy that excludes every member <paramref name="include"/> rejects. It shares this plan's
+    /// members and their index; only the exclusion mask is its own.
+    /// </summary>
+    public CborShapePlan Project(Func<string, bool> include) =>
+        new(Kind, Sparse)
         {
+            Members = Members,
+            indexes = indexes,
             Excluded = [.. Members.Select(member => !include(member.Name))],
         };
-        projected.SetMembers(Members);
-        return projected;
-    }
 }
 
 /// <summary>
@@ -83,9 +84,12 @@ internal sealed class CborPlans
             }
         );
 
-    /// <summary>The plan for a structure that excludes every member <paramref name="include"/> rejects.</summary>
+    /// <summary>
+    /// The plan for a structure that excludes every member <paramref name="include"/> rejects. Only
+    /// the source plan is built under the cache's lock; the projection's mask is computed after.
+    /// </summary>
     public CborShapePlan ForProjection(Schema source, Func<string, bool> include) =>
-        plans.Build(() => ForTarget(source)!.Project(include));
+        plans.Build(() => ForTarget(source)!).Project(include);
 
     /// <summary>
     /// The plan for a member's target, or null when the target is a simple shape. Called inside a
