@@ -5,6 +5,8 @@ namespace NSmithy.Core.Serde;
 // Codecs serialize Smithy shapes to and from the wire. The wire is always bytes;
 // text formats (JSON, XML) encode to UTF-8 internally. A string view, when useful
 // for debugging or tests, belongs in a format-specific convenience extension.
+// Reads take ReadOnlyMemory<byte> so a caller can pass a slice or pooled buffer;
+// memory rather than a span because CborReader holds its input as memory.
 public interface ICodec<TValue>
 {
     byte[] Serialize(TValue value);
@@ -12,7 +14,14 @@ public interface ICodec<TValue>
     void Serialize(TValue value, IBufferWriter<byte> destination) =>
         destination.Write(Serialize(value));
 
-    TValue Deserialize(byte[] payload);
+    /// <summary>Reads one value from <paramref name="payload"/>, which holds exactly that value.</summary>
+    TValue Deserialize(ReadOnlyMemory<byte> payload);
+
+    sealed TValue Deserialize(byte[] payload)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        return Deserialize(payload.AsMemory());
+    }
 }
 
 /// <summary>
@@ -84,5 +93,12 @@ public interface IProjectionCodec<TValue, in TBuilder>
     void Serialize(TValue value, IBufferWriter<byte> destination) =>
         destination.Write(Serialize(value));
 
-    void ReadInto(byte[] payload, TBuilder builder);
+    /// <summary>Reads the projected members in <paramref name="payload"/> into <paramref name="builder"/>.</summary>
+    void ReadInto(ReadOnlyMemory<byte> payload, TBuilder builder);
+
+    sealed void ReadInto(byte[] payload, TBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        ReadInto(payload.AsMemory(), builder);
+    }
 }

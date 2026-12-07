@@ -68,6 +68,7 @@ public sealed class BufferWriterSerializationTests
     {
         public byte[] Serialize(string value) => System.Text.Encoding.UTF8.GetBytes(value);
 
-        public string Deserialize(byte[] payload) => System.Text.Encoding.UTF8.GetString(payload);
+        public string Deserialize(ReadOnlyMemory<byte> payload) =>
+            System.Text.Encoding.UTF8.GetString(payload.Span);
     }
 }

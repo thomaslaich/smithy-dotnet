@@ -66,9 +66,8 @@ internal sealed class CompiledProtoCodec<T> : ICodec<T>
         schema.Write(MemberIndex.Root, value, ref serializer);
     }
 
-    public T Deserialize(byte[] payload)
+    public T Deserialize(ReadOnlyMemory<byte> payload)
     {
-        ArgumentNullException.ThrowIfNull(payload);
         var deserializer = new ProtoShapeDeserializer(
             payload,
             new ProtoOccurrence(0, payload.Length, WireType.Len),

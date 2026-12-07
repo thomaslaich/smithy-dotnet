@@ -606,7 +606,7 @@ public static class RestProtocol
             )
             {
                 var value = codec.Deserialize(
-                    EventStreamEvents.ReadPayload(message, payloadContentType).ToArray()
+                    EventStreamEvents.ReadPayload(message, payloadContentType)
                 );
                 if (value is not null)
                 {
