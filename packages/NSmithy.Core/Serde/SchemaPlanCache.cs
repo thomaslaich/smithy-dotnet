@@ -27,7 +27,10 @@ public sealed class SchemaPlanCache<TPlan>(Action<IReadOnlyList<TPlan>>? complet
     where TPlan : class
 {
     private readonly Lock gate = new();
-    private readonly ConditionalWeakTable<Schema, TPlan> plans = [];
+
+    // Values are held as object: the table's value type must keep a parameterless constructor for
+    // trimming, which a plan type need not have.
+    private readonly ConditionalWeakTable<Schema, object> plans = [];
     private readonly List<KeyValuePair<Schema, TPlan>> added = [];
     private int depth;
     private bool completing;
@@ -96,7 +99,14 @@ public sealed class SchemaPlanCache<TPlan>(Action<IReadOnlyList<TPlan>>? complet
     {
         ArgumentNullException.ThrowIfNull(schema);
         EnsureBuilding();
-        return plans.TryGetValue(schema.Resolved, out plan);
+        if (plans.TryGetValue(schema.Resolved, out var cached))
+        {
+            plan = (TPlan)cached;
+            return true;
+        }
+
+        plan = null;
+        return false;
     }
 
     /// <summary>
