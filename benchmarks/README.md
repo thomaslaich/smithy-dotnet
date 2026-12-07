@@ -48,7 +48,7 @@ validate by hand so they do the same work.
 `contract/large/large.smithy` is the construction suite's model: a synthetic
 AWS-sized service, 12 resources with five operations each over shared tags,
 settings, a recursive attribute value, and service-wide errors. It serves
-restJson1, rpcv2Cbor and restXml. `ConstructionBenchmarks` measures steady
+restJson1, rpcv2Cbor, restXml and gRPC. `ConstructionBenchmarks` measures steady
 state, a process that has built the same client before;
 `--first-construction` runs each first construction in a fresh process.
 

@@ -6,6 +6,8 @@ $version: "2"
 // server is measured; no request is sent.
 namespace nsmithy.bench.large
 
+use alloy.proto#grpc
+use alloy.proto#protoWrapped
 use aws.protocols#restJson1
 use aws.protocols#restXml
 use smithy.framework#ValidationException
@@ -14,6 +16,7 @@ use smithy.protocols#rpcv2Cbor
 @restJson1
 @restXml
 @rpcv2Cbor
+@grpc
 service LargeService {
     version: "2026-12-07"
     operations: [
@@ -185,9 +188,16 @@ union AttributeValue {
     n: String
     b: Blob
     bool: Boolean
+
+    @protoWrapped
     ss: StringList
+
+    @protoWrapped
     l: AttributeValueList
+
+    @protoWrapped
     m: AttributeMap
+
     null: Boolean
 }
 

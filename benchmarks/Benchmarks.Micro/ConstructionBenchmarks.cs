@@ -2,6 +2,7 @@ using System.Diagnostics;
 using BenchmarkDotNet.Attributes;
 using Nsmithy.Bench.Large;
 using NSmithy.Http;
+using NSmithy.Protocols.Grpc;
 using NSmithy.Protocols.RestJson;
 using NSmithy.Protocols.RestXml;
 using NSmithy.Protocols.RpcV2Cbor;
@@ -11,7 +12,7 @@ namespace Bench.Micro;
 /// <summary>
 /// The construction suite: what binding every operation of a large service costs, for a client
 /// constructor and a server's mapping. The model is <c>contract/large</c>, 60 operations over
-/// shared shapes. No request is sent.
+/// shared shapes, served as restJson1, rpcv2Cbor, restXml and gRPC. No request is sent.
 /// </summary>
 /// <remarks>
 /// These rows measure steady state: every iteration constructs another client in a process that
@@ -24,7 +25,7 @@ public class ConstructionBenchmarks : IDisposable
     private LargeServiceClientConfig config = null!;
     private IProtocol protocol = null!;
 
-    [Params("rest-json", "rpcv2-cbor", "rest-xml")]
+    [Params("rest-json", "rpcv2-cbor", "rest-xml", "grpc")]
     public string Protocol { get; set; } = "rest-json";
 
     [GlobalSetup]
@@ -62,6 +63,7 @@ internal static class Construction
             "rest-json" => new RestJson1Protocol(),
             "rpcv2-cbor" => new RpcV2CborProtocol(),
             "rest-xml" => new RestXmlProtocol(),
+            "grpc" => new GrpcProtocol(),
             _ => throw new ArgumentException($"Unknown protocol '{name}'.", nameof(name)),
         };
 
@@ -93,7 +95,8 @@ internal static class Construction
 /// </remarks>
 internal static class FirstConstruction
 {
-    private const int Runs = 10;
+    // Odd, so the median is one observation.
+    private const int Runs = 11;
 
     public static bool TryRun(string[] args)
     {
@@ -112,7 +115,7 @@ internal static class FirstConstruction
             "| Protocol | Side | First (ms) | First allocated (KB) | Second (ms) | Second allocated (KB) |"
         );
         Console.WriteLine("| --- | --- | ---: | ---: | ---: | ---: |");
-        foreach (var protocolName in new[] { "rest-json", "rpcv2-cbor", "rest-xml" })
+        foreach (var protocolName in new[] { "rest-json", "rpcv2-cbor", "rest-xml", "grpc" })
         {
             foreach (var side in new[] { "client", "server" })
             {

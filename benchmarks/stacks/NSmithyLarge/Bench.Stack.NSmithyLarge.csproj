@@ -16,11 +16,13 @@
   <ItemGroup>
     <ProjectReference Include="../../../packages/NSmithy.Client/NSmithy.Client.csproj" />
     <ProjectReference Include="../../../packages/NSmithy.Codecs.Cbor/NSmithy.Codecs.Cbor.csproj" />
+    <ProjectReference Include="../../../packages/NSmithy.Codecs.Proto/NSmithy.Codecs.Proto.csproj" />
     <ProjectReference Include="../../../packages/NSmithy.Codecs.Json/NSmithy.Codecs.Json.csproj" />
     <ProjectReference Include="../../../packages/NSmithy.Codecs.Xml/NSmithy.Codecs.Xml.csproj" />
     <ProjectReference Include="../../../packages/NSmithy.Core/NSmithy.Core.csproj" />
     <ProjectReference Include="../../../packages/NSmithy.Http/NSmithy.Http.csproj" />
     <ProjectReference Include="../../../packages/NSmithy.MSBuild/NSmithy.MSBuild.csproj" />
+    <ProjectReference Include="../../../packages/NSmithy.Protocols.Grpc/NSmithy.Protocols.Grpc.csproj" />
     <ProjectReference Include="../../../packages/NSmithy.Protocols.Rest/NSmithy.Protocols.Rest.csproj" />
     <ProjectReference Include="../../../packages/NSmithy.Protocols.RestJson/NSmithy.Protocols.RestJson.csproj" />
     <ProjectReference Include="../../../packages/NSmithy.Protocols.RestXml/NSmithy.Protocols.RestXml.csproj" />
