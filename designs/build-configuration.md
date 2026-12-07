@@ -88,7 +88,7 @@ ways fails the build.
 
 | Plugin | Enabled by | Keys from properties |
 | --- | --- | --- |
-| `csharp-codegen` | `SmithyService`, or own model files and `SmithyGenerateCode` | `service` ← `SmithyService`; `generateClient` ← `SmithyGenerateClient` and `generateServer` ← `SmithyGenerateServer` when `false`; `generateMcp` ← `SmithyGenerateMcp` when `true` and the server is generated; `ownedSources` ← the project build file's `sources` and `imports`; `providedShapes` ← the shape manifests |
+| `csharp-codegen` | `SmithyService`, or own model files and `SmithyGenerateCode` | `service` ← `SmithyService`; `generateClient` ← `SmithyGenerateClient` and `generateServer` ← `SmithyGenerateServer` when `false`; `generateMcp` ← `SmithyGenerateMcp` when `true` and the server is generated, as a default the file can override, also for a service the file names when it configures the plugin in the selected projection only; `ownedSources` ← the project build file's `sources` and `imports`; `providedShapes` ← the shape manifests |
 | `docgen` | `SmithyGenerateDocs` | `service` ← `SmithyService` |
 | `openapi` | `SmithyOpenApiProtocol` | `service` ← `SmithyService`, `protocol` ← `SmithyOpenApiProtocol` |
 | `proto-codegen` | `SmithyGrpc` | `service` ← `SmithyService` |
