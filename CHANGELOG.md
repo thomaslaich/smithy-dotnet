@@ -11,6 +11,21 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Changed
+
+- **Codecs and validators share plans across operations.** Each codec factory, and the
+  validator, plans a shape once and every codec it creates reuses the plan, so a client or server
+  no longer plans a shared shape once per operation. Binding a 60-operation restJson1 client
+  allocates 1.8 MB instead of 3.5 MB, and a second client of the same service takes 0.5 ms instead
+  of 1.6 ms. The new public `SchemaPlanCache<TPlan>` is the thread-safe cache behind it, for
+  custom codecs.
+
+### Fixed
+
+- **The validator checks constraints reached only through recursion.** A shape with no
+  constraints of its own that recursed back into a constrained shape was skipped, so a violation
+  nested below it went unreported.
+
 ## [0.24.0]
 
 Clients compute and check AWS checksums, interceptors can replace the input, request and response,

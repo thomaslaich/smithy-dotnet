@@ -5,6 +5,8 @@ using NSmithy.Codecs.Xml;
 using NSmithy.Core.Serde;
 using Nsmithy.Tests.Core;
 using Nsmithy.Tests.Core.Schemas;
+using JsonFixtures = Nsmithy.Tests.Json;
+using JsonSchemas = Nsmithy.Tests.Json.Schemas;
 
 namespace NSmithy.Tests.Codecs;
 
@@ -50,6 +52,42 @@ public sealed class CodecFactoryTests
 
         Assert.Equal("<CreatedAt>2026-08-09T12:34:56Z</CreatedAt>", xml);
         Assert.Equal(value, codec.DeserializeText(xml));
+    }
+
+    [Fact]
+    public void CodecsCompiledConcurrentlyShareCompletePlans()
+    {
+        // Codecs of one factory share plans, and clients are constructed concurrently: every codec
+        // must see a recursive shape's plan whole, never one another thread is still building.
+        var factory = new JsonCodecFactory(honorJsonNameTrait: false);
+        var input = new JsonFixtures.TreeNode(
+            "root",
+            [new JsonFixtures.TreeNode("leaf", [new JsonFixtures.TreeNode("deep")])]
+        );
+        var expected = factory.FromSchema(JsonSchemas.TreeNodeSchema.Schema).SerializeText(input);
+
+        var payloads = new string[64][];
+        Parallel.For(
+            0,
+            payloads.Length,
+            index =>
+            {
+                var json = factory.FromSchema(JsonSchemas.TreeNodeSchema.Schema);
+                var cbor = CborCodecFactory.Default.FromSchema(JsonSchemas.TreeNodeSchema.Schema);
+                var xml = XmlCodecFactory.Default.FromSchema(JsonSchemas.TreeNodeSchema.Schema);
+                payloads[index] =
+                [
+                    json.SerializeText(input),
+                    json.SerializeText(cbor.Deserialize(cbor.Serialize(input))),
+                    json.SerializeText(xml.Deserialize(xml.Serialize(input))),
+                ];
+            }
+        );
+
+        Assert.All(
+            payloads.SelectMany(payload => payload),
+            payload => Assert.Equal(expected, payload)
+        );
     }
 
     private static MemberSchema TimestampMember() =>

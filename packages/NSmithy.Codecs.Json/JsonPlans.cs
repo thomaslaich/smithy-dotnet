@@ -102,7 +102,10 @@ internal sealed class JsonShapePlan(ShapeKind kind, bool sparse)
         };
 }
 
-/// <summary>Builds and memoizes plans for one codec configuration.</summary>
+/// <summary>
+/// Builds and memoizes plans for one codec configuration. Every codec of a factory shares one
+/// instance, so a shape is planned once however many codecs reach it.
+/// </summary>
 internal sealed class JsonPlans(
     bool honorJsonNameTrait,
     bool honorTimestampFormatTrait = true,
@@ -121,9 +124,8 @@ internal sealed class JsonPlans(
     // Smithy's own form of alloy#discriminated, with the same wire shape.
     private static readonly ShapeId DiscriminatedTrait = new("smithy.api", "discriminated");
 
-    private readonly Dictionary<Schema, JsonShapePlan> plans = new(
-        ReferenceEqualityComparer.Instance
-    );
+    // Codecs are compiled concurrently, each build inside the cache's lock.
+    private readonly SchemaPlanCache<JsonShapePlan> plans = new();
 
     /// <summary>The plan for a top-level value, which is no member of anything.</summary>
     public JsonMemberPlan ForRoot(
@@ -131,23 +133,32 @@ internal sealed class JsonPlans(
         IReadOnlyDictionary<ShapeId, Trait>? traits,
         KeyValuePair<string, string>? discriminator = null
     ) =>
-        new(
-            schema.Id.Name,
-            schema.Id.Name,
-            isRequired: true,
-            schema,
-            id =>
-                traits is not null && traits.TryGetValue(id, out var trait)
-                    ? trait
-                    : schema.Resolved.GetTrait(id),
-            this
-        )
-        {
-            Discriminator = discriminator,
-        };
+        plans.Build(() =>
+            new JsonMemberPlan(
+                schema.Id.Name,
+                schema.Id.Name,
+                isRequired: true,
+                schema,
+                id =>
+                    traits is not null && traits.TryGetValue(id, out var trait)
+                        ? trait
+                        : schema.Resolved.GetTrait(id),
+                this
+            )
+            {
+                Discriminator = discriminator,
+            }
+        );
 
-    /// <summary>The plan for a member's target, or null when the target is a simple shape.</summary>
-    public JsonShapePlan? ForTarget(Schema target)
+    /// <summary>The plan for a structure that excludes every member <paramref name="include"/> rejects.</summary>
+    public JsonShapePlan ForProjection(Schema source, Func<string, bool> include) =>
+        plans.Build(() => ForTarget(source)!.Project(include));
+
+    /// <summary>
+    /// The plan for a member's target, or null when the target is a simple shape. Called inside a
+    /// build.
+    /// </summary>
+    internal JsonShapePlan? ForTarget(Schema target)
     {
         var resolved = Unwrap(target);
         if (
@@ -165,7 +176,7 @@ internal sealed class JsonPlans(
             return null;
         }
 
-        if (plans.TryGetValue(resolved, out var existing))
+        if (plans.TryGet(resolved, out var existing))
         {
             return existing;
         }

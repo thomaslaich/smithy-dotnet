@@ -7,13 +7,15 @@ namespace NSmithy.Codecs.Cbor;
 internal sealed class CompiledCborProjectionCodec<T, TBuilder>(
     StructProjection<T, TBuilder> projection,
     bool materializeTopLevelDefaults,
-    WireReadMode mode
+    WireReadMode mode,
+    CborPlans plans
 ) : IProjectionCodec<T, TBuilder>
 {
     private readonly StructSchema<T, TBuilder> source = projection.Source;
-    private readonly CborShapePlan plan = new CborPlans()
-        .ForTarget(projection.Source)!
-        .Project(name => projection.GetMember(name) is not null);
+    private readonly CborShapePlan plan = plans.ForProjection(
+        projection.Source,
+        name => projection.GetMember(name) is not null
+    );
     private readonly bool materializeTopLevelDefaults = materializeTopLevelDefaults;
 
     public byte[] Serialize(T value)

@@ -10,12 +10,12 @@ internal sealed class CompiledProtoCodec<T> : ICodec<T>
     private readonly WireReadMode mode;
     private int sizeHint = 64;
 
-    public CompiledProtoCodec(Schema<T> schema, WireReadMode mode)
+    public CompiledProtoCodec(Schema<T> schema, WireReadMode mode, ProtoPlans plans)
     {
         ArgumentNullException.ThrowIfNull(schema);
         this.schema = schema;
         this.mode = mode;
-        root = new ProtoPlans().ForRoot(schema);
+        root = plans.ForRoot(schema);
     }
 
     public byte[] Serialize(T value)

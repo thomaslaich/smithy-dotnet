@@ -66,9 +66,10 @@ internal sealed class CompiledJsonProjectionCodec<T, TBuilder>(
 ) : IProjectionCodec<T, TBuilder>
 {
     private readonly StructSchema<T, TBuilder> source = projection.Source;
-    private readonly JsonShapePlan plan = plans
-        .ForTarget(projection.Source)!
-        .Project(name => projection.GetMember(name) is not null);
+    private readonly JsonShapePlan plan = plans.ForProjection(
+        projection.Source,
+        name => projection.GetMember(name) is not null
+    );
 
     private int sizeHint = 256;
 
