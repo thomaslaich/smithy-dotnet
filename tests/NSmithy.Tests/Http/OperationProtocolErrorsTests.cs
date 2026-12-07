@@ -112,6 +112,24 @@ public sealed class OperationProtocolErrorsTests
         Assert.Equal("Typed", SimpleRestJsonProtocol.DeserializeErrorType(dunder));
     }
 
+    [Fact]
+    public void RestJsonProtocolsPreferTheirOwnHeaderOverTheBody()
+    {
+        var response = new SmithyHttpClientResponse(
+            HttpStatusCode.BadRequest,
+            null,
+            Encoding.UTF8.GetBytes("{\"__type\":\"ns#FromBody\"}"),
+            new Dictionary<string, IReadOnlyList<string>> { ["X-Error-Type"] = ["ns#Simple"] },
+            new Dictionary<string, IReadOnlyList<string>>
+            {
+                ["x-amzn-errortype"] = ["ns#Amzn:suffix"],
+            }
+        );
+
+        Assert.Equal("Amzn", RestJson1Protocol.DeserializeErrorType(response));
+        Assert.Equal("Simple", SimpleRestJsonProtocol.DeserializeErrorType(response));
+    }
+
     private static Exception? Resolve(SmithyHttpClientResponse response) =>
         OperationProtocolErrors.DeserializeModeledError(
             Errors,
