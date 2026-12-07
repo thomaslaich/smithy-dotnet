@@ -8,10 +8,12 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using NSmithy.Core;
 using NSmithy.Core.Serde;
 using NSmithy.Protocols.RestJson;
 using NSmithy.Server;
 using NSmithy.Server.AspNetCore;
+using NSmithy.Server.Mcp;
 
 namespace Example.Kitchen;
 
@@ -32,7 +34,7 @@ public enum KitchenServiceProtocols
     All = RestJson1,
 }
 
-public sealed class KitchenServiceDefinition : IServiceDefinition
+public sealed class KitchenServiceDefinition : IServiceDefinition, ISmithyMcpMetadata
 {
     public ServiceSchema Schema => global::Example.Kitchen.Schemas.KitchenSchema.Schema;
 
@@ -79,6 +81,62 @@ public sealed class KitchenServiceDefinition : IServiceDefinition
         );
 
     public ServiceOperationCatalog Operations => Catalog;
+
+    public IReadOnlyList<ServicePromptDefinition> Prompts { get; } = [];
+
+    public OperationJsonSchemas? GetJsonSchemas(ShapeId operation) =>
+        operation.Name switch
+        {
+            "GetOrder" when operation == global::Example.Kitchen.Schemas.GetOrderSchema.Schema.Id =>
+                GetOrderJsonSchemas.Value,
+            "ListOrders"
+                when operation == global::Example.Kitchen.Schemas.ListOrdersSchema.Schema.Id =>
+                ListOrdersJsonSchemas.Value,
+            "Ping" when operation == global::Example.Kitchen.Schemas.PingSchema.Schema.Id =>
+                PingJsonSchemas.Value,
+            "PlaceOrder"
+                when operation == global::Example.Kitchen.Schemas.PlaceOrderSchema.Schema.Id =>
+                PlaceOrderJsonSchemas.Value,
+            _ => null,
+        };
+
+    private static class GetOrderJsonSchemas
+    {
+        public static OperationJsonSchemas Value { get; } =
+            new(
+                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"orderId\"],\"properties\":{\"orderId\":{\"type\":\"string\"},\"verbose\":{\"type\":\"boolean\"}},\"additionalProperties\":false}",
+                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"dish\"],\"properties\":{\"dish\":{\"type\":\"string\"},\"status\":{\"$ref\":\"#/$defs/N6578616d706c652e6b69746368656e_OrderStatus\"}},\"additionalProperties\":false,\"$defs\":{\"N6578616d706c652e6b69746368656e_OrderStatus\":{\"type\":\"string\",\"enum\":[\"QUEUED\",\"SERVED\"]}}}"
+            );
+    }
+
+    private static class ListOrdersJsonSchemas
+    {
+        public static OperationJsonSchemas Value { get; } =
+            new(
+                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"nextToken\":{\"type\":\"string\"},\"pageSize\":{\"type\":\"integer\",\"maximum\":2147483647,\"minimum\":-2147483648}},\"additionalProperties\":false}",
+                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"orders\"],\"properties\":{\"nextToken\":{\"type\":\"string\"},\"orders\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"additionalProperties\":false}",
+                "Lists the orders, a page at a time."
+            );
+    }
+
+    private static class PingJsonSchemas
+    {
+        public static OperationJsonSchemas Value { get; } =
+            new(
+                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"additionalProperties\":false}",
+                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"additionalProperties\":false}"
+            );
+    }
+
+    private static class PlaceOrderJsonSchemas
+    {
+        public static OperationJsonSchemas Value { get; } =
+            new(
+                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"dish\",\"table\"],\"properties\":{\"dish\":{\"type\":\"string\",\"minLength\":1},\"portions\":{\"type\":\"integer\",\"maximum\":2147483647,\"minimum\":-2147483648,\"default\":1},\"table\":{\"type\":\"string\"},\"token\":{\"type\":\"string\"}},\"additionalProperties\":false}",
+                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"orderId\"],\"properties\":{\"orderId\":{\"type\":\"string\"}},\"additionalProperties\":false}",
+                "Places an order for a table."
+            );
+    }
 }
 
 public static class KitchenServiceServerExtensions
