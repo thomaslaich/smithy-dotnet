@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 
 namespace NSmithy.Core.Serde;
 
@@ -20,6 +21,7 @@ namespace NSmithy.Core.Serde;
 /// <param name="completeBuild">
 /// Runs at the end of each outermost build with the plans it registered, before the lock is
 /// released: for anything that needs the whole graph, such as a property derived across a cycle.
+/// It may read plans but not register new ones.
 /// </param>
 public sealed class SchemaPlanCache<TPlan>(Action<IReadOnlyList<TPlan>>? completeBuild = null)
     where TPlan : class
@@ -28,10 +30,16 @@ public sealed class SchemaPlanCache<TPlan>(Action<IReadOnlyList<TPlan>>? complet
     private readonly ConditionalWeakTable<Schema, TPlan> plans = [];
     private readonly List<KeyValuePair<Schema, TPlan>> added = [];
     private int depth;
+    private bool completing;
+
+    // A nested build that threw, even if the build around it caught the exception: its plans may be
+    // half built, so the outermost build discards everything and throws it.
+    private ExceptionDispatchInfo? nestedFailure;
 
     /// <summary>
     /// Runs <paramref name="build"/> with the cache to itself. Builds nest: only the outermost
-    /// completes or discards the plans registered within it.
+    /// completes or discards the plans registered within it, and a nested build that throws fails
+    /// the outermost one even when the exception is caught in between.
     /// </summary>
     public TResult Build<TResult>(Func<TResult> build)
     {
@@ -40,15 +48,25 @@ public sealed class SchemaPlanCache<TPlan>(Action<IReadOnlyList<TPlan>>? complet
         {
             if (depth > 0)
             {
-                return build();
+                try
+                {
+                    return build();
+                }
+                catch (Exception exception)
+                {
+                    nestedFailure ??= ExceptionDispatchInfo.Capture(exception);
+                    throw;
+                }
             }
 
             depth++;
             try
             {
                 var result = build();
+                nestedFailure?.Throw();
                 if (completeBuild is not null && added.Count > 0)
                 {
+                    completing = true;
                     completeBuild([.. added.Select(entry => entry.Value)]);
                 }
 
@@ -66,6 +84,8 @@ public sealed class SchemaPlanCache<TPlan>(Action<IReadOnlyList<TPlan>>? complet
             finally
             {
                 added.Clear();
+                nestedFailure = null;
+                completing = false;
                 depth--;
             }
         }
@@ -88,6 +108,13 @@ public sealed class SchemaPlanCache<TPlan>(Action<IReadOnlyList<TPlan>>? complet
         ArgumentNullException.ThrowIfNull(schema);
         ArgumentNullException.ThrowIfNull(plan);
         EnsureBuilding();
+        if (completing)
+        {
+            throw new InvalidOperationException(
+                "Plans cannot be registered while a build completes."
+            );
+        }
+
         var resolved = schema.Resolved;
         plans.Add(resolved, plan);
         added.Add(new(resolved, plan));

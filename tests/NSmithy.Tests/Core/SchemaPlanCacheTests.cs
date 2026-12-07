@@ -60,6 +60,47 @@ public sealed class SchemaPlanCacheTests
     }
 
     [Fact]
+    public void ANestedBuildThatFailsFailsTheOutermostBuildEvenWhenCaught()
+    {
+        var cache = new SchemaPlanCache<Plan>();
+
+        Assert.Throws<InvalidOperationException>(() =>
+            cache.Build(() =>
+            {
+                try
+                {
+                    cache.Build<Plan>(() =>
+                    {
+                        // A placeholder whose members never get built.
+                        GetOrAdd(cache, TreeNodeSchema.Schema);
+                        throw new InvalidOperationException("unsupported shape");
+                    });
+                }
+                catch (InvalidOperationException) { }
+
+                return GetOrAdd(cache, NoteSchema.Schema);
+            })
+        );
+
+        Assert.False(cache.Build(() => cache.TryGet(TreeNodeSchema.Schema, out _)));
+        Assert.False(cache.Build(() => cache.TryGet(NoteSchema.Schema, out _)));
+    }
+
+    [Fact]
+    public void CompleteBuildCannotRegisterPlans()
+    {
+        SchemaPlanCache<Plan>? cache = null;
+        cache = new SchemaPlanCache<Plan>(_ => GetOrAdd(cache!, TreeNodeSchema.Schema));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            cache.Build(() => GetOrAdd(cache, NoteSchema.Schema))
+        );
+
+        Assert.False(cache.Build(() => cache.TryGet(TreeNodeSchema.Schema, out _)));
+        Assert.False(cache.Build(() => cache.TryGet(NoteSchema.Schema, out _)));
+    }
+
+    [Fact]
     public void CompleteBuildSeesThePlansOfOneOutermostBuild()
     {
         var completed = new List<IReadOnlyList<Plan>>();
