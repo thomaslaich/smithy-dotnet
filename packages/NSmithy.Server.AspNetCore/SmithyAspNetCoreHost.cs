@@ -58,7 +58,7 @@ public static class SmithyAspNetCoreHost
     /// </summary>
     public static async Task DispatchAsync(
         HttpContext httpContext,
-        IServerOperationBinding operation,
+        ServerOperationBinding operation,
         CancellationToken cancellationToken = default
     )
     {
@@ -82,12 +82,7 @@ public static class SmithyAspNetCoreHost
         }
         catch (Exception exception)
         {
-            SmithyServerTelemetry.Complete(
-                operation.Identity,
-                Describe(httpContext, operation),
-                startTimestamp,
-                exception
-            );
+            operation.CompleteRequest(Describe(httpContext, operation), startTimestamp, exception);
             throw;
         }
 
@@ -106,7 +101,7 @@ public static class SmithyAspNetCoreHost
     // startTimestamp, taken before the request was read, to the response's last byte.
     internal static async Task DispatchBuiltRequestAsync(
         HttpContext httpContext,
-        IServerOperationBinding operation,
+        ServerOperationBinding operation,
         SmithyHttpRequest request,
         long startTimestamp,
         CancellationToken cancellationToken
@@ -138,12 +133,12 @@ public static class SmithyAspNetCoreHost
         }
         finally
         {
-            SmithyServerTelemetry.Complete(operation.Identity, activity, startTimestamp, error);
+            operation.CompleteRequest(activity, startTimestamp, error);
         }
     }
 
     // The request's own span, the one ASP.NET Core records, whatever middleware started inside it.
-    private static Activity? Describe(HttpContext httpContext, IServerOperationBinding operation)
+    private static Activity? Describe(HttpContext httpContext, ServerOperationBinding operation)
     {
         if (
             httpContext.Features.Get<IHttpActivityFeature>()?.Activity
@@ -153,7 +148,7 @@ public static class SmithyAspNetCoreHost
             return null;
         }
 
-        SmithyServerTelemetry.Describe(activity, operation.Identity);
+        operation.DescribeRequest(activity);
         return activity;
     }
 

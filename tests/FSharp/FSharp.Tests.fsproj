@@ -6,6 +6,8 @@
     <DisableImplicitFSharpCoreReference>true</DisableImplicitFSharpCoreReference>
     <SmithyBuildFile>smithy-build.json</SmithyBuildFile>
     <SmithyService>example.kitchen#Kitchen</SmithyService>
+    <!-- Set by NSmithy.Server.Mcp's props for package consumers; this project references it directly. -->
+    <SmithyGenerateMcp>true</SmithyGenerateMcp>
     <SmithyBuildOutputPath>$(BaseIntermediateOutputPath)Smithy/</SmithyBuildOutputPath>
   </PropertyGroup>
 

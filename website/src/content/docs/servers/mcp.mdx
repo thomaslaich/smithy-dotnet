@@ -35,7 +35,24 @@ provided by that SDK.
 ```
 
 The package brings in the MCP server hosting APIs and the NSmithy JSON and
-server runtimes.
+server runtimes. It also sets the `SmithyGenerateMcp` MSBuild property, so the
+project's generated service definitions carry the JSON Schemas and prompts the
+adapter reads. A server that does not reference the package carries neither.
+
+When the service is generated in a project that does not reference
+`NSmithy.Server.Mcp` itself, such as a library the MCP host references, set
+the property there:
+
+```xml title="Weather.Server.csproj"
+<PropertyGroup>
+  <SmithyGenerateMcp>true</SmithyGenerateMcp>
+</PropertyGroup>
+```
+
+With your own `smithy-build.json` configuring `csharp-codegen` or
+`fsharp-codegen` per projection, set `"generateMcp": true` on the plugin
+instead. Registering a definition generated without it fails with an error
+that names the setting.
 
 ## Register a generated service
 
@@ -141,9 +158,10 @@ errors are returned as MCP tool errors. Successful values are returned both as
 structured content and as JSON text for clients that only consume text content.
 
 JSON Schema generation is part of the code generator, not the MCP adapter.
-Each generated unary server operation binding carries its input and output
-documents in `JsonSchemas`. The shared `OperationSchema` and client-only output
-do not carry this tool metadata. The schemas describe NSmithy's canonical JSON
+The generated service definition implements `ISmithyMcpMetadata`, whose
+`GetJsonSchemas` returns each unary operation's input and output documents. The
+shared `OperationSchema`, client-only output, and servers generated without
+`SmithyGenerateMcp` do not carry this tool metadata. The schemas describe NSmithy's canonical JSON
 document representation; they do not replace protocol-specific descriptions
 such as OpenAPI.
 
@@ -151,8 +169,9 @@ Streaming operations are omitted because an MCP tool call has one JSON argument
 object and one result.
 
 An application that builds its own `ServiceOperationCatalog` can expose only
-that catalog with `WithSmithyTools(catalog)`. This is the low-level escape hatch;
-generated services normally use `WithSmithyService`.
+that catalog with `WithSmithyTools(catalog, metadata)`, where `metadata` is an
+`ISmithyMcpMetadata` that supplies the JSON Schemas. This is the low-level
+escape hatch; generated services normally use `WithSmithyService`.
 
 ## Prompts
 

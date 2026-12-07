@@ -92,16 +92,11 @@ type KitchenServiceDefinition() =
                                     (handler.GetOrderAsync(input, cancellationToken))
                                     global.Microsoft.FSharp.Core.Operators.id
                                     (fun (error: global.Example.Kitchen.GetOrderError) -> error.ToException()))),
-                jsonSchemas =
-                    global.NSmithy.Server.OperationJsonSchemas(
-                        "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"orderId\"],\"properties\":{\"orderId\":{\"type\":\"string\"},\"verbose\":{\"type\":\"boolean\"}},\"additionalProperties\":false}",
-                        "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"dish\"],\"properties\":{\"dish\":{\"type\":\"string\"},\"status\":{\"$ref\":\"#/$defs/N6578616d706c652e6b69746368656e_OrderStatus\"}},\"additionalProperties\":false,\"$defs\":{\"N6578616d706c652e6b69746368656e_OrderStatus\":{\"type\":\"string\",\"enum\":[\"QUEUED\",\"SERVED\"]}}}"
-                    ),
                 handlerTypes =
                     [| global.Microsoft.FSharp.Core.Operators.typeof<global.Example.Kitchen.IGetOrderHandler>
                        global.Microsoft.FSharp.Core.Operators.typeof<IKitchenServiceHandler> |]
             )
-            :> global.NSmithy.Server.IServerOperation,
+            :> global.NSmithy.Server.ServerOperation,
             global.NSmithy.Server.ServerOperation.Create<
                 global.Example.Kitchen.ListOrdersInput,
                 global.Example.Kitchen.ListOrdersOutput
@@ -145,17 +140,11 @@ type KitchenServiceDefinition() =
                                     (handler.ListOrdersAsync(input, cancellationToken))
                                     global.Microsoft.FSharp.Core.Operators.id
                                     (fun (error: global.Example.Kitchen.ListOrdersError) -> error.ToException()))),
-                jsonSchemas =
-                    global.NSmithy.Server.OperationJsonSchemas(
-                        "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"nextToken\":{\"type\":\"string\"},\"pageSize\":{\"type\":\"integer\",\"maximum\":2147483647,\"minimum\":-2147483648}},\"additionalProperties\":false}",
-                        "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"orders\"],\"properties\":{\"nextToken\":{\"type\":\"string\"},\"orders\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"additionalProperties\":false}",
-                        "Lists the orders, a page at a time."
-                    ),
                 handlerTypes =
                     [| global.Microsoft.FSharp.Core.Operators.typeof<global.Example.Kitchen.IListOrdersHandler>
                        global.Microsoft.FSharp.Core.Operators.typeof<IKitchenServiceHandler> |]
             )
-            :> global.NSmithy.Server.IServerOperation,
+            :> global.NSmithy.Server.ServerOperation,
             global.NSmithy.Server.ServerOperation.Create<
                 global.Example.Kitchen.PingInput,
                 global.Example.Kitchen.PingOutput
@@ -199,16 +188,11 @@ type KitchenServiceDefinition() =
                                     (handler.PingAsync(input, cancellationToken))
                                     global.Microsoft.FSharp.Core.Operators.id
                                     (fun (error: global.Example.Kitchen.PingError) -> error.ToException()))),
-                jsonSchemas =
-                    global.NSmithy.Server.OperationJsonSchemas(
-                        "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"additionalProperties\":false}",
-                        "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"additionalProperties\":false}"
-                    ),
                 handlerTypes =
                     [| global.Microsoft.FSharp.Core.Operators.typeof<global.Example.Kitchen.IPingHandler>
                        global.Microsoft.FSharp.Core.Operators.typeof<IKitchenServiceHandler> |]
             )
-            :> global.NSmithy.Server.IServerOperation,
+            :> global.NSmithy.Server.ServerOperation,
             global.NSmithy.Server.ServerOperation.Create<
                 global.Example.Kitchen.PlaceOrderInput,
                 global.Example.Kitchen.PlaceOrderOutput
@@ -252,27 +236,17 @@ type KitchenServiceDefinition() =
                                     (handler.PlaceOrderAsync(input, cancellationToken))
                                     global.Microsoft.FSharp.Core.Operators.id
                                     (fun (error: global.Example.Kitchen.PlaceOrderError) -> error.ToException()))),
-                jsonSchemas =
-                    global.NSmithy.Server.OperationJsonSchemas(
-                        "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"dish\",\"table\"],\"properties\":{\"dish\":{\"type\":\"string\",\"minLength\":1},\"portions\":{\"type\":\"integer\",\"maximum\":2147483647,\"minimum\":-2147483648,\"default\":1},\"table\":{\"type\":\"string\"},\"token\":{\"type\":\"string\"}},\"additionalProperties\":false}",
-                        "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"orderId\"],\"properties\":{\"orderId\":{\"type\":\"string\"}},\"additionalProperties\":false}",
-                        "Places an order for a table."
-                    ),
                 handlerTypes =
                     [| global.Microsoft.FSharp.Core.Operators.typeof<global.Example.Kitchen.IPlaceOrderHandler>
                        global.Microsoft.FSharp.Core.Operators.typeof<IKitchenServiceHandler> |]
             )
-            :> global.NSmithy.Server.IServerOperation
+            :> global.NSmithy.Server.ServerOperation
         )
-
-    static let prompts: global.System.Collections.Generic.IReadOnlyList<global.NSmithy.Server.ServicePromptDefinition> =
-        global.System.Array.Empty<global.NSmithy.Server.ServicePromptDefinition>()
 
     static member internal Catalog = catalog
 
     interface global.NSmithy.Server.IServiceDefinition with
         member _.Schema = global.Example.Kitchen.Schemas.KitchenSchema.Schema
-        member _.Prompts = prompts
         member _.Operations = catalog
 
 /// <summary>Registers and maps the service in ASP.NET Core.</summary>

@@ -58,10 +58,14 @@ public final class ServerGenerator implements Runnable {
         idx.getContainedOperations(service).stream()
             .sorted(Comparator.comparing(o -> o.getId().toString()))
             .collect(Collectors.toList());
-    ops.forEach(op -> writer.reserveName(operationJsonSchemasClass(op)));
+    boolean generateMcp = context.settings().generateMcp();
+    if (generateMcp) {
+      ops.forEach(op -> writer.reserveName(operationJsonSchemasClass(op)));
+    }
 
     List<CSharpProtocol> serverProtocols = ProtocolSupport.serverProtocols(context, service);
-    List<ServicePrompts.Prompt> prompts = ServicePrompts.of(model, service, ops);
+    List<ServicePrompts.Prompt> prompts =
+        generateMcp ? ServicePrompts.of(model, service, ops) : List.of();
     boolean emitsAspNetCore = !serverProtocols.isEmpty();
 
     writer.addImport(RuntimeTypes.MS_EXT_DI);
@@ -88,7 +92,7 @@ public final class ServerGenerator implements Runnable {
       writer.write("");
     }
 
-    writeServiceDefinition(ops, prompts, contract, aggInterface);
+    writeServiceDefinition(ops, generateMcp, prompts, contract, aggInterface);
     writer.write("");
     writeServerExtensions(ops, contract, aggInterface, serverProtocols);
   }
@@ -97,6 +101,7 @@ public final class ServerGenerator implements Runnable {
 
   private void writeServiceDefinition(
       List<OperationShape> ops,
+      boolean generateMcp,
       List<ServicePrompts.Prompt> prompts,
       String contract,
       String aggInterface) {
@@ -104,28 +109,27 @@ public final class ServerGenerator implements Runnable {
     try {
       writer.putContext("contract", contract);
       writer.putContext("serviceDefinition", RuntimeTypes.I_SERVICE_DEFINITION);
+      writer.putContext("mcpMetadata", generateMcp);
+      writer.putContext("mcpMetadataType", RuntimeTypes.I_SMITHY_MCP_METADATA);
       writer.putContext("serviceSchema", RuntimeTypes.SERVICE_SCHEMA);
       writer.putContext("schema", SchemaGenerator.serviceSchemaAccessor(writer, context, service));
       writer.putContext("catalog", RuntimeTypes.SERVICE_OPERATION_CATALOG);
       writer.putContext("argumentNullException", RuntimeTypes.ARGUMENT_NULL_EXCEPTION);
-      writer.putContext("prompts", writer.consumer(w -> writePromptDefinitions(prompts)));
       writer.putContext(
           "operations", writer.consumer(w -> writeCatalogOperations(ops, aggInterface)));
       writer.putContext(
-          "jsonSchemas",
+          "mcp",
           writer.consumer(w -> {
-            if (ops.stream().anyMatch(op -> !isStreaming(op))) {
+            if (generateMcp) {
               w.write("");
-              writeOperationJsonSchemas(ops);
+              writeMcpMetadata(ops, prompts);
             }
           }));
       writer.write(
           """
-          public sealed class ${contract:L}Definition : ${serviceDefinition:T}
+          public sealed class ${contract:L}Definition : ${serviceDefinition:T}${?mcpMetadata}, ${mcpMetadataType:T}${/mcpMetadata}
           {
               public ${serviceSchema:T} Schema => ${schema:L};
-
-              ${prompts:C|}
 
               /// <summary>The service's operation table, shared by every host adapter.</summary>
               internal static ${catalog:T} Catalog { get; } = new(
@@ -134,11 +138,57 @@ public final class ServerGenerator implements Runnable {
               );
 
               public ${catalog:T} Operations => Catalog;
-              ${jsonSchemas:C|}
+              ${mcp:C|}
           }
           """);
     } finally {
       writer.popState();
+    }
+  }
+
+  /**
+   * What the MCP adapter needs of the service, for {@code generateMcp}: its prompts, and the JSON
+   * Schemas of its unary operations, each in a class of its own so its strings load on first use.
+   */
+  private void writeMcpMetadata(List<OperationShape> ops, List<ServicePrompts.Prompt> prompts) {
+    writePromptDefinitions(prompts);
+    writer.write("");
+    List<OperationShape> unary = ops.stream().filter(op -> !isStreaming(op)).toList();
+    writer.pushState();
+    try {
+      writer.putContext("operationJsonSchemas", RuntimeTypes.OPERATION_JSON_SCHEMAS);
+      writer.putContext("shapeId", RuntimeTypes.SHAPE_ID);
+      writer.putContext("unary", !unary.isEmpty());
+      writer.putContext(
+          "lookups",
+          writer.consumer(w -> {
+            for (OperationShape op : unary) {
+              w.write(
+                  """
+                  if (operation == $L.Id)
+                  {
+                      return $L.Value;
+                  }
+                  """,
+                  SchemaGenerator.operationSchemaAccessor(w, context, op),
+                  operationJsonSchemasClass(op));
+            }
+          }));
+      writer.write(
+          """
+          public ${operationJsonSchemas:T}? GetJsonSchemas(${shapeId:T} operation)${^unary} => null;${/unary}
+          ${?unary}{
+              ${lookups:C|}
+              return null;
+          }
+          ${/unary}\
+          """);
+    } finally {
+      writer.popState();
+    }
+    if (!unary.isEmpty()) {
+      writer.write("");
+      writeOperationJsonSchemas(unary);
     }
   }
 
@@ -203,8 +253,8 @@ public final class ServerGenerator implements Runnable {
 
   /**
    * The operation table entries: each operation's schema, its handler resolved from a request's
-   * services (the operation's own handler if one is registered, else the service's), for unary
-   * operations its JSON Schemas, and its effective auth schemes unless it needs no authentication.
+   * services (the operation's own handler if one is registered, else the service's), and its
+   * effective auth schemes unless it needs no authentication.
    */
   private void writeCatalogOperations(List<OperationShape> ops, String aggInterface) {
     for (int i = 0; i < ops.size(); i++) {
@@ -218,16 +268,14 @@ public final class ServerGenerator implements Runnable {
                       opHandlerName(op),
                       aggInterface));
       String separator = i + 1 == ops.size() ? "" : ",";
-      String jsonSchemas = isStreaming(op) ? "" : ", " + operationJsonSchemasClass(op) + ".Value";
       String handlerTypes =
           writer.format(
               ", handlerTypes: [typeof($L), typeof($L)]", opHandlerName(op), aggInterface);
       writer.write(
-          "$T.Create($L, $L$L$L$L)$L",
+          "$T.Create($L, $L$L$L)$L",
           RuntimeTypes.SERVER_OPERATION,
           SchemaGenerator.operationSchemaAccessor(writer, context, op),
           resolver,
-          jsonSchemas,
           authSchemesArgument(op),
           handlerTypes,
           separator);
@@ -309,10 +357,11 @@ public final class ServerGenerator implements Runnable {
     writeSelectableMapMethod(contract, serverProtocols, protocolEnumName(contract));
   }
 
-  private void writeOperationJsonSchemas(List<OperationShape> ops) {
-    for (OperationShape op : ops) {
-      if (isStreaming(op)) {
-        continue;
+  private void writeOperationJsonSchemas(List<OperationShape> unary) {
+    for (int i = 0; i < unary.size(); i++) {
+      OperationShape op = unary.get(i);
+      if (i > 0) {
+        writer.write("");
       }
       writer.pushState();
       try {
@@ -338,7 +387,6 @@ public final class ServerGenerator implements Runnable {
                 );
             }
             """);
-        writer.write("");
       } finally {
         writer.popState();
       }

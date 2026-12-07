@@ -36,8 +36,6 @@ public sealed class KitchenServiceDefinition : IServiceDefinition
 {
     public ServiceSchema Schema => global::Example.Kitchen.Schemas.KitchenSchema.Schema;
 
-    public IReadOnlyList<ServicePromptDefinition> Prompts { get; } = [];
-
     /// <summary>The service's operation table, shared by every host adapter.</summary>
     internal static ServiceOperationCatalog Catalog { get; } =
         new(
@@ -49,7 +47,6 @@ public sealed class KitchenServiceDefinition : IServiceDefinition
                         services.GetService<IGetOrderHandler>()
                         ?? services.GetRequiredService<IKitchenServiceHandler>()
                     ).GetOrderAsync,
-                GetOrderJsonSchemas.Value,
                 handlerTypes: [typeof(IGetOrderHandler), typeof(IKitchenServiceHandler)]
             ),
             ServerOperation.Create(
@@ -59,7 +56,6 @@ public sealed class KitchenServiceDefinition : IServiceDefinition
                         services.GetService<IListOrdersHandler>()
                         ?? services.GetRequiredService<IKitchenServiceHandler>()
                     ).ListOrdersAsync,
-                ListOrdersJsonSchemas.Value,
                 handlerTypes: [typeof(IListOrdersHandler), typeof(IKitchenServiceHandler)]
             ),
             ServerOperation.Create(
@@ -69,7 +65,6 @@ public sealed class KitchenServiceDefinition : IServiceDefinition
                         services.GetService<IPingHandler>()
                         ?? services.GetRequiredService<IKitchenServiceHandler>()
                     ).PingAsync,
-                PingJsonSchemas.Value,
                 handlerTypes: [typeof(IPingHandler), typeof(IKitchenServiceHandler)]
             ),
             ServerOperation.Create(
@@ -79,50 +74,11 @@ public sealed class KitchenServiceDefinition : IServiceDefinition
                         services.GetService<IPlaceOrderHandler>()
                         ?? services.GetRequiredService<IKitchenServiceHandler>()
                     ).PlaceOrderAsync,
-                PlaceOrderJsonSchemas.Value,
                 handlerTypes: [typeof(IPlaceOrderHandler), typeof(IKitchenServiceHandler)]
             )
         );
 
     public ServiceOperationCatalog Operations => Catalog;
-
-    private static class GetOrderJsonSchemas
-    {
-        public static OperationJsonSchemas Value { get; } =
-            new(
-                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"orderId\"],\"properties\":{\"orderId\":{\"type\":\"string\"},\"verbose\":{\"type\":\"boolean\"}},\"additionalProperties\":false}",
-                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"dish\"],\"properties\":{\"dish\":{\"type\":\"string\"},\"status\":{\"$ref\":\"#/$defs/N6578616d706c652e6b69746368656e_OrderStatus\"}},\"additionalProperties\":false,\"$defs\":{\"N6578616d706c652e6b69746368656e_OrderStatus\":{\"type\":\"string\",\"enum\":[\"QUEUED\",\"SERVED\"]}}}"
-            );
-    }
-
-    private static class ListOrdersJsonSchemas
-    {
-        public static OperationJsonSchemas Value { get; } =
-            new(
-                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"nextToken\":{\"type\":\"string\"},\"pageSize\":{\"type\":\"integer\",\"maximum\":2147483647,\"minimum\":-2147483648}},\"additionalProperties\":false}",
-                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"orders\"],\"properties\":{\"nextToken\":{\"type\":\"string\"},\"orders\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"additionalProperties\":false}",
-                "Lists the orders, a page at a time."
-            );
-    }
-
-    private static class PingJsonSchemas
-    {
-        public static OperationJsonSchemas Value { get; } =
-            new(
-                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"additionalProperties\":false}",
-                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"additionalProperties\":false}"
-            );
-    }
-
-    private static class PlaceOrderJsonSchemas
-    {
-        public static OperationJsonSchemas Value { get; } =
-            new(
-                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"dish\",\"table\"],\"properties\":{\"dish\":{\"type\":\"string\",\"minLength\":1},\"portions\":{\"type\":\"integer\",\"maximum\":2147483647,\"minimum\":-2147483648,\"default\":1},\"table\":{\"type\":\"string\"},\"token\":{\"type\":\"string\"}},\"additionalProperties\":false}",
-                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"orderId\"],\"properties\":{\"orderId\":{\"type\":\"string\"}},\"additionalProperties\":false}",
-                "Places an order for a table."
-            );
-    }
 }
 
 public static class KitchenServiceServerExtensions

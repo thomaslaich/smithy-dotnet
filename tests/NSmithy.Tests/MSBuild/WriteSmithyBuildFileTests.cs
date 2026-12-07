@@ -335,6 +335,28 @@ public sealed class WriteSmithyBuildFileTests : IDisposable
     }
 
     [Fact]
+    public void GenerateMcpTurnsOnTheServersMcpMetadata()
+    {
+        var (withServer, errors) = Write(task =>
+        {
+            task.Service = "example#Service";
+            task.GenerateMcp = true;
+        });
+        var (withoutServer, _) = Write(task =>
+        {
+            task.Service = "example#Service";
+            task.GenerateMcp = true;
+            task.GenerateServer = false;
+        });
+
+        Assert.Empty(errors);
+        Assert.True(
+            Plugin(withServer, "source", "csharp-codegen")["generateMcp"]!.GetValue<bool>()
+        );
+        Assert.Null(Plugin(withoutServer, "source", "csharp-codegen")["generateMcp"]);
+    }
+
+    [Fact]
     public void FSharpProjectGivesTheServiceToFSharpCodegen()
     {
         var (file, errors) = Write(task =>

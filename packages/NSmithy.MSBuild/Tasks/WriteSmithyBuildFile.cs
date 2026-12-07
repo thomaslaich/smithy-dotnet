@@ -52,6 +52,11 @@ public sealed class WriteSmithyBuildFile : MsBuildTask
     /// <summary>SmithyGenerateServer; written as generateServer only when false.</summary>
     public bool GenerateServer { get; set; } = true;
 
+    /// <summary>
+    /// SmithyGenerateMcp; written as generateMcp only when true and the server is generated.
+    /// </summary>
+    public bool GenerateMcp { get; set; }
+
     /// <summary>SmithyGenerateDocs: adds the docgen plugin.</summary>
     public bool GenerateDocs { get; set; }
 
@@ -394,6 +399,8 @@ public sealed class WriteSmithyBuildFile : MsBuildTask
             codegen["generateClient"] = false;
         if (!GenerateServer)
             codegen["generateServer"] = false;
+        else if (GenerateMcp)
+            codegen["generateMcp"] = true;
         if (GeneratesOwnedShapes)
             AddShapeSettings(codegen);
         yield return new PropertySettings(Plugin, "SmithyService", codegen, []);
@@ -455,6 +462,7 @@ public sealed class WriteSmithyBuildFile : MsBuildTask
             (_, "providedShapes") => "the shape manifests of the project's references",
             (_, "generateClient") => "SmithyGenerateClient",
             (_, "generateServer") => "SmithyGenerateServer",
+            (_, "generateMcp") => "SmithyGenerateMcp",
             ("openapi", "protocol") => "SmithyOpenApiProtocol",
             (ContractsJarPlugin, "artifactId") => "SmithyMavenArtifactId",
             (ContractsJarPlugin, "version") => "Version",

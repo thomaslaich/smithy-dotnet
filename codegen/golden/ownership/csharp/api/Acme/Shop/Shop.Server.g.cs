@@ -29,8 +29,6 @@ public sealed class ShopServiceDefinition : IServiceDefinition
 {
     public ServiceSchema Schema => global::Acme.Shop.Schemas.ShopSchema.Schema;
 
-    public IReadOnlyList<ServicePromptDefinition> Prompts { get; } = [];
-
     /// <summary>The service's operation table, shared by every host adapter.</summary>
     internal static ServiceOperationCatalog Catalog { get; } =
         new(
@@ -42,22 +40,11 @@ public sealed class ShopServiceDefinition : IServiceDefinition
                         services.GetService<IPlaceOrderHandler>()
                         ?? services.GetRequiredService<IShopServiceHandler>()
                     ).PlaceOrderAsync,
-                PlaceOrderJsonSchemas.Value,
                 handlerTypes: [typeof(IPlaceOrderHandler), typeof(IShopServiceHandler)]
             )
         );
 
     public ServiceOperationCatalog Operations => Catalog;
-
-    private static class PlaceOrderJsonSchemas
-    {
-        public static OperationJsonSchemas Value { get; } =
-            new(
-                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"total\"],\"properties\":{\"total\":{\"$ref\":\"#/$defs/N61636d652e73686f70_Money\"}},\"additionalProperties\":false,\"$defs\":{\"N61636d652e73686f70_Money\":{\"type\":\"object\",\"required\":[\"amount\",\"currency\"],\"properties\":{\"amount\":{\"type\":\"number\"},\"currency\":{\"type\":\"string\"}},\"additionalProperties\":false}}}",
-                "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"orderId\"],\"properties\":{\"orderId\":{\"type\":\"string\"}},\"additionalProperties\":false}",
-                "Places an order."
-            );
-    }
 }
 
 public static class ShopServiceServerExtensions

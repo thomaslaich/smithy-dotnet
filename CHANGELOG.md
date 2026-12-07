@@ -11,14 +11,30 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
-### Fixed
+### Added
 
-- **`NSmithy.Codecs.Cbor` depends on `System.Formats.Cbor` 10.0.16**, which fixes a denial-of-service
-  vulnerability in 10.0.15 and earlier
-  ([GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)).
+- **Host adapters outside NSmithy.** `NSmithy.Server` no longer grants `NSmithy.Server.AspNetCore`
+  and `NSmithy.Server.Mcp` access to its internals, so a host such as AWS Lambda or a test host can
+  do everything they do with its public API. `ServerOperationBinding.DescribeRequest` and
+  `CompleteRequest`, and the same on `ServiceOperationCatalog` for decoded input, record a call's
+  telemetry on the host's span.
+- **`SmithyGenerateMcp`.** The MSBuild property, `generateMcp` in `smithy-build.json`, gives a
+  generated service definition the JSON Schemas and prompts the MCP adapter reads, as
+  `ISmithyMcpMetadata`. Referencing `NSmithy.Server.Mcp` sets it.
 
 ### Changed
 
+- **Servers carry MCP metadata only when they use MCP.** Generated servers no longer embed every
+  unary operation's JSON Schemas and the service's prompts unless `SmithyGenerateMcp` is set.
+  **Breaking:** `IServiceDefinition.Prompts`, `IServerOperation.JsonSchemas` and the `jsonSchemas`
+  parameter of `ServerOperation.Create` are removed. `OperationJsonSchemas`,
+  `ServicePromptDefinition` and `ServicePromptArgumentDefinition` move to `NSmithy.Server.Mcp`.
+  `SmithyMcpTools.Create` and `WithSmithyTools` take an `ISmithyMcpMetadata` with the catalog.
+  `WithSmithyService` fails for a definition generated without `SmithyGenerateMcp`.
+- **Server operations and bindings are closed classes.** **Breaking:** the abstract classes
+  `ServerOperation` and `ServerOperationBinding` replace the interfaces `IServerOperation` and
+  `IServerOperationBinding`. Only NSmithy derives from them. Regenerate code built with an earlier
+  version.
 - **Codecs read from `ReadOnlyMemory<byte>`.** `ICodec<T>.Deserialize` and
   `IProjectionCodec<T, TBuilder>.ReadInto` take `ReadOnlyMemory<byte>`, so a caller can pass a
   slice or a pooled buffer. The `byte[]` overloads are gone: an array converts implicitly, and a
@@ -31,6 +47,12 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   `OnBeforeDeserializationAsync` hook returns a streaming body for a non-streaming operation, the
   client runtime buffers it before deserialization; REST, AWS JSON and AWS Query previously read
   such a body as empty.
+
+### Fixed
+
+- **`NSmithy.Codecs.Cbor` depends on `System.Formats.Cbor` 10.0.16**, which fixes a denial-of-service
+  vulnerability in 10.0.15 and earlier
+  ([GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)).
 
 ## [0.24.0]
 
