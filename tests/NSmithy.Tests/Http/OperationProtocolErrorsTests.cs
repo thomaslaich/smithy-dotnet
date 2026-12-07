@@ -3,6 +3,7 @@ using System.Text;
 using NSmithy.Core;
 using NSmithy.Http;
 using NSmithy.Protocols.AwsJson;
+using NSmithy.Protocols.RestJson;
 
 namespace NSmithy.Tests.Http;
 
@@ -70,6 +71,45 @@ public sealed class OperationProtocolErrorsTests
         );
 
         Assert.Null(name);
+    }
+
+    [Theory]
+    [InlineData("com.example#ValidationException", "ValidationException")]
+    [InlineData("ValidationException:http://internal.amazon.com/", "ValidationException")]
+    [InlineData("aws.protocoltests#Foo:bar", "Foo")]
+    [InlineData("Plain", "Plain")]
+    [InlineData(" ", "")]
+    [InlineData(null, "")]
+    public void NormalizeErrorTypeStripsNamespacesAndSuffixes(string? value, string expected) =>
+        Assert.Equal(expected, OperationProtocolErrors.NormalizeErrorType(value));
+
+    [Fact]
+    public void TryGetFirstHeaderValueMatchesNamesCaseInsensitively()
+    {
+        var headers = new Dictionary<string, IReadOnlyList<string>>
+        {
+            ["x-amzn-errortype"] = ["First", "Second"],
+            ["X-Empty"] = [],
+        };
+
+        Assert.Equal(
+            "First",
+            OperationProtocolErrors.TryGetFirstHeaderValue(headers, "X-Amzn-Errortype")
+        );
+        Assert.Null(OperationProtocolErrors.TryGetFirstHeaderValue(headers, "X-Empty"));
+        Assert.Null(OperationProtocolErrors.TryGetFirstHeaderValue(headers, "X-Missing"));
+    }
+
+    [Fact]
+    public void RestJsonProtocolsReadTheirErrorTypeFromHeaderAndBody()
+    {
+        var code = Response(HttpStatusCode.BadRequest, "{\"code\":\"ns#Coded\"}");
+        var dunder = Response(HttpStatusCode.BadRequest, "{\"__type\":\"ns#Typed:x\"}");
+
+        Assert.Equal("Coded", RestJson1Protocol.DeserializeErrorType(code));
+        Assert.Null(SimpleRestJsonProtocol.DeserializeErrorType(code));
+        Assert.Equal("Typed", RestJson1Protocol.DeserializeErrorType(dunder));
+        Assert.Equal("Typed", SimpleRestJsonProtocol.DeserializeErrorType(dunder));
     }
 
     private static Exception? Resolve(SmithyHttpClientResponse response) =>

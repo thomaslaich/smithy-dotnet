@@ -11,6 +11,12 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Added
+
+- **`OperationProtocolErrors.NormalizeErrorType` and `TryGetFirstHeaderValue`.** The error-type
+  helpers that restJson1, simpleRestJson, and AWS JSON each carried a private copy of are public,
+  for protocol authors who read an error discriminator from a header or body.
+
 ### Fixed
 
 - **`NSmithy.Codecs.Cbor` depends on `System.Formats.Cbor` 10.0.16**, which fixes a denial-of-service
@@ -31,6 +37,9 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   `OnBeforeDeserializationAsync` hook returns a streaming body for a non-streaming operation, the
   client runtime buffers it before deserialization; REST, AWS JSON and AWS Query previously read
   such a body as empty.
+- **`NSmithy.Protocols.RestXml` no longer depends on `NSmithy.Protocols.RestJson`.** It never used
+  it. A project that relied on getting `NSmithy.Protocols.RestJson` or `NSmithy.Codecs.Json`
+  through RestXml must reference them itself.
 
 ## [0.24.0]
 
