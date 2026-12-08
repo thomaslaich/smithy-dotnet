@@ -87,6 +87,5 @@ public interface IProjectionCodec<TValue, in TBuilder>
     void Serialize(TValue value, IBufferWriter<byte> destination) =>
         destination.Write(Serialize(value));
 
-    /// <summary>Reads the projected members in <paramref name="payload"/> into <paramref name="builder"/>.</summary>
     void ReadInto(ReadOnlyMemory<byte> payload, TBuilder builder);
 }
