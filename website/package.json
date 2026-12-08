@@ -12,10 +12,10 @@
   "dependencies": {
     "@astrojs/markdown-remark": "^7.3.10",
     "@astrojs/starlight": "^0.43.2",
-    "astro": "^7.4.13",
+    "astro": "^7.4.14",
     "astro-mermaid": "^2.2.1",
     "mermaid": "^11.17.2",
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "starlight-llms-txt": "^0.12.0"
