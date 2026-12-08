@@ -21,8 +21,8 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 - **Codecs read from `ReadOnlyMemory<byte>`.** `ICodec<T>.Deserialize` and
   `IProjectionCodec<T, TBuilder>.ReadInto` take `ReadOnlyMemory<byte>`, so a caller can pass a
-  slice or a pooled buffer. The `byte[]` overloads remain and forward to them; a custom codec
-  implements the memory overload instead. `GrpcMessageFraming.ReadSingle` takes and returns
+  slice or a pooled buffer. The `byte[]` overloads are gone: an array converts implicitly, and a
+  custom codec implements the memory overload instead. `GrpcMessageFraming.ReadSingle` takes and returns
   `ReadOnlyMemory<byte>` (a slice of the body rather than a copy), and `CodecErrorReader` takes a
   payload function that returns `ReadOnlyMemory<byte>`. The gRPC, RPC v2, REST event stream and
   MCP read paths no longer copy payloads into new arrays.

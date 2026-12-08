@@ -16,12 +16,6 @@ public interface ICodec<TValue>
 
     /// <summary>Reads one value from <paramref name="payload"/>, which holds exactly that value.</summary>
     TValue Deserialize(ReadOnlyMemory<byte> payload);
-
-    sealed TValue Deserialize(byte[] payload)
-    {
-        ArgumentNullException.ThrowIfNull(payload);
-        return Deserialize(payload.AsMemory());
-    }
 }
 
 /// <summary>
@@ -95,10 +89,4 @@ public interface IProjectionCodec<TValue, in TBuilder>
 
     /// <summary>Reads the projected members in <paramref name="payload"/> into <paramref name="builder"/>.</summary>
     void ReadInto(ReadOnlyMemory<byte> payload, TBuilder builder);
-
-    sealed void ReadInto(byte[] payload, TBuilder builder)
-    {
-        ArgumentNullException.ThrowIfNull(payload);
-        ReadInto(payload.AsMemory(), builder);
-    }
 }

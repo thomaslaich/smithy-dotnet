@@ -95,7 +95,7 @@ public sealed class ProtoCodecTests
     {
         var codec = ProtoCodecFactory.Default.FromSchema(EmptyCollectionsSchema.Schema);
 
-        var result = codec.Deserialize([]);
+        var result = codec.DeserializeBytes([]);
 
         Assert.Empty(result.Nums);
         Assert.Empty(result.Metadata.Values);
@@ -336,8 +336,8 @@ public sealed class ProtoCodecTests
     {
         var codec = Codec(SimpleSchema.Schema, mode);
 
-        Assert.Equal(new Simple("", 5), codec.Deserialize([0x10, 0x05]));
-        Assert.Equal(new Simple("", 0), codec.Deserialize([]));
+        Assert.Equal(new Simple("", 5), codec.DeserializeBytes([0x10, 0x05]));
+        Assert.Equal(new Simple("", 0), codec.DeserializeBytes([]));
     }
 
     [Theory]
@@ -346,7 +346,7 @@ public sealed class ProtoCodecTests
     {
         var codec = Codec(ZeroValuesSchema.Schema, mode);
 
-        var result = codec.Deserialize([]);
+        var result = codec.DeserializeBytes([]);
 
         Assert.Equal("", result.Text);
         Assert.Empty(result.Data);
@@ -372,7 +372,7 @@ public sealed class ProtoCodecTests
     {
         var codec = ProtoCodecFactory.Default.FromSchema(PaintingSchema.Schema);
 
-        var result = codec.Deserialize([0x08, ordinal]);
+        var result = codec.DeserializeBytes([0x08, ordinal]);
 
         Assert.Equal("", result.Shade.Value);
         Assert.Equal([0x08, 0x00], codec.Serialize(result));
@@ -389,11 +389,14 @@ public sealed class ProtoCodecTests
     {
         var codec = ProtoCodecFactory.Default.FromSchema(PaintingSchema.Schema);
 
-        var result = codec.Deserialize([0x08, 0x02, 0x08, ordinal]);
+        var result = codec.DeserializeBytes([0x08, 0x02, 0x08, ordinal]);
 
         Assert.Equal("", result.Shade.Value);
         Assert.Equal([0x08, 0x00], codec.Serialize(result));
-        Assert.Equal(new Painting(Color.Green), codec.Deserialize([0x08, ordinal, 0x08, 0x02]));
+        Assert.Equal(
+            new Painting(Color.Green),
+            codec.DeserializeBytes([0x08, ordinal, 0x08, 0x02])
+        );
     }
 
     /// <summary>
@@ -408,14 +411,14 @@ public sealed class ProtoCodecTests
         Assert.Equal(
             new Outer(new Simple("a", 5)),
             Codec(OuterSchema.Schema, mode)
-                .Deserialize([0x0A, 0x03, 0x0A, 0x01, 0x61, 0x0A, 0x02, 0x10, 0x05])
+                .DeserializeBytes([0x0A, 0x03, 0x0A, 0x01, 0x61, 0x0A, 0x02, 0x10, 0x05])
         );
 
         // A later occurrence supplies the required timestamp the first left out.
         Assert.Equal(
             DateTimeOffset.UnixEpoch.AddSeconds(5),
             Codec(StampedHolderSchema.Schema, mode)
-                .Deserialize([0x0A, 0x00, 0x0A, 0x04, 0x0A, 0x02, 0x08, 0x05])
+                .DeserializeBytes([0x0A, 0x00, 0x0A, 0x04, 0x0A, 0x02, 0x08, 0x05])
                 .Stamped.At
         );
 
@@ -423,7 +426,7 @@ public sealed class ProtoCodecTests
         Assert.Equal(
             new Wrapper(new Outer(new Simple("b", 5))),
             Codec(WrapperSchema.Schema, mode)
-                .Deserialize([
+                .DeserializeBytes([
                     .. (byte[])[0x0A, 0x07, 0x0A, 0x05, 0x0A, 0x01, 0x61, 0x10, 0x05],
                     .. (byte[])[0x0A, 0x05, 0x0A, 0x03, 0x0A, 0x01, 0x62],
                 ])
@@ -436,8 +439,11 @@ public sealed class ProtoCodecTests
     {
         var codec = Codec(OuterSchema.Schema, mode);
 
-        Assert.Equal(new Outer(new Simple("", 5)), codec.Deserialize([0x0A, 0x02, 0x10, 0x05]));
-        Assert.Equal(new Outer(new Simple("", 0)), codec.Deserialize([0x0A, 0x00]));
+        Assert.Equal(
+            new Outer(new Simple("", 5)),
+            codec.DeserializeBytes([0x0A, 0x02, 0x10, 0x05])
+        );
+        Assert.Equal(new Outer(new Simple("", 0)), codec.DeserializeBytes([0x0A, 0x00]));
     }
 
     /// <summary>
@@ -448,23 +454,25 @@ public sealed class ProtoCodecTests
     public void AbsentRequiredStructureFollowsTheReadMode()
     {
         var strict = Assert.Throws<MissingRequiredMemberException>(() =>
-            ProtoCodecFactory.Default.FromSchema(OuterSchema.Schema).Deserialize([])
+            ProtoCodecFactory.Default.FromSchema(OuterSchema.Schema).DeserializeBytes([])
         );
         Assert.Equal("inner", strict.MemberName);
         Assert.Equal(
             new Outer(new Simple("", 0)),
-            ProtoCodecFactory.Default.FromSchema(OuterSchema.Schema, Lenient).Deserialize([])
+            ProtoCodecFactory.Default.FromSchema(OuterSchema.Schema, Lenient).DeserializeBytes([])
         );
 
         var nested = Assert.Throws<MissingRequiredMemberException>(() =>
-            ProtoCodecFactory.Default.FromSchema(WrapperSchema.Schema).Deserialize([0x0A, 0x00])
+            ProtoCodecFactory
+                .Default.FromSchema(WrapperSchema.Schema)
+                .DeserializeBytes([0x0A, 0x00])
         );
         Assert.Equal(["outer", "inner"], nested.PathTokens);
         Assert.Equal(
             new Wrapper(new Outer(new Simple("", 0))),
             ProtoCodecFactory
                 .Default.FromSchema(WrapperSchema.Schema, Lenient)
-                .Deserialize([0x0A, 0x00])
+                .DeserializeBytes([0x0A, 0x00])
         );
     }
 
@@ -515,21 +523,24 @@ public sealed class ProtoCodecTests
     public void AbsentRequiredTimestampAndDocumentFollowTheReadMode()
     {
         Assert.Throws<MissingRequiredMemberException>(() =>
-            ProtoCodecFactory.Default.FromSchema(StampedSchema.Schema).Deserialize([])
+            ProtoCodecFactory.Default.FromSchema(StampedSchema.Schema).DeserializeBytes([])
         );
         Assert.Equal(
             DateTimeOffset.UnixEpoch,
-            ProtoCodecFactory.Default.FromSchema(StampedSchema.Schema, Lenient).Deserialize([]).At
+            ProtoCodecFactory
+                .Default.FromSchema(StampedSchema.Schema, Lenient)
+                .DeserializeBytes([])
+                .At
         );
 
         Assert.Throws<MissingRequiredMemberException>(() =>
-            ProtoCodecFactory.Default.FromSchema(EnvelopeSchema.Schema).Deserialize([])
+            ProtoCodecFactory.Default.FromSchema(EnvelopeSchema.Schema).DeserializeBytes([])
         );
         Assert.Equal(
             Document.Null,
             ProtoCodecFactory
                 .Default.FromSchema(EnvelopeSchema.Schema, Lenient)
-                .Deserialize([])
+                .DeserializeBytes([])
                 .Payload
         );
     }
@@ -543,7 +554,7 @@ public sealed class ProtoCodecTests
             "choice",
             Assert
                 .Throws<MissingRequiredMemberException>(() =>
-                    Codec(ChosenSchema.Schema, mode).Deserialize([])
+                    Codec(ChosenSchema.Schema, mode).DeserializeBytes([])
                 )
                 .MemberName
         );
@@ -551,7 +562,7 @@ public sealed class ProtoCodecTests
             "filter",
             Assert
                 .Throws<MissingRequiredMemberException>(() =>
-                    Codec(FilteredSchema.Schema, mode).Deserialize([])
+                    Codec(FilteredSchema.Schema, mode).DeserializeBytes([])
                 )
                 .MemberName
         );
@@ -571,12 +582,24 @@ public sealed class ProtoCodecTests
         // choice { simple { name: "a" } simple { value: 5 } }
         Assert.Equal(
             merged,
-            chosen.Deserialize([0x0A, 0x09, 0x12, 0x03, 0x0A, 0x01, 0x61, 0x12, 0x02, 0x10, 0x05])
+            chosen.DeserializeBytes([
+                0x0A,
+                0x09,
+                0x12,
+                0x03,
+                0x0A,
+                0x01,
+                0x61,
+                0x12,
+                0x02,
+                0x10,
+                0x05,
+            ])
         );
         // choice { simple { name: "a" } } choice { simple { value: 5 } }
         Assert.Equal(
             merged,
-            chosen.Deserialize([
+            chosen.DeserializeBytes([
                 0x0A,
                 0x05,
                 0x12,
@@ -595,7 +618,7 @@ public sealed class ProtoCodecTests
         // choice { simple { name: "a" } text: "b" simple { value: 5 } }: the case change resets.
         Assert.Equal(
             new Chosen(new Choice.Simple(new Simple("", 5))),
-            chosen.Deserialize([
+            chosen.DeserializeBytes([
                 0x0A,
                 0x0C,
                 0x12,
@@ -617,17 +640,29 @@ public sealed class ProtoCodecTests
         // simple { name: "a" } simple { value: 5 }
         Assert.Equal(
             new Filtered(new InlinedChoice.Simple(new Simple("a", 5))),
-            filtered.Deserialize([0x1A, 0x03, 0x0A, 0x01, 0x61, 0x1A, 0x02, 0x10, 0x05])
+            filtered.DeserializeBytes([0x1A, 0x03, 0x0A, 0x01, 0x61, 0x1A, 0x02, 0x10, 0x05])
         );
         // simple { name: "a" } num: 7 simple { value: 5 }
         Assert.Equal(
             new Filtered(new InlinedChoice.Simple(new Simple("", 5))),
-            filtered.Deserialize([0x1A, 0x03, 0x0A, 0x01, 0x61, 0x10, 0x07, 0x1A, 0x02, 0x10, 0x05])
+            filtered.DeserializeBytes([
+                0x1A,
+                0x03,
+                0x0A,
+                0x01,
+                0x61,
+                0x10,
+                0x07,
+                0x1A,
+                0x02,
+                0x10,
+                0x05,
+            ])
         );
         // simple { name: "a" } num: 7
         Assert.Equal(
             new Filtered(new InlinedChoice.Num(7)),
-            filtered.Deserialize([0x1A, 0x03, 0x0A, 0x01, 0x61, 0x10, 0x07])
+            filtered.DeserializeBytes([0x1A, 0x03, 0x0A, 0x01, 0x61, 0x10, 0x07])
         );
     }
 
@@ -676,16 +711,16 @@ public sealed class ProtoCodecTests
             0x01,
         ];
 
-        var list = codec.Deserialize([.. listX, .. listY]).Payload.AsArray();
+        var list = codec.DeserializeBytes([.. listX, .. listY]).Payload.AsArray();
         Assert.Equal(["x", "y"], list.Select(item => item.AsString()));
 
-        var fields = codec.Deserialize([.. structK, .. structJ]).Payload.AsObject();
+        var fields = codec.DeserializeBytes([.. structK, .. structJ]).Payload.AsObject();
         Assert.Equal(["j", "k"], fields.Keys.Order());
 
         Assert.Equal(
             ["y"],
             codec
-                .Deserialize([.. listX, .. structK, .. listY])
+                .DeserializeBytes([.. listX, .. structK, .. listY])
                 .Payload.AsArray()
                 .Select(item => item.AsString())
         );
@@ -704,6 +739,6 @@ public sealed class ProtoCodecTests
 
         Assert.Equal([0x0A, 0x00, 0x10, 0x00], bytes);
         Assert.Equal(new Simple("", 0), codec.Deserialize(bytes));
-        Assert.Equal(new Simple("", 0), codec.Deserialize([]));
+        Assert.Equal(new Simple("", 0), codec.DeserializeBytes([]));
     }
 }

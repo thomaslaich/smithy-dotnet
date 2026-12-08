@@ -42,14 +42,6 @@ public sealed class SliceDeserializationTests
         Assert.Equal(value, schema.Build(builder));
     }
 
-    [Fact]
-    public void TheArrayOverloadRejectsNull()
-    {
-        var codec = JsonCodecFactory.Default.FromSchema(SimpleSchema.Schema);
-
-        Assert.Throws<ArgumentNullException>(() => codec.Deserialize((byte[])null!));
-    }
-
     // Bytes on both sides of the payload that no format would read as part of it.
     private static ReadOnlyMemory<byte> Surround(byte[] payload)
     {

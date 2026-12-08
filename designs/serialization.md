@@ -481,7 +481,6 @@ public interface ICodec<TValue>
     byte[] Serialize(TValue value);
     void Serialize(TValue value, IBufferWriter<byte> destination);
     TValue Deserialize(ReadOnlyMemory<byte> payload);
-    sealed TValue Deserialize(byte[] payload); // forwards to the memory overload
 }
 
 public interface IProjectionCodec<TValue, in TBuilder>
@@ -489,7 +488,6 @@ public interface IProjectionCodec<TValue, in TBuilder>
     byte[] Serialize(TValue value);
     void Serialize(TValue value, IBufferWriter<byte> destination);
     void ReadInto(ReadOnlyMemory<byte> payload, TBuilder builder);
-    sealed void ReadInto(byte[] payload, TBuilder builder); // forwards to the memory overload
 }
 
 public interface ICodecFactory
@@ -520,9 +518,9 @@ larger buffer, such as a gRPC frame's payload or an event stream message's,
 without copying it into an array of its own. Memory rather than a span is the
 one read type every format takes without a copy: `Utf8JsonReader` and the
 protobuf reader take the span, XML decodes it to a string, and `CborReader`
-holds its input as memory. The `byte[]` overload is a sealed convenience that
-forwards to it, so each codec has one read path. The memory must stay
-unchanged until the read returns.
+holds its input as memory. A `byte[]` converts to it implicitly, so a caller
+with an array passes it as is. The memory must stay unchanged until the read
+returns.
 
 Each format exposes one factory: `JsonCodecFactory`, `XmlCodecFactory`,
 `CborCodecFactory`, and `ProtoCodecFactory`, in the `NSmithy.Codecs.*`
