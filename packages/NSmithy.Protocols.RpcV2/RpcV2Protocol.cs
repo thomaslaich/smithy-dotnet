@@ -311,11 +311,9 @@ public abstract class RpcV2Protocol : IProtocol
                     return ValueTask.FromResult((TOutput)(object)SmithyUnit.Value);
                 }
 
-                return DeserializeSingleResponseAsync(
-                    response,
-                    outputSchema,
-                    codec,
-                    cancellationToken
+                cancellationToken.ThrowIfCancellationRequested();
+                return ValueTask.FromResult(
+                    DeserializeSingle(response.Body.BufferedContent, outputSchema, codec)
                 );
             },
             IsStreaming: false
@@ -773,42 +771,6 @@ public abstract class RpcV2Protocol : IProtocol
                     }
                 }
             }
-        }
-    }
-
-    private static ValueTask<T> DeserializeSingleResponseAsync<T>(
-        SmithyHttpClientResponse response,
-        Schema<T> schema,
-        ICodec<T> codec,
-        CancellationToken cancellationToken
-    )
-    {
-        if (response.Body is SmithyHttpBody.Bytes bytes)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return ValueTask.FromResult(DeserializeSingle(bytes.Content, schema, codec));
-        }
-
-        return DeserializeStreamedSingleResponseAsync(response, schema, codec, cancellationToken);
-    }
-
-    private static async ValueTask<T> DeserializeStreamedSingleResponseAsync<T>(
-        SmithyHttpClientResponse response,
-        Schema<T> schema,
-        ICodec<T> codec,
-        CancellationToken cancellationToken
-    )
-    {
-        var body = response.Body.OpenRead();
-        await using (body.ConfigureAwait(false))
-        {
-            using var stream = new MemoryStream();
-            await body.CopyToAsync(stream, cancellationToken).ConfigureAwait(false);
-            return DeserializeSingle(
-                stream.GetBuffer().AsMemory(0, (int)stream.Length),
-                schema,
-                codec
-            );
         }
     }
 

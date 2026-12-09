@@ -334,26 +334,6 @@ public sealed class GrpcProtocolTests
     }
 
     [Fact]
-    public async Task ABufferedResponseReadsLikeAStreamedOne()
-    {
-        var protocol = BuildProtocol();
-        var buffered = await ToClientResponseAsync(
-            protocol.SerializeResponse(new SayHelloOutput("hi"))
-        );
-        var streamed = new SmithyHttpClientResponse(
-            buffered.StatusCode,
-            null,
-            new MemoryStream(buffered.Content),
-            buffered.Headers,
-            buffered.ContentHeaders,
-            buffered.Trailer
-        );
-
-        Assert.Equal(new SayHelloOutput("hi"), await protocol.DeserializeResponseAsync(buffered));
-        Assert.Equal(new SayHelloOutput("hi"), await protocol.DeserializeResponseAsync(streamed));
-    }
-
-    [Fact]
     public async Task ABufferedResponseHonorsCancellation()
     {
         var protocol = BuildProtocol();

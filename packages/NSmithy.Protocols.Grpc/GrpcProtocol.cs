@@ -209,7 +209,7 @@ public sealed class GrpcProtocol : IProtocol
             // An all-default message proto-encodes to a zero-length frame; the codec turns that into
             // an empty instance rather than null.
             (response, cancellationToken) =>
-                DeserializeSingleResponseAsync(response, codec, cancellationToken),
+                DeserializeSingleResponse(response, codec, cancellationToken),
             IsStreaming: false
         );
     }
@@ -614,46 +614,20 @@ public sealed class GrpcProtocol : IProtocol
         ThrowIfGrpcError(response.Trailer);
     }
 
-    private static ValueTask<T> DeserializeSingleResponseAsync<T>(
+    // No frame is no message; a zero-length frame is an all-default one.
+    private static ValueTask<T> DeserializeSingleResponse<T>(
         SmithyHttpClientResponse response,
         ICodec<T> codec,
         CancellationToken cancellationToken
     )
     {
-        if (response.Body is SmithyHttpBody.Bytes bytes)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            // No frame is no message; a zero-length frame is an all-default one.
-            return ValueTask.FromResult(
-                bytes.Content.Length == 0
-                    ? default!
-                    : codec.Deserialize(GrpcMessageFraming.ReadSingle(bytes.Content))
-            );
-        }
-
-        return DeserializeStreamedSingleResponseAsync(response, codec, cancellationToken);
-    }
-
-    private static async ValueTask<T> DeserializeStreamedSingleResponseAsync<T>(
-        SmithyHttpClientResponse response,
-        ICodec<T> codec,
-        CancellationToken cancellationToken
-    )
-    {
-        var body = response.Body.OpenRead();
-        await using (body.ConfigureAwait(false))
-        {
-            await foreach (
-                var payload in GrpcMessageFraming
-                    .ReadAllAsync(body, cancellationToken)
-                    .ConfigureAwait(false)
-            )
-            {
-                return codec.Deserialize(payload);
-            }
-        }
-
-        return default!;
+        cancellationToken.ThrowIfCancellationRequested();
+        var content = response.Body.BufferedContent;
+        return ValueTask.FromResult(
+            content.Length == 0
+                ? default!
+                : codec.Deserialize(GrpcMessageFraming.ReadSingle(content))
+        );
     }
 
     private static bool IsGrpcContentType(SmithyHttpClientResponse response) =>

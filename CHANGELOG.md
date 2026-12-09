@@ -26,6 +26,11 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   `ReadOnlyMemory<byte>` (a slice of the body rather than a copy), and `CodecErrorReader` takes a
   payload function that returns `ReadOnlyMemory<byte>`. The gRPC, RPC v2, REST event stream and
   MCP read paths no longer copy payloads into new arrays.
+- **A non-streaming operation's response is read from bytes.** In `Buffer` mode a transport
+  returns `SmithyHttpBody.Bytes` or `SmithyHttpBody.Empty`. When a transport or an
+  `OnBeforeDeserializationAsync` hook returns a streaming body for a non-streaming operation, the
+  client runtime buffers it before deserialization; REST, AWS JSON and AWS Query previously read
+  such a body as empty.
 
 ## [0.24.0]
 
