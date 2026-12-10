@@ -116,6 +116,29 @@ public sealed class SmithyClientRuntimePooledBodyTests
     }
 
     [Fact]
+    public async Task ReturnsEveryBufferWhenInterceptorsReplaceTheBodyInTurn()
+    {
+        var (response, original) = Pooled(HttpStatusCode.OK, "original");
+        var middle = Buffer("middle");
+        var last = Buffer("last");
+        // Response hooks run in reverse order, so the second interceptor replaces first.
+        var runtime = new SmithyClientRuntime(
+            new SequenceTransport(response),
+            [
+                new ReplacingInterceptor(new SmithyHttpBody.Bytes(last)),
+                new ReplacingInterceptor(new SmithyHttpBody.Bytes(middle)),
+            ]
+        );
+
+        var output = await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
+
+        Assert.Equal("last", output);
+        Assert.True(IsReturned(original));
+        Assert.True(IsReturned(middle));
+        Assert.True(IsReturned(last));
+    }
+
+    [Fact]
     public async Task ReturnsTheBufferWhenAnInterceptorReturnsItFirst()
     {
         var (response, buffer) = Pooled(HttpStatusCode.OK, "body");

@@ -264,7 +264,7 @@ public sealed class SmithyClientRuntime(
                     );
             }
 
-            var (response, received) = await SendUnaryAsync(
+            var (response, replaced) = await SendUnaryAsync(
                     context,
                     request,
                     protocol,
@@ -289,14 +289,14 @@ public sealed class SmithyClientRuntime(
             catch
             {
                 // The protocol failed before the output took ownership of a streaming body.
-                await ReleaseAsync(response.Body, received).ConfigureAwait(false);
+                await ReleaseAsync(response.Body, replaced).ConfigureAwait(false);
                 throw;
             }
 
             // A streaming output owns the body; any other has been read out of its buffer.
             if (!request.ExpectStreamingResponse)
             {
-                await ReleaseAsync(response.Body, received).ConfigureAwait(false);
+                await ReleaseAsync(response.Body, replaced).ConfigureAwait(false);
             }
             for (var i = interceptors.Length - 1; i >= 0; i--)
             {
@@ -384,13 +384,13 @@ public sealed class SmithyClientRuntime(
 
     /// <summary>
     /// Sends the request, retrying as the strategy decides, and returns the successful response
-    /// along with the body the transport received for it. An interceptor may have replaced that
-    /// body, and the replacement may read from it, so the caller returns both once it is done.
+    /// along with the bodies interceptors replaced on the way, if any. The final body may read from
+    /// them, so the caller returns them all once it is done.
     /// </summary>
-    private async Task<(SmithyHttpClientResponse Response, SmithyHttpBody Received)> SendUnaryAsync<
-        TInput,
-        TOutput
-    >(
+    private async Task<(
+        SmithyHttpClientResponse Response,
+        List<SmithyHttpBody>? Replaced
+    )> SendUnaryAsync<TInput, TOutput>(
         SmithyContext? context,
         SmithyHttpRequest request,
         IClientOperationProtocol<TInput, TOutput> protocol,
@@ -460,10 +460,10 @@ public sealed class SmithyClientRuntime(
                 continue;
             }
 
-            var received = response.Body;
+            List<SmithyHttpBody>? replaced = null;
             if (interceptors.Length > 0)
             {
-                response = await ApplyResponseInterceptorsAsync(
+                (response, replaced) = await ApplyResponseInterceptorsAsync(
                         context!,
                         response,
                         cancellationToken
@@ -483,7 +483,7 @@ public sealed class SmithyClientRuntime(
                 if (!protocol.IsErrorResponse(response))
                 {
                     session?.RecordSuccess();
-                    return (response, received);
+                    return (response, replaced);
                 }
 
                 error =
@@ -500,7 +500,7 @@ public sealed class SmithyClientRuntime(
             {
                 // Buffering, classification or error decoding failed; the response is still ours
                 // to release.
-                await ReleaseAsync(response.Body, received).ConfigureAwait(false);
+                await ReleaseAsync(response.Body, replaced).ConfigureAwait(false);
                 throw;
             }
 
@@ -522,7 +522,7 @@ public sealed class SmithyClientRuntime(
             }
             finally
             {
-                await ReleaseAsync(response.Body, received).ConfigureAwait(false);
+                await ReleaseAsync(response.Body, replaced).ConfigureAwait(false);
             }
 
             if (errorDecision is { ShouldRetry: true } retry)
@@ -575,12 +575,19 @@ public sealed class SmithyClientRuntime(
         return ValueTask.CompletedTask;
     }
 
-    // Releases the final body and returns the transport's buffer if an interceptor replaced it. A
+    // Releases the final body and returns the buffers of the bodies interceptors replaced. A
     // replaced stream belongs to the interceptor that replaced it. Returning a buffer twice does
     // nothing.
-    private static ValueTask ReleaseAsync(SmithyHttpBody body, SmithyHttpBody received)
+    private static ValueTask ReleaseAsync(SmithyHttpBody body, List<SmithyHttpBody>? replaced)
     {
-        received.ReturnBuffer();
+        if (replaced is not null)
+        {
+            foreach (var original in replaced)
+            {
+                original.ReturnBuffer();
+            }
+        }
+
         return ReleaseBodyAsync(body);
     }
 
@@ -590,13 +597,16 @@ public sealed class SmithyClientRuntime(
     private static bool IsReplayable(SmithyHttpBody body) =>
         body is not SmithyHttpBody.Streaming and not SmithyHttpBody.EventStreaming;
 
-    private async ValueTask<SmithyHttpClientResponse> ApplyResponseInterceptorsAsync(
+    private async ValueTask<(
+        SmithyHttpClientResponse Response,
+        List<SmithyHttpBody>? Replaced
+    )> ApplyResponseInterceptorsAsync(
         SmithyContext context,
         SmithyHttpClientResponse response,
         CancellationToken cancellationToken
     )
     {
-        var received = response.Body;
+        List<SmithyHttpBody>? replaced = null;
         try
         {
             for (var i = interceptors.Length - 1; i >= 0; i--)
@@ -607,23 +617,29 @@ public sealed class SmithyClientRuntime(
             for (var i = interceptors.Length - 1; i >= 0; i--)
             {
                 var interceptor = interceptors[i];
-                response =
+                var next =
                     await interceptor
                         .OnBeforeDeserializationAsync(context, response, cancellationToken)
                         .ConfigureAwait(false)
                     ?? throw new InvalidOperationException(
                         $"{interceptor.GetType().Name}.{nameof(IClientInterceptor.OnBeforeDeserializationAsync)} returned null."
                     );
+                if (!ReferenceEquals(next.Body, response.Body))
+                {
+                    (replaced ??= []).Add(response.Body);
+                }
+
+                response = next;
             }
         }
         catch
         {
             // Release the latest response; a hook that replaced a streaming body owns the original.
-            await ReleaseAsync(response.Body, received).ConfigureAwait(false);
+            await ReleaseAsync(response.Body, replaced).ConfigureAwait(false);
             throw;
         }
 
-        return response;
+        return (response, replaced);
     }
 
     private async Task<SmithyHttpRequest> ApplyRequestInterceptorsAsync(
