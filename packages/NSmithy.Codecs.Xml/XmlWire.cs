@@ -86,12 +86,6 @@ internal static class XmlWire
         }
     }
 
-    // Reads the rest of a payload, which must still be well formed.
-    internal static void ReadToEnd(XmlReader reader)
-    {
-        while (reader.Read()) { }
-    }
-
     internal static string RootElementName(Schema schema) =>
         XmlTraits.GetXmlName(schema) ?? schema.Id.Name;
 }

@@ -92,7 +92,7 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
                 operation.Input
             );
             outputSchema = operation.Output;
-            responseCodec = (IXmlCodec<TOutput>)CodecFactory.FromSchema(operation.Output, ClientRead);
+            responseCodec = CodecFactory.FromSchema(operation.Output, ClientRead);
             outputIsSmithyUnit = typeof(TOutput) == typeof(SmithyUnit);
             outputIsUnit = outputIsSmithyUnit || Schemas.IsSyntheticUnit(operation.Output);
             this.kind = kind;
@@ -146,10 +146,12 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
                 && !XmlPayload.MoveToChild(reader, action + "Result")
             )
             {
+                XmlPayload.ReadToEnd(reader);
                 return ValueTask.FromResult(CreateEmptyOutput(outputSchema));
             }
 
             var output = responseCodec.Deserialize(reader);
+            XmlPayload.ReadToEnd(reader);
             return ValueTask.FromResult(output);
         }
 
@@ -188,11 +190,12 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
             )
                 where TError : Exception
             {
-                var codec = (IXmlCodec<TError>)CodecFactory.FromSchema(schema.Schema, ClientRead);
+                var codec = CodecFactory.FromSchema(schema.Schema, ClientRead);
                 return response =>
                 {
                     using var reader = OpenErrorElement(response.Content, kind);
                     var error = codec.Deserialize(reader);
+                    XmlPayload.ReadToEnd(reader);
                     return error;
                 };
             }
@@ -249,6 +252,7 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
     {
         using var reader = OpenErrorElement(content, kind);
         var code = XmlPayload.MoveToChild(reader, "Code") ? XmlPayload.ReadText(reader) : null;
+        XmlPayload.ReadToEnd(reader);
         return code;
     }
 
