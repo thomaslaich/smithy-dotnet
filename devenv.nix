@@ -2,6 +2,26 @@
 
 let
   smithy-cli = pkgs.callPackage ./nix/smithy-cli.nix { };
+
+  dotnet-combined =
+    with pkgs.dotnetCorePackages;
+    combinePackages [
+      # Only for `just smoke-templates-sdk11`; global.json keeps the repo on SDK 10.
+      sdk_11_0-bin
+      sdk_10_0-bin
+      sdk_9_0-bin
+      sdk_8_0-bin
+    ];
+
+  # C# Dev Kit rejects the symlinked SDKs of combinePackages; copy them into one tree.
+  dotnet-flat = pkgs.runCommand "dotnet-flat" { } ''
+    mkdir -p $out/bin $out/share
+    cp -rL ${dotnet-combined}/share/dotnet $out/share/dotnet
+    ln -s $out/share/dotnet/dotnet $out/bin/dotnet
+    if [[ -e $out/share/dotnet/dnx ]]; then
+      ln -s $out/share/dotnet/dnx $out/bin/dnx
+    fi
+  '';
 in
 {
   packages = [
@@ -16,16 +36,7 @@ in
 
   languages.dotnet = {
     enable = true;
-    # package = pkgs.dotnet-sdk_10;
-    package =
-      with pkgs.dotnetCorePackages;
-      combinePackages [
-        # Only for `just smoke-templates-sdk11`; global.json keeps the repo on SDK 10.
-        sdk_11_0-bin
-        sdk_10_0-bin
-        sdk_9_0-bin
-        sdk_8_0-bin
-      ];
+    package = dotnet-flat;
   };
 
   languages.java = {
