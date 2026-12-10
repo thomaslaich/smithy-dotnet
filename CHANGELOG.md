@@ -11,6 +11,12 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Performance
+
+- **The XML codec reads forward-only with an `XmlReader` over the payload**, without a string of
+  the payload or an `XElement` tree: about twice as fast, with a third to a quarter of the
+  allocations. The query protocols and restXml read result and error elements in place.
+
 ### Fixed
 
 - **`NSmithy.Codecs.Cbor` depends on `System.Formats.Cbor` 10.0.16**, which fixes a denial-of-service
@@ -19,6 +25,11 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **`IRestBodyCodecFactory.PrepareErrorBody(byte[])` is replaced by `ReadErrorBody`**, which reads
+  an error's body members into the builder with the factory's codec. `XmlCodecFactory` returns
+  `IXmlCodec<T>` and `IXmlProjectionCodec<T, TBuilder>`, which also read from an `XmlReader`, and
+  `XmlPayload` opens and navigates one. XML payloads are decoded by their byte order mark or
+  declared `encoding` rather than always as UTF-8.
 - **Codecs read from `ReadOnlyMemory<byte>`.** `ICodec<T>.Deserialize` and
   `IProjectionCodec<T, TBuilder>.ReadInto` take `ReadOnlyMemory<byte>`, so a caller can pass a
   slice or a pooled buffer. The `byte[]` overloads are gone: an array converts implicitly, and a

@@ -424,7 +424,8 @@ come earlier. Three cases need what forward-only reading has already passed:
 
 - Items of a flattened list or map may be split by other elements. Each run of
   items extends the collection the runs before it built, so the member is read
-  once per run.
+  once per run. A flattened member with no items at all is read as empty once
+  the structure's element ends.
 - A map entry may hold its value before its key. That value element is buffered
   into an `XElement` and read once the key is known.
 - A member named like its structure's own element is read from that element
@@ -433,8 +434,13 @@ come earlier. Three cases need what forward-only reading has already passed:
 
 `IXmlCodec<T>` and `IXmlProjectionCodec<T, TBuilder>` also read from an
 `XmlReader` on an element inside a larger document, and `XmlPayload` opens and
-navigates one. The query protocols read a result or error element where it
-sits, and restXml reads an error inside `<ErrorResponse>` the same way.
+navigates one; `XmlCodecFactory` returns these types. The query protocols read
+a result or error element where it sits, and restXml reads an error inside
+`<ErrorResponse>` the same way. Every read goes on to the end of the document,
+so malformed or truncated XML after the value is still rejected.
+
+The reader decodes the bytes as the XML specification says: a byte order mark
+or the declaration's `encoding` decides, and UTF-8 is the default.
 
 Collections and unions use the same calls. A list element is member 0 of the
 list, a map key and value are members 0 and 1, and a union writes its one case
