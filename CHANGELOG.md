@@ -26,6 +26,10 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   constraints of its own that recursed back into a constrained shape was skipped, so a violation
   nested below it went unreported.
 
+- **`NSmithy.Codecs.Cbor` depends on `System.Formats.Cbor` 10.0.16**, which fixes a denial-of-service
+  vulnerability in 10.0.15 and earlier
+  ([GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)).
+
 ## [0.24.0]
 
 Clients compute and check AWS checksums, interceptors can replace the input, request and response,
