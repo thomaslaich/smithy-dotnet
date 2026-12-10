@@ -20,6 +20,7 @@ operation UseShapes {
         note: Note
         bag: Bag
         echo: Echo
+        tally: Tally
     }
 }
 
@@ -104,6 +105,13 @@ map StringMap {
 union Choice {
     a: String
     b: Integer
+}
+
+/// A required flattened list, present even without items.
+structure Tally {
+    @required
+    @xmlFlattened
+    count: ItemList
 }
 
 /// Its member is named like its own element, which holds the member when no child does.
