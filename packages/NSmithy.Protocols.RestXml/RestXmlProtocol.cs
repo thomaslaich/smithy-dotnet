@@ -65,8 +65,22 @@ public sealed class RestXmlProtocol : IProtocol
     private static bool IsWrapped(XmlReader reader) =>
         string.Equals(reader.LocalName, "ErrorResponse", StringComparison.Ordinal);
 
-    private static string? ReadCode(XmlReader reader) =>
-        XmlPayload.MoveToChild(reader, "Code") ? XmlPayload.ReadText(reader) : null;
+    private static string? ReadCode(XmlReader reader)
+    {
+        var code = XmlPayload.MoveToChild(reader, "Code") ? XmlPayload.ReadText(reader) : null;
+        XmlPayload.ReadToEnd(reader);
+        return code;
+    }
+
+    private static void ReadInto<T, TBuilder>(
+        IXmlProjectionCodec<T, TBuilder> codec,
+        XmlReader reader,
+        TBuilder builder
+    )
+    {
+        codec.ReadInto(reader, builder);
+        XmlPayload.ReadToEnd(reader);
+    }
 
     private sealed class XmlRestBodyCodecFactory : IRestBodyCodecFactory
     {
@@ -137,7 +151,7 @@ public sealed class RestXmlProtocol : IProtocol
             {
                 if (!IsWrapped(reader))
                 {
-                    xml.ReadInto(reader, builder);
+                    ReadInto(xml, reader, builder);
                     return;
                 }
             }
@@ -146,13 +160,13 @@ public sealed class RestXmlProtocol : IProtocol
             {
                 if (XmlPayload.MoveToChild(reader, "Error"))
                 {
-                    xml.ReadInto(reader, builder);
+                    ReadInto(xml, reader, builder);
                     return;
                 }
             }
 
             using var wrapper = OpenDocument(content, ignoreWhitespace: false);
-            xml.ReadInto(wrapper, builder);
+            ReadInto(xml, wrapper, builder);
         }
     }
 }

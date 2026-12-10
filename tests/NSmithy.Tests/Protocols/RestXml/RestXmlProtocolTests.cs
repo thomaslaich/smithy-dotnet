@@ -35,4 +35,50 @@ public sealed class RestXmlProtocolTests
             Assert.IsType<NoSuchHostedZone>(error).Message
         );
     }
+
+    [Theory]
+    // A wrapper without an <Error> holds the error itself.
+    [InlineData(
+        "<ErrorResponse><Code>NoSuchHostedZone</Code><Message>m</Message></ErrorResponse>",
+        "m"
+    )]
+    // Whitespace-only text reads as empty in a wrapped error, and as is otherwise.
+    [InlineData(
+        "<ErrorResponse><Error><Code>NoSuchHostedZone</Code><Message>  </Message></Error></ErrorResponse>",
+        ""
+    )]
+    [InlineData("<Error><Code>NoSuchHostedZone</Code><Message>  </Message></Error>", "  ")]
+    public async Task ErrorReadsFromWhereverTheBodyHoldsIt(string body, string message)
+    {
+        var error = await Bind().DeserializeErrorAsync(Response(body));
+
+        Assert.Equal(message, Assert.IsType<NoSuchHostedZone>(error).Message);
+    }
+
+    [Fact]
+    public async Task ErrorRejectsATruncatedDocument()
+    {
+        await Assert.ThrowsAsync<System.Xml.XmlException>(async () =>
+            await Bind()
+                .DeserializeErrorAsync(
+                    Response(
+                        "<ErrorResponse><Error><Code>NoSuchHostedZone</Code><Message>m</Message></Error><RequestId>"
+                    )
+                )
+        );
+    }
+
+    private static IClientOperationProtocol<GetHostedZoneInput, GetHostedZoneOutput> Bind() =>
+        new RestXmlProtocol()
+            .ForService(FixturesSchema.Schema)
+            .ForClientOperation(GetHostedZoneSchema.Schema);
+
+    private static SmithyHttpClientResponse Response(string body) =>
+        new(
+            HttpStatusCode.NotFound,
+            null,
+            Encoding.UTF8.GetBytes(body),
+            new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase),
+            new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase)
+        );
 }

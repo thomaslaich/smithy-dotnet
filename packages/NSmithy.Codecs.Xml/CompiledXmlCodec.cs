@@ -46,7 +46,7 @@ internal sealed class CompiledXmlCodec<T>(
 
         using var reader = XmlPayload.CreateReader(payload);
         var value = Deserialize(reader);
-        ReadToEnd(reader);
+        XmlPayload.ReadToEnd(reader);
         return value;
     }
 
@@ -107,7 +107,7 @@ internal sealed class CompiledXmlProjectionCodec<T, TBuilder>(
 
         using var reader = XmlPayload.CreateReader(payload);
         ReadInto(reader, builder);
-        ReadToEnd(reader);
+        XmlPayload.ReadToEnd(reader);
     }
 
     public void ReadInto(XmlReader reader, TBuilder builder)

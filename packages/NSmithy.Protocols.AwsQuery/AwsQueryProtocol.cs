@@ -92,8 +92,7 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
                 operation.Input
             );
             outputSchema = operation.Output;
-            responseCodec =
-                (IXmlCodec<TOutput>)CodecFactory.FromSchema(operation.Output, ClientRead);
+            responseCodec = CodecFactory.FromSchema(operation.Output, ClientRead);
             outputIsSmithyUnit = typeof(TOutput) == typeof(SmithyUnit);
             outputIsUnit = outputIsSmithyUnit || Schemas.IsSyntheticUnit(operation.Output);
             this.kind = kind;
@@ -137,9 +136,13 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
                 && !XmlPayload.MoveToChild(reader, action + "Result")
             )
             {
+                XmlPayload.ReadToEnd(reader);
                 return ValueTask.FromResult(CreateEmptyOutput(outputSchema));
             }
-            return ValueTask.FromResult(responseCodec.Deserialize(reader));
+
+            var output = responseCodec.Deserialize(reader);
+            XmlPayload.ReadToEnd(reader);
+            return ValueTask.FromResult(output);
         }
 
         public bool IsErrorResponse(SmithyHttpClientResponse response) =>
@@ -174,7 +177,9 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
             );
             error ??= errors[0];
             using var reader = OpenErrorElement(response.Content, kind);
-            return ValueTask.FromResult<Exception?>(error.Deserialize(reader));
+            var exception = error.Deserialize(reader);
+            XmlPayload.ReadToEnd(reader);
+            return ValueTask.FromResult<Exception?>(exception);
         }
 
         public string? ReadErrorCode(SmithyHttpClientResponse response) =>
@@ -197,7 +202,7 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
         private static QueryError CompileError<TError>(OperationErrorSchema<TError> error)
             where TError : Exception
         {
-            var codec = (IXmlCodec<TError>)CodecFactory.FromSchema(error.Schema, ClientRead);
+            var codec = CodecFactory.FromSchema(error.Schema, ClientRead);
             var queryError = QueryErrorTrait(error.Schema);
             return new QueryError(
                 error.Id,
@@ -264,7 +269,9 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
     private static string? ReadCode(byte[] content, QueryProtocolKind kind)
     {
         using var reader = OpenErrorElement(content, kind);
-        return XmlPayload.MoveToChild(reader, "Code") ? XmlPayload.ReadText(reader) : null;
+        var code = XmlPayload.MoveToChild(reader, "Code") ? XmlPayload.ReadText(reader) : null;
+        XmlPayload.ReadToEnd(reader);
+        return code;
     }
 
     private static T CreateEmptyOutput<T>(Schema<T> schema) =>

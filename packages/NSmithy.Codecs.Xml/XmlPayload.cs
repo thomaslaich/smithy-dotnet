@@ -67,6 +67,16 @@ public static class XmlPayload
     }
 
     /// <summary>
+    /// Reads the rest of the document, which must be well formed: an <see cref="XmlException"/>
+    /// otherwise.
+    /// </summary>
+    public static void ReadToEnd(XmlReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        while (reader.Read()) { }
+    }
+
+    /// <summary>
     /// Reads the text of the element <paramref name="reader"/> is on, its descendants' included,
     /// and moves past the element.
     /// </summary>
