@@ -123,7 +123,11 @@ public abstract record SmithyHttpBody
 {
     public static SmithyHttpBody Empty { get; }
 
-    public sealed record Bytes(byte[] Content) : SmithyHttpBody;
+    public sealed record Bytes : SmithyHttpBody   // ReadOnlyMemory<byte> Content
+    {
+        public Bytes(ReadOnlyMemory<byte> content);
+        public Bytes(SmithyPooledBuffer buffer);    // pooled: owns the buffer
+    }
 
     public sealed record Streaming(Stream Content, long? ContentLength = null)
         : SmithyHttpBody;
@@ -161,6 +165,33 @@ Whoever creates a stream owns it, unless it is handed over:
 
 A streaming request body cannot be replayed, so an operation with one gets
 exactly one attempt regardless of the retry strategy.
+
+### Buffered bodies
+
+A body read whole is read into a `SmithyPooledBuffer`, an `ArrayPool<byte>`
+array, rather than a body-sized array of its own, so a large body does not
+allocate on the large-object heap per call. `Bytes(SmithyPooledBuffer)` owns
+the buffer and `ReturnBuffer()` returns it; returning it again does nothing,
+and a body over any other memory has nothing to return. Codecs copy what they
+decode (see [serialization.md](serialization.md)), so nothing read from the
+body outlives it.
+
+- **Client response.** `HttpClientTransport` reads a `Buffer` mode response,
+  and the runtime a stream returned for a non-streaming operation, into a
+  pooled body. The runtime returns it once the operation is done with it: after
+  the output is deserialized, after an error is read and the retry strategy has
+  seen the response, or when deserialization or an interceptor fails. If an
+  `OnBeforeDeserializationAsync` hook replaced the body, the runtime returns
+  both the transport's buffer and the replacement's, at the same point, since
+  the replacement may read from the original. A streaming output owns its body,
+  so the runtime returns nothing for one. Code that holds on to a response, an
+  interceptor or a retry strategy, must not read its body after the operation
+  completes.
+- **Server request.** The ASP.NET Core host reads a buffered request body into
+  a pooled buffer and returns it when the request completes
+  (`HttpResponse.RegisterForDispose`). The body is cached on the `HttpContext`,
+  so a second `ToSmithyRequestAsync` for the same request, such as dispatch
+  routing reading the body to resolve the operation, sees the same bytes.
 
 ## Responsibilities
 

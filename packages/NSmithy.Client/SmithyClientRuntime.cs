@@ -106,31 +106,34 @@ public sealed class SmithyClientRuntime(
         response = await BufferUnaryResponseAsync(request, response, cancellationToken)
             .ConfigureAwait(false);
 
-        if (protocol.IsErrorResponse(response))
-        {
-            var error =
-                await protocol
-                    .DeserializeErrorAsync(response, cancellationToken)
-                    .ConfigureAwait(false)
-                ?? new SmithyClientException(
-                    response.StatusCode,
-                    response.ReasonPhrase,
-                    protocol.ReadErrorCode(response)
-                );
-            await DisposeBodyAsync(response).ConfigureAwait(false);
-            throw error;
-        }
-
+        // A streaming output takes the body over; anything else is read by the time this returns.
+        var release = true;
         try
         {
-            return await protocol
+            if (protocol.IsErrorResponse(response))
+            {
+                throw await protocol
+                    .DeserializeErrorAsync(response, cancellationToken)
+                    .ConfigureAwait(false)
+                    ?? new SmithyClientException(
+                        response.StatusCode,
+                        response.ReasonPhrase,
+                        protocol.ReadErrorCode(response)
+                    );
+            }
+
+            var output = await protocol
                 .DeserializeResponseAsync(response, cancellationToken)
                 .ConfigureAwait(false);
+            release = !request.ExpectStreamingResponse;
+            return output;
         }
-        catch
+        finally
         {
-            await DisposeBodyAsync(response).ConfigureAwait(false);
-            throw;
+            if (release)
+            {
+                await ReleaseBodyAsync(response.Body).ConfigureAwait(false);
+            }
         }
     }
 
@@ -261,7 +264,7 @@ public sealed class SmithyClientRuntime(
                     );
             }
 
-            var response = await SendUnaryAsync(
+            var (response, received) = await SendUnaryAsync(
                     context,
                     request,
                     protocol,
@@ -286,8 +289,14 @@ public sealed class SmithyClientRuntime(
             catch
             {
                 // The protocol failed before the output took ownership of a streaming body.
-                await DisposeBodyAsync(response).ConfigureAwait(false);
+                await ReleaseAsync(response.Body, received).ConfigureAwait(false);
                 throw;
+            }
+
+            // A streaming output owns the body; any other has been read out of its buffer.
+            if (!request.ExpectStreamingResponse)
+            {
+                await ReleaseAsync(response.Body, received).ConfigureAwait(false);
             }
             for (var i = interceptors.Length - 1; i >= 0; i--)
             {
@@ -373,7 +382,15 @@ public sealed class SmithyClientRuntime(
         return changed ? (TInput)current! : input;
     }
 
-    private async Task<SmithyHttpClientResponse> SendUnaryAsync<TInput, TOutput>(
+    /// <summary>
+    /// Sends the request, retrying as the strategy decides, and returns the successful response
+    /// along with the body the transport received for it. An interceptor may have replaced that
+    /// body, and the replacement may read from it, so the caller returns both once it is done.
+    /// </summary>
+    private async Task<(SmithyHttpClientResponse Response, SmithyHttpBody Received)> SendUnaryAsync<
+        TInput,
+        TOutput
+    >(
         SmithyContext? context,
         SmithyHttpRequest request,
         IClientOperationProtocol<TInput, TOutput> protocol,
@@ -443,6 +460,7 @@ public sealed class SmithyClientRuntime(
                 continue;
             }
 
+            var received = response.Body;
             if (interceptors.Length > 0)
             {
                 response = await ApplyResponseInterceptorsAsync(
@@ -453,16 +471,19 @@ public sealed class SmithyClientRuntime(
                     .ConfigureAwait(false);
             }
 
-            response = await BufferUnaryResponseAsync(attemptRequest, response, cancellationToken)
-                .ConfigureAwait(false);
-
             Exception error;
             try
             {
+                response = await BufferUnaryResponseAsync(
+                        attemptRequest,
+                        response,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
                 if (!protocol.IsErrorResponse(response))
                 {
                     session?.RecordSuccess();
-                    return response;
+                    return (response, received);
                 }
 
                 error =
@@ -477,28 +498,37 @@ public sealed class SmithyClientRuntime(
             }
             catch
             {
-                // Classification or error decoding failed; the response is still ours to release.
-                await DisposeBodyAsync(response).ConfigureAwait(false);
+                // Buffering, classification or error decoding failed; the response is still ours
+                // to release.
+                await ReleaseAsync(response.Body, received).ConfigureAwait(false);
                 throw;
             }
 
             attemptActivity?.SetStatus(ActivityStatusCode.Error, error.Message);
             attemptActivity?.SetTag("error.type", error.GetType().FullName);
 
-            // The error path abandons the response, so a streaming body (which holds the live
-            // HTTP connection) must be released here — whether we retry or throw.
-            await DisposeBodyAsync(response).ConfigureAwait(false);
-
-            if (canRetry)
+            // The error path abandons the response, so its body (a live HTTP connection or a
+            // pooled buffer) is released here, once the strategy has seen it, whether we retry or
+            // throw.
+            SmithyRetryDecision? errorDecision = null;
+            try
             {
-                var decision = session!.Classify(
-                    new SmithyRetryOutcome(attempt, response, error, context!)
-                );
-                if (decision.ShouldRetry)
+                if (canRetry)
                 {
-                    await DelayAsync(decision.Delay, cancellationToken).ConfigureAwait(false);
-                    continue;
+                    errorDecision = session!.Classify(
+                        new SmithyRetryOutcome(attempt, response, error, context!)
+                    );
                 }
+            }
+            finally
+            {
+                await ReleaseAsync(response.Body, received).ConfigureAwait(false);
+            }
+
+            if (errorDecision is { ShouldRetry: true } retry)
+            {
+                await DelayAsync(retry.Delay, cancellationToken).ConfigureAwait(false);
+                continue;
             }
 
             throw error;
@@ -514,32 +544,45 @@ public sealed class SmithyClientRuntime(
     ) =>
         request.ExpectStreamingResponse || response.Body is not SmithyHttpBody.Streaming streaming
             ? ValueTask.FromResult(response)
-            : BufferAsync(response, streaming.Content, cancellationToken);
+            : BufferAsync(response, streaming, cancellationToken);
 
     private static async ValueTask<SmithyHttpClientResponse> BufferAsync(
         SmithyHttpClientResponse response,
-        Stream body,
+        SmithyHttpBody.Streaming streaming,
         CancellationToken cancellationToken
     )
     {
-        await using (body.ConfigureAwait(false))
+        await using (streaming.Content.ConfigureAwait(false))
         {
-            using var buffer = new MemoryStream();
-            await body.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
             return response with
             {
-                Body =
-                    buffer.Length == 0
-                        ? SmithyHttpBody.Empty
-                        : new SmithyHttpBody.Bytes(buffer.ToArray()),
+                Body = await SmithyHttpBody
+                    .BufferAsync(streaming.Content, streaming.ContentLength, cancellationToken)
+                    .ConfigureAwait(false),
             };
         }
     }
 
-    private static ValueTask DisposeBodyAsync(SmithyHttpClientResponse response) =>
-        response.Body is SmithyHttpBody.Streaming streaming
-            ? streaming.Content.DisposeAsync()
-            : ValueTask.CompletedTask;
+    // Disposes a streaming body, which holds the HTTP connection, or returns a pooled one.
+    private static ValueTask ReleaseBodyAsync(SmithyHttpBody body)
+    {
+        if (body is SmithyHttpBody.Streaming streaming)
+        {
+            return streaming.Content.DisposeAsync();
+        }
+
+        body.ReturnBuffer();
+        return ValueTask.CompletedTask;
+    }
+
+    // Releases the final body and returns the transport's buffer if an interceptor replaced it. A
+    // replaced stream belongs to the interceptor that replaced it. Returning a buffer twice does
+    // nothing.
+    private static ValueTask ReleaseAsync(SmithyHttpBody body, SmithyHttpBody received)
+    {
+        received.ReturnBuffer();
+        return ReleaseBodyAsync(body);
+    }
 
     private static Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken) =>
         delay > TimeSpan.Zero ? Task.Delay(delay, cancellationToken) : Task.CompletedTask;
@@ -553,6 +596,7 @@ public sealed class SmithyClientRuntime(
         CancellationToken cancellationToken
     )
     {
+        var received = response.Body;
         try
         {
             for (var i = interceptors.Length - 1; i >= 0; i--)
@@ -575,7 +619,7 @@ public sealed class SmithyClientRuntime(
         catch
         {
             // Release the latest response; a hook that replaced a streaming body owns the original.
-            await DisposeBodyAsync(response).ConfigureAwait(false);
+            await ReleaseAsync(response.Body, received).ConfigureAwait(false);
             throw;
         }
 

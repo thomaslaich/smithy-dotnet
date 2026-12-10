@@ -31,7 +31,10 @@ public sealed class GlacierInterceptor : IClientInterceptor
             var body = await BufferBodyAsync(request, cancellationToken).ConfigureAwait(false);
             if (body.Length > 0)
             {
-                request.Headers.TryAdd("X-Amz-Content-Sha256", [ToLowerHex(SHA256.HashData(body))]);
+                request.Headers.TryAdd(
+                    "X-Amz-Content-Sha256",
+                    [ToLowerHex(SHA256.HashData(body.Span))]
+                );
                 request.Headers.TryAdd("X-Amz-Sha256-Tree-Hash", [ComputeTreeHash(body)]);
             }
         }
@@ -39,7 +42,7 @@ public sealed class GlacierInterceptor : IClientInterceptor
         return request;
     }
 
-    private static async Task<byte[]> BufferBodyAsync(
+    private static async Task<ReadOnlyMemory<byte>> BufferBodyAsync(
         SmithyHttpRequest request,
         CancellationToken cancellationToken
     )
@@ -63,7 +66,7 @@ public sealed class GlacierInterceptor : IClientInterceptor
                 }
             default:
                 if (ReferenceEquals(request.Body, SmithyHttpBody.Empty))
-                    return [];
+                    return ReadOnlyMemory<byte>.Empty;
                 throw new NotSupportedException(
                     "Glacier checksum customization does not support event-stream bodies."
                 );
@@ -97,13 +100,13 @@ public sealed class GlacierInterceptor : IClientInterceptor
             request.RequestUri = "/-" + request.RequestUri[1..];
     }
 
-    private static string ComputeTreeHash(byte[] content)
+    private static string ComputeTreeHash(ReadOnlyMemory<byte> content)
     {
         var hashes = new List<byte[]>();
         for (var offset = 0; offset < content.Length; offset += TreeHashChunkSize)
         {
             var length = Math.Min(TreeHashChunkSize, content.Length - offset);
-            hashes.Add(SHA256.HashData(content.AsSpan(offset, length)));
+            hashes.Add(SHA256.HashData(content.Span.Slice(offset, length)));
         }
 
         while (hashes.Count > 1)

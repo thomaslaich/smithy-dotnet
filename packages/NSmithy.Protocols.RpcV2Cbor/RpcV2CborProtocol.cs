@@ -11,7 +11,7 @@ public sealed class RpcV2CborProtocol()
     // A CBOR map of length zero.
     protected override byte[] EmptyStructure { get; } = [0xA0];
 
-    protected override string? ReadErrorType(byte[] content)
+    protected override string? ReadErrorType(ReadOnlyMemory<byte> content)
     {
         if (content.Length == 0)
         {

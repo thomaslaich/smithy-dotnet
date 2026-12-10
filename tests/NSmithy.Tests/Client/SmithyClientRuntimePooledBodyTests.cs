@@ -1,0 +1,313 @@
+using System.Net;
+using System.Text;
+using NSmithy.Client;
+using NSmithy.Core;
+using NSmithy.Http;
+
+namespace NSmithy.Tests.Client;
+
+/// <summary>
+/// A transport's pooled body is returned once the operation has read it, on every path.
+/// </summary>
+public sealed class SmithyClientRuntimePooledBodyTests
+{
+    public static TheoryData<bool> Paths => new() { false, true };
+
+    [Theory]
+    [MemberData(nameof(Paths))]
+    public async Task ReturnsTheBufferAfterDeserialization(bool interceptors)
+    {
+        var (response, buffer) = Pooled(HttpStatusCode.OK, "body");
+        var runtime = Runtime(new SequenceTransport(response), interceptors);
+
+        var output = await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
+
+        Assert.Equal("body", output);
+        Assert.True(IsReturned(buffer));
+    }
+
+    [Theory]
+    [MemberData(nameof(Paths))]
+    public async Task ReturnsTheBufferAfterReadingAModeledError(bool interceptors)
+    {
+        var (response, buffer) = Pooled(HttpStatusCode.BadRequest, "bad city");
+        var runtime = Runtime(new SequenceTransport(response), interceptors);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            runtime.InvokeAsync(Binding(new BodyProtocol()), "input")
+        );
+
+        Assert.Equal("bad city", error.Message);
+        Assert.True(IsReturned(buffer));
+    }
+
+    [Theory]
+    [MemberData(nameof(Paths))]
+    public async Task ReturnsTheBufferOfAnUnmodeledError(bool interceptors)
+    {
+        var (response, buffer) = Pooled(HttpStatusCode.InternalServerError, "oops");
+        var runtime = Runtime(new SequenceTransport(response), interceptors);
+
+        await Assert.ThrowsAsync<SmithyClientException>(() =>
+            runtime.InvokeAsync(Binding(new BodyProtocol(modelsErrors: false)), "input")
+        );
+
+        Assert.True(IsReturned(buffer));
+    }
+
+    [Theory]
+    [MemberData(nameof(Paths))]
+    public async Task ReturnsTheBufferWhenDeserializationFails(bool interceptors)
+    {
+        var (response, buffer) = Pooled(HttpStatusCode.OK, "body");
+        var runtime = Runtime(new SequenceTransport(response), interceptors);
+
+        await Assert.ThrowsAsync<FormatException>(() =>
+            runtime.InvokeAsync(Binding(new BodyProtocol(failOutput: true)), "input")
+        );
+
+        Assert.True(IsReturned(buffer));
+    }
+
+    [Fact]
+    public async Task ReturnsEachAttemptsBufferOnceTheStrategyHasSeenIt()
+    {
+        var (failed, failedBuffer) = Pooled(HttpStatusCode.ServiceUnavailable, "busy");
+        var (succeeded, succeededBuffer) = Pooled(HttpStatusCode.OK, "body");
+        var seen = new List<string>();
+        var runtime = new SmithyClientRuntime(
+            new SequenceTransport(failed, succeeded),
+            retryStrategy: new SmithySimpleRetryStrategy(
+                maxAttempts: 2,
+                shouldRetry: outcome =>
+                {
+                    seen.Add(outcome.Response!.ContentText);
+                    return true;
+                }
+            )
+        );
+
+        var output = await runtime.InvokeAsync(
+            Binding(new BodyProtocol(modelsErrors: false)),
+            "input"
+        );
+
+        Assert.Equal("body", output);
+        Assert.Equal(["busy"], seen);
+        Assert.True(IsReturned(failedBuffer));
+        Assert.True(IsReturned(succeededBuffer));
+    }
+
+    [Fact]
+    public async Task ReturnsBothBuffersWhenAnInterceptorReplacesTheBody()
+    {
+        var (response, original) = Pooled(HttpStatusCode.OK, "original");
+        var replacement = Buffer("replacement");
+        var runtime = new SmithyClientRuntime(
+            new SequenceTransport(response),
+            [new ReplacingInterceptor(new SmithyHttpBody.Bytes(replacement))]
+        );
+
+        var output = await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
+
+        Assert.Equal("replacement", output);
+        Assert.True(IsReturned(original));
+        Assert.True(IsReturned(replacement));
+    }
+
+    [Fact]
+    public async Task ReturnsTheBufferWhenAnInterceptorReturnsItFirst()
+    {
+        var (response, buffer) = Pooled(HttpStatusCode.OK, "body");
+        var runtime = new SmithyClientRuntime(
+            new SequenceTransport(response),
+            [new ReturningInterceptor()]
+        );
+
+        await runtime.InvokeAsync(Binding(new SilentProtocol()), "input");
+
+        Assert.True(IsReturned(buffer));
+    }
+
+    [Fact]
+    public async Task ReturnsTheBufferWhenAnInterceptorThrows()
+    {
+        var (response, buffer) = Pooled(HttpStatusCode.OK, "body");
+        var runtime = new SmithyClientRuntime(
+            new SequenceTransport(response),
+            [new ThrowingInterceptor()]
+        );
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            runtime.InvokeAsync(Binding(new BodyProtocol()), "input")
+        );
+
+        Assert.True(IsReturned(buffer));
+    }
+
+    [Theory]
+    [MemberData(nameof(Paths))]
+    public async Task LeavesTheBufferOfAStreamingOutputToTheOutput(bool interceptors)
+    {
+        var (response, buffer) = Pooled(HttpStatusCode.OK, "body");
+        var runtime = Runtime(new SequenceTransport(response), interceptors);
+
+        await runtime.InvokeAsync(Binding(new BodyProtocol(streamingOutput: true)), "input");
+
+        Assert.False(IsReturned(buffer));
+    }
+
+    private static SmithyClientRuntime Runtime(IHttpTransport transport, bool interceptors) =>
+        interceptors
+            ? new SmithyClientRuntime(transport, [new PassThroughInterceptor()])
+            : new SmithyClientRuntime(transport);
+
+    private static SmithyPooledBuffer Buffer(string text)
+    {
+        var buffer = new SmithyPooledBuffer();
+        var written = Encoding.UTF8.GetBytes(text, buffer.GetSpan(text.Length));
+        buffer.Advance(written);
+        return buffer;
+    }
+
+    private static (SmithyHttpClientResponse, SmithyPooledBuffer) Pooled(
+        HttpStatusCode statusCode,
+        string body
+    )
+    {
+        var buffer = Buffer(body);
+        return (
+            new SmithyHttpClientResponse(
+                statusCode,
+                statusCode.ToString(),
+                new SmithyHttpBody.Bytes(buffer),
+                EmptyHeaders,
+                EmptyHeaders
+            ),
+            buffer
+        );
+    }
+
+    private static bool IsReturned(SmithyPooledBuffer buffer)
+    {
+        try
+        {
+            _ = buffer.WrittenMemory;
+            return false;
+        }
+        catch (ObjectDisposedException)
+        {
+            return true;
+        }
+    }
+
+    private static IReadOnlyDictionary<string, IReadOnlyList<string>> EmptyHeaders { get; } =
+        new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
+
+    private static SmithyOperationBinding<string, string> Binding(
+        IClientOperationProtocol<string, string> protocol
+    ) =>
+        new(
+            ShapeId.Parse("example.weather#Weather"),
+            ShapeId.Parse("example.weather#GetForecast"),
+            protocol
+        );
+
+    private sealed class SequenceTransport(params SmithyHttpClientResponse[] responses)
+        : IHttpTransport
+    {
+        private int attempts;
+
+        public Task<SmithyHttpClientResponse> SendAsync(
+            SmithyHttpRequest request,
+            SmithyHttpClientResponseMode responseMode,
+            CancellationToken cancellationToken = default
+        ) => Task.FromResult(responses[Math.Min(attempts++, responses.Length - 1)]);
+    }
+
+    // Reads the body as text, so a returned buffer shows up as a failed read.
+    private sealed class BodyProtocol(
+        bool modelsErrors = true,
+        bool failOutput = false,
+        bool streamingOutput = false
+    ) : IClientOperationProtocol<string, string>
+    {
+        public SmithyHttpRequest SerializeRequest(
+            string input,
+            CancellationToken cancellationToken = default
+        ) => new(HttpMethod.Post, $"/{input}") { ExpectStreamingResponse = streamingOutput };
+
+        public ValueTask<string> DeserializeResponseAsync(
+            SmithyHttpClientResponse response,
+            CancellationToken cancellationToken = default
+        ) =>
+            failOutput
+                ? throw new FormatException("malformed body")
+                : ValueTask.FromResult(response.ContentText);
+
+        public bool IsErrorResponse(SmithyHttpClientResponse response) =>
+            (int)response.StatusCode >= 400;
+
+        public ValueTask<Exception?> DeserializeErrorAsync(
+            SmithyHttpClientResponse response,
+            CancellationToken cancellationToken = default
+        ) =>
+            ValueTask.FromResult<Exception?>(
+                modelsErrors ? new InvalidOperationException(response.ContentText) : null
+            );
+    }
+
+    // Does not read the body, which an interceptor has already returned.
+    private sealed class SilentProtocol : IClientOperationProtocol<string, string>
+    {
+        public SmithyHttpRequest SerializeRequest(
+            string input,
+            CancellationToken cancellationToken = default
+        ) => new(HttpMethod.Post, $"/{input}");
+
+        public ValueTask<string> DeserializeResponseAsync(
+            SmithyHttpClientResponse response,
+            CancellationToken cancellationToken = default
+        ) => ValueTask.FromResult("output");
+
+        public bool IsErrorResponse(SmithyHttpClientResponse response) => false;
+
+        public ValueTask<Exception?> DeserializeErrorAsync(
+            SmithyHttpClientResponse response,
+            CancellationToken cancellationToken = default
+        ) => ValueTask.FromResult<Exception?>(null);
+    }
+
+    private sealed class PassThroughInterceptor : IClientInterceptor;
+
+    private sealed class ReplacingInterceptor(SmithyHttpBody body) : IClientInterceptor
+    {
+        public ValueTask<SmithyHttpClientResponse> OnBeforeDeserializationAsync(
+            SmithyContext context,
+            SmithyHttpClientResponse response,
+            CancellationToken cancellationToken = default
+        ) => ValueTask.FromResult(response with { Body = body });
+    }
+
+    private sealed class ReturningInterceptor : IClientInterceptor
+    {
+        public ValueTask<SmithyHttpClientResponse> OnBeforeDeserializationAsync(
+            SmithyContext context,
+            SmithyHttpClientResponse response,
+            CancellationToken cancellationToken = default
+        )
+        {
+            response.Body.ReturnBuffer();
+            return ValueTask.FromResult(response);
+        }
+    }
+
+    private sealed class ThrowingInterceptor : IClientInterceptor
+    {
+        public ValueTask<SmithyHttpClientResponse> OnBeforeDeserializationAsync(
+            SmithyContext context,
+            SmithyHttpClientResponse response,
+            CancellationToken cancellationToken = default
+        ) => throw new InvalidOperationException("interceptor failed");
+    }
+}

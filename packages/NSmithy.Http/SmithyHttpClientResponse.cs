@@ -46,12 +46,11 @@ public sealed record SmithyHttpClientResponse(
             trailer
         ) { }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage(
-        "Performance",
-        "CA1819:Properties should not return arrays",
-        Justification = "SmithyHttpClientResponse exposes buffered wire bytes for protocol codecs."
-    )]
-    public byte[] Content => Body is SmithyHttpBody.Bytes bytes ? bytes.Content : [];
+    /// <summary>
+    /// The buffered body, empty for any other. A pooled body is valid only until the client
+    /// runtime returns it, once the operation has read it.
+    /// </summary>
+    public ReadOnlyMemory<byte> Content => Body.BufferedContent;
 
-    public string ContentText => Encoding.UTF8.GetString(Content);
+    public string ContentText => Encoding.UTF8.GetString(Content.Span);
 }

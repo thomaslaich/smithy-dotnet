@@ -37,6 +37,7 @@ public interface ISmithyRetrySession
 /// <param name="Attempt">The 1-based attempt number that produced this outcome.</param>
 /// <param name="Response">
 /// The received response, or null when the attempt failed in transport before a response arrived.
+/// Its body is valid only during <c>Classify</c>.
 /// </param>
 /// <param name="Error">
 /// The exception the runtime will throw if the attempt is not retried: the transport exception

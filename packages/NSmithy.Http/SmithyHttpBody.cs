@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace NSmithy.Http;
 
 public abstract record SmithyHttpBody
@@ -7,7 +9,8 @@ public abstract record SmithyHttpBody
     public static SmithyHttpBody Empty { get; } = new EmptyBody();
 
     /// <summary>The buffered content of a <see cref="Bytes"/> body; empty for any other body.</summary>
-    public byte[] BufferedContent => this is Bytes bytes ? bytes.Content : [];
+    public ReadOnlyMemory<byte> BufferedContent =>
+        this is Bytes bytes ? bytes.Content : ReadOnlyMemory<byte>.Empty;
 
     /// <summary>
     /// Opens the body for reading: a streaming body's own stream, a buffered body over its bytes,
@@ -17,7 +20,9 @@ public abstract record SmithyHttpBody
         this switch
         {
             Streaming streaming => streaming.Content,
-            Bytes bytes => new MemoryStream(bytes.Content, writable: false),
+            Bytes bytes => MemoryMarshal.TryGetArray(bytes.Content, out var segment)
+                ? new MemoryStream(segment.Array!, segment.Offset, segment.Count, writable: false)
+                : new MemoryStream(bytes.Content.ToArray(), writable: false),
             _ => Stream.Null,
         };
 
@@ -30,10 +35,81 @@ public abstract record SmithyHttpBody
         }
     }
 
-    public sealed record Bytes(byte[] Content) : SmithyHttpBody
+    /// <summary>
+    /// Reads <paramref name="stream"/> to its end into a pooled <see cref="Bytes"/> body, or
+    /// returns <see cref="Empty"/> when it has no bytes. A known length sizes the buffer, with a
+    /// byte to spare so that a body of that length needs no second buffer; a longer body is still
+    /// read whole. The stream is not disposed.
+    /// </summary>
+    public static async Task<SmithyHttpBody> BufferAsync(
+        Stream stream,
+        long? contentLength = null,
+        CancellationToken cancellationToken = default
+    )
     {
-        public byte[] Content { get; } =
-            Content ?? throw new ArgumentNullException(nameof(Content));
+        ArgumentNullException.ThrowIfNull(stream);
+        if (contentLength == 0)
+        {
+            return Empty;
+        }
+
+        var buffer = new SmithyPooledBuffer(
+            contentLength is { } length ? (int)Math.Min(length + 1, Array.MaxLength) : 4096
+        );
+        try
+        {
+            int read;
+            while (
+                (
+                    read = await stream
+                        .ReadAsync(buffer.GetMemory(), cancellationToken)
+                        .ConfigureAwait(false)
+                ) > 0
+            )
+            {
+                buffer.Advance(read);
+            }
+        }
+        catch
+        {
+            buffer.Dispose();
+            throw;
+        }
+
+        if (buffer.WrittenCount == 0)
+        {
+            buffer.Dispose();
+            return Empty;
+        }
+
+        return new Bytes(buffer);
+    }
+
+    /// <summary>
+    /// Returns a pooled <see cref="Bytes"/> body's buffer to its pool; any other body holds none.
+    /// Nothing may read the body afterwards. Returning it again does nothing.
+    /// </summary>
+    public void ReturnBuffer() => (this as Bytes)?.Owner?.Dispose();
+
+    /// <summary>
+    /// A buffered body. One built over a <see cref="SmithyPooledBuffer"/> owns that buffer until
+    /// <see cref="ReturnBuffer"/> is called.
+    /// </summary>
+    public sealed record Bytes : SmithyHttpBody
+    {
+        public Bytes(ReadOnlyMemory<byte> content) => Content = content;
+
+        /// <summary>A body over <paramref name="buffer"/>'s written bytes, which it takes over.</summary>
+        public Bytes(SmithyPooledBuffer buffer)
+        {
+            ArgumentNullException.ThrowIfNull(buffer);
+            Content = buffer.WrittenMemory;
+            Owner = buffer;
+        }
+
+        public ReadOnlyMemory<byte> Content { get; }
+
+        internal SmithyPooledBuffer? Owner { get; }
     }
 
     public sealed record Streaming(Stream Content, long? ContentLength = null) : SmithyHttpBody
