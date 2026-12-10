@@ -22,7 +22,16 @@ public interface IRestBodyCodecFactory : IProjectionCodecFactory
 
     string BlobContentType { get; }
 
-    byte[] PrepareErrorBody(byte[] content) => content;
+    /// <summary>
+    /// Reads the members of an error response's body into <paramref name="builder"/> with
+    /// <paramref name="codec"/>, a codec this factory made. A wire format whose errors sit inside
+    /// a wrapper reads them from there.
+    /// </summary>
+    void ReadErrorBody<T, TBuilder>(
+        IProjectionCodec<T, TBuilder> codec,
+        ReadOnlyMemory<byte> content,
+        TBuilder builder
+    ) => codec.ReadInto(content, builder);
 }
 
 /// <summary>
@@ -274,7 +283,7 @@ public static class RestProtocol
     {
         ArgumentNullException.ThrowIfNull(binding);
         ArgumentNullException.ThrowIfNull(response);
-        return ReadResponse(binding.Output, response, prepareBody: null);
+        return ReadResponse(binding.Output, response, errorBody: null);
     }
 
     /// <summary>Writes a response's bound members, and its headers into <paramref name="headers"/>.</summary>
@@ -308,7 +317,7 @@ public static class RestProtocol
     private static T ReadResponse<T, TBuilder>(
         RestStructBinding<T, TBuilder> bound,
         SmithyHttpClientResponse response,
-        Func<byte[], byte[]>? prepareBody
+        IRestBodyCodecFactory? errorBody
     )
     {
         var builder = bound.Schema.CreateTypedBuilder();
@@ -336,10 +345,14 @@ public static class RestProtocol
         }
         else if (bound.BodyCodec is { } codec && response.Content.Length > 0)
         {
-            codec.ReadInto(
-                prepareBody is null ? response.Content : prepareBody(response.Content),
-                builder
-            );
+            if (errorBody is null)
+            {
+                codec.ReadInto(response.Content, builder);
+            }
+            else
+            {
+                errorBody.ReadErrorBody(codec, response.Content, builder);
+            }
         }
 
         // A client is not authoritative for @required: a member the service left out anywhere is
@@ -404,7 +417,7 @@ public static class RestProtocol
                 );
             }
 
-            return response => ReadResponse(bound, response, codecFactory.PrepareErrorBody);
+            return response => ReadResponse(bound, response, codecFactory);
         }
     }
 

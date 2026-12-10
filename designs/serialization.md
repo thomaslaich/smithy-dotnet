@@ -413,6 +413,29 @@ so one deserializer owns the reader for the whole payload, and a nested value is
 read through the same instance (`ref this`) with the plan of its member swapped
 in. A union looks ahead on a copy of the reader, which is a cheap value copy.
 
+The XML deserializer also reads forward-only, off an `XmlReader` over the
+payload's memory, with no string of the payload and no `XElement` tree. A
+simple value is the text of its element or attribute, read before the value's
+deserializer is created; an aggregate is read from the element the reader is
+on, and every read leaves the reader past what it read. Elements match on local
+name only, in document order. The first element of a member wins, except that
+an error's `message` named exactly wins over one matched in any case, which may
+come earlier. Three cases need what forward-only reading has already passed:
+
+- Items of a flattened list or map may be split by other elements. Each run of
+  items extends the collection the runs before it built, so the member is read
+  once per run.
+- A map entry may hold its value before its key. That value element is buffered
+  into an `XElement` and read once the key is known.
+- A member named like its structure's own element is read from that element
+  when no child holds it. A structure with such a member is buffered into an
+  `XElement` and read twice.
+
+`IXmlCodec<T>` and `IXmlProjectionCodec<T, TBuilder>` also read from an
+`XmlReader` on an element inside a larger document, and `XmlPayload` opens and
+navigates one. The query protocols read a result or error element where it
+sits, and restXml reads an error inside `<ErrorResponse>` the same way.
+
 Collections and unions use the same calls. A list element is member 0 of the
 list, a map key and value are members 0 and 1, and a union writes its one case
 under the case's index:
@@ -517,8 +540,8 @@ A codec reads from `ReadOnlyMemory<byte>`, so a caller passes a slice of a
 larger buffer, such as a gRPC frame's payload or an event stream message's,
 without copying it into an array of its own. Memory rather than a span is the
 one read type every format takes without a copy: `Utf8JsonReader` and the
-protobuf reader take the span, XML decodes it to a string, and `CborReader`
-holds its input as memory. A `byte[]` converts to it implicitly, so a caller
+protobuf reader take the span, `XmlReader` reads a stream over the memory, and
+`CborReader` holds its input as memory. A `byte[]` converts to it implicitly, so a caller
 with an array passes it as is. The memory must stay unchanged until the read
 returns.
 
@@ -652,7 +675,9 @@ Modeled-error handling is compiled with the operation. A protocol supplies an
 `IErrorReaderCompiler` and an `IErrorWriterCompiler`, each a single generic
 method that compiles one error with its CLR type in scope;
 `HttpOperationError.Compile` and `ModeledErrorSerializer.Compile` apply them to
-every modeled error of the operation. `CodecErrorReader` covers protocols whose
+every modeled error of the operation. A REST body codec factory reads an
+error's body through `IRestBodyCodecFactory.ReadErrorBody`, which restXml uses to
+read an error from inside `<ErrorResponse>`. `CodecErrorReader` covers protocols whose
 error payload is the whole error structure in the body codec's format. Each
 protocol implements `DeserializeErrorAsync` by passing its discrimination rules
 to the shared `OperationProtocolErrors.DeserializeModeledError` resolver: the

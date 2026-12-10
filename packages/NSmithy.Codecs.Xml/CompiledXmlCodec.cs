@@ -1,4 +1,5 @@
 using System.Text;
+using System.Xml;
 using System.Xml.Linq;
 using NSmithy.Core;
 using NSmithy.Core.Serde;
@@ -13,7 +14,7 @@ internal sealed class CompiledXmlCodec<T>(
     IReadOnlyDictionary<ShapeId, Trait>? memberTraits = null,
     string? defaultNamespaceUri = null,
     string? defaultNamespacePrefix = null
-) : ICodec<T>
+) : IXmlCodec<T>
 {
     private readonly XmlMemberPlan root = new XmlPlans().ForRoot(schema, memberTraits);
 
@@ -43,11 +44,16 @@ internal sealed class CompiledXmlCodec<T>(
             return default!;
         }
 
-        var element = XElement.Parse(
-            Encoding.UTF8.GetString(payload.Span),
-            LoadOptions.PreserveWhitespace
-        );
-        var deserializer = new XmlShapeDeserializer(element, null, root, mode);
+        using var reader = XmlPayload.CreateReader(payload);
+        var value = Deserialize(reader);
+        ReadToEnd(reader);
+        return value;
+    }
+
+    public T Deserialize(XmlReader reader)
+    {
+        MoveToElement(reader);
+        var deserializer = XmlShapeDeserializer.At(reader, root, mode);
         return schema.Read(ref deserializer);
     }
 }
@@ -59,7 +65,7 @@ internal sealed class CompiledXmlProjectionCodec<T, TBuilder>(
     string? defaultRootName,
     string? defaultNamespaceUri,
     string? defaultNamespacePrefix
-) : IProjectionCodec<T, TBuilder>
+) : IXmlProjectionCodec<T, TBuilder>
 {
     private readonly XmlShapePlan plan = new XmlPlans()
         .ForTarget((Schema)projection.Source)!
@@ -99,10 +105,15 @@ internal sealed class CompiledXmlProjectionCodec<T, TBuilder>(
             return;
         }
 
-        var element = XElement.Parse(
-            Encoding.UTF8.GetString(payload.Span),
-            LoadOptions.PreserveWhitespace
-        );
-        XmlShapeDeserializer.ReadMembers(element, plan, projection.Source, builder, mode);
+        using var reader = XmlPayload.CreateReader(payload);
+        ReadInto(reader, builder);
+        ReadToEnd(reader);
+    }
+
+    public void ReadInto(XmlReader reader, TBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        MoveToElement(reader);
+        XmlShapeDeserializer.ReadMembers(reader, plan, projection.Source, builder, mode);
     }
 }

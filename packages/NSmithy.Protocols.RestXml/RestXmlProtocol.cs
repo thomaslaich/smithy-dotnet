@@ -1,5 +1,4 @@
-using System.Text;
-using System.Xml.Linq;
+using System.Xml;
 using NSmithy.Codecs.Xml;
 using NSmithy.Core;
 using NSmithy.Core.Serde;
@@ -34,24 +33,40 @@ public sealed class RestXmlProtocol : IProtocol
             return null;
         }
 
-        var document = XDocument.Parse(Encoding.UTF8.GetString(response.Content));
-        var root =
-            document.Root
-            ?? throw new InvalidOperationException(
-                "Response body was missing an XML root element."
-            );
-        var errorRoot = string.Equals(
-            root.Name.LocalName,
-            "ErrorResponse",
-            StringComparison.Ordinal
-        )
-            ? root.Elements().FirstOrDefault(element => element.Name.LocalName == "Error") ?? root
-            : root;
-        return errorRoot
-            .Elements()
-            .FirstOrDefault(element => element.Name.LocalName == "Code")
-            ?.Value;
+        // A wrapped error's code is in its Error element, or else in the wrapper itself.
+        using (var reader = OpenDocument(response.Content))
+        {
+            if (!IsWrapped(reader))
+            {
+                return ReadCode(reader);
+            }
+
+            if (XmlPayload.MoveToChild(reader, "Error"))
+            {
+                return ReadCode(reader);
+            }
+        }
+
+        using var wrapper = OpenDocument(response.Content);
+        return ReadCode(wrapper);
     }
+
+    // Whitespace-only text reads as empty in an error's code and in a wrapped error.
+    private static XmlReader OpenDocument(
+        ReadOnlyMemory<byte> content,
+        bool ignoreWhitespace = true
+    )
+    {
+        var reader = XmlPayload.CreateReader(content, ignoreWhitespace);
+        reader.MoveToContent();
+        return reader;
+    }
+
+    private static bool IsWrapped(XmlReader reader) =>
+        string.Equals(reader.LocalName, "ErrorResponse", StringComparison.Ordinal);
+
+    private static string? ReadCode(XmlReader reader) =>
+        XmlPayload.MoveToChild(reader, "Code") ? XmlPayload.ReadText(reader) : null;
 
     private sealed class XmlRestBodyCodecFactory : IRestBodyCodecFactory
     {
@@ -104,19 +119,40 @@ public sealed class RestXmlProtocol : IProtocol
                     ReadMode = readMode,
                 };
 
-        public byte[] PrepareErrorBody(byte[] content)
+        public void ReadErrorBody<T, TBuilder>(
+            IProjectionCodec<T, TBuilder> codec,
+            ReadOnlyMemory<byte> content,
+            TBuilder builder
+        )
         {
-            var root = XElement.Parse(Encoding.UTF8.GetString(content));
-            if (!string.Equals(root.Name.LocalName, "ErrorResponse", StringComparison.Ordinal))
-                return content;
+            if (codec is not IXmlProjectionCodec<T, TBuilder> xml)
+            {
+                codec.ReadInto(content, builder);
+                return;
+            }
 
-            var error = root.Elements()
-                .FirstOrDefault(element =>
-                    string.Equals(element.Name.LocalName, "Error", StringComparison.Ordinal)
-                );
-            return error is null
-                ? content
-                : Encoding.UTF8.GetBytes(error.ToString(SaveOptions.DisableFormatting));
+            // An error wrapped in <ErrorResponse> is read from its <Error> element; anything else,
+            // a wrapper without one included, is read as the error.
+            using (var reader = OpenDocument(content, ignoreWhitespace: false))
+            {
+                if (!IsWrapped(reader))
+                {
+                    xml.ReadInto(reader, builder);
+                    return;
+                }
+            }
+
+            using (var reader = OpenDocument(content))
+            {
+                if (XmlPayload.MoveToChild(reader, "Error"))
+                {
+                    xml.ReadInto(reader, builder);
+                    return;
+                }
+            }
+
+            using var wrapper = OpenDocument(content, ignoreWhitespace: false);
+            xml.ReadInto(wrapper, builder);
         }
     }
 }

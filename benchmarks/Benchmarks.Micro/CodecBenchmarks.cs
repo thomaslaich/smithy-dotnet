@@ -131,6 +131,42 @@ public class XmlSerializationBenchmarks
 }
 
 /// <summary>
+/// XML read cost for the bytes <see cref="XmlSerializationBenchmarks"/> writes, against the JSON
+/// codec reading the same value.
+/// </summary>
+[MemoryDiagnoser]
+public class XmlDeserializationBenchmarks
+{
+    private static readonly ICodec<ListItemsOutput> Codec = XmlCodecFactory.Default.FromSchema(
+        ListItemsOutputSchema.Schema
+    );
+
+    private static readonly ICodec<ListItemsOutput> JsonCodec = JsonCodecFactory.Default.FromSchema(
+        ListItemsOutputSchema.Schema
+    );
+
+    private byte[] payload = null!;
+    private byte[] jsonPayload = null!;
+
+    [Params(1, 100)]
+    public int ItemCount { get; set; }
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        var value = CodecBenchmarkValues.CreateListItemsOutput(ItemCount);
+        payload = Codec.Serialize(value);
+        jsonPayload = JsonCodec.Serialize(value);
+    }
+
+    [Benchmark(Baseline = true, Description = "JSON codec")]
+    public ListItemsOutput Json() => JsonCodec.Deserialize(jsonPayload);
+
+    [Benchmark(Description = "XML codec")]
+    public ListItemsOutput Deserialize() => Codec.Deserialize(payload);
+}
+
+/// <summary>
 /// Protobuf structure serialization with canonical field indexes, through a schema written the way
 /// the generator writes one.
 /// </summary>

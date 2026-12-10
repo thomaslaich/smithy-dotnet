@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using System.Xml;
 using System.Xml.Linq;
 using NSmithy.Core;
 using NSmithy.Core.Serde;
@@ -8,18 +9,6 @@ namespace NSmithy.Codecs.Xml;
 
 internal static class XmlWire
 {
-    // Element lookups match on local name only: AWS restXml responses carry a default
-    // xmlns on the root (via @xmlNamespace) that all descendants inherit, whereas the
-    // schema's element names are unqualified. Namespace-sensitive XName matching would
-    // miss every namespaced child (e.g. an S3 ListBuckets list coming back empty).
-    internal static IEnumerable<XElement> ChildElements(XElement parent, string localName) =>
-        parent
-            .Elements()
-            .Where(e => string.Equals(e.Name.LocalName, localName, StringComparison.Ordinal));
-
-    internal static XElement? ChildElement(XElement parent, string localName) =>
-        ChildElements(parent, localName).FirstOrDefault();
-
     internal static string ListItemName(IListSchema schema) =>
         XmlTraits.GetXmlName(schema.ElementMember) ?? schema.Element.MemberName ?? "member";
 
@@ -86,6 +75,21 @@ internal static class XmlWire
                 element.SetAttributeValue("xmlns", value.Uri);
             }
         }
+    }
+
+    internal static void MoveToElement(XmlReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        if (reader.MoveToContent() != XmlNodeType.Element)
+        {
+            throw new InvalidOperationException("The XML reader is not on an element.");
+        }
+    }
+
+    // Reads the rest of a payload, which must still be well formed.
+    internal static void ReadToEnd(XmlReader reader)
+    {
+        while (reader.Read()) { }
     }
 
     internal static string RootElementName(Schema schema) =>
