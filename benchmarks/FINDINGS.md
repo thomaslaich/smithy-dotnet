@@ -73,12 +73,19 @@ and `list-items-100`, allocations 0.58 to 1.12×. End to end: client 1.36× and
 per-field schema dispatch and immutable model construction, the same shape as
 the JSON gap.
 
-### The XML codec builds a DOM and a string in each direction
+### The XML codec builds a DOM and a string when it writes
 
-Serialize goes `XElement`, `string`, bytes; deserialize goes bytes, `string`,
-`XElement`. One item costs 1.5 µs and 15.7 KB, 100 items 69 µs and 186 KB,
-against 212 ns and 216 B or 16.2 µs and 14.6 KB for JSON. `XmlWriter` and
-`XmlReader` over a pooled buffer would remove the DOM and both string copies.
+Deserialize reads forward-only with an `XmlReader` over the payload memory: one
+item costs 1.14 µs and 4.8 KB, 100 items 66 µs and 70 KB, against 398 ns and
+632 B or 34.6 µs and 48 KB for the JSON codec reading the same value
+(`XmlDeserializationBenchmarks`). What remains per read is the reader itself,
+whose buffers and name table are a fixed cost, and a string per value.
+
+Serialize still goes `XElement`, `string`, bytes: one item costs 1.5 µs and
+15.7 KB, 100 items 72 µs and 186 KB, against 212 ns and 216 B or 16.2 µs and
+14.6 KB for JSON. An `XmlWriter` over the destination buffer would remove the DOM
+and the string, but it must write a structure's `@xmlAttribute` members before
+its elements, whatever order the schema writes them in.
 
 ### CBOR is at its allocation floor but 1.5 to 1.7× JSON's time
 
