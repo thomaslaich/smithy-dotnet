@@ -8,7 +8,7 @@ use smithy.framework#ValidationException
 service Fixtures {
     version: "1"
     operations: [UseShapes]
-    errors: [ValidationException]
+    errors: [ValidationException, Oops]
 }
 
 operation UseShapes {
@@ -18,6 +18,8 @@ operation UseShapes {
         buckets: ListAllMyBucketsResult
         person: Person
         note: Note
+        bag: Bag
+        echo: Echo
     }
 }
 
@@ -68,5 +70,50 @@ structure Person {
 
 /// Not an error, so its `message` member matches only `<message>`.
 structure Note {
+    message: String
+}
+
+/// Read forward-only: flattened items split by other elements, entries with the value first.
+structure Bag {
+    @xmlAttribute
+    id: String
+
+    @xmlAttribute
+    @xmlName("xsi:kind")
+    kind: String
+
+    @xmlFlattened
+    item: ItemList
+
+    other: String
+
+    @xmlFlattened
+    @xmlName("Entry")
+    entries: StringMap
+
+    map: StringMap
+
+    choice: Choice
+}
+
+map StringMap {
+    key: String
+    value: String
+}
+
+union Choice {
+    a: String
+    b: Integer
+}
+
+/// Its member is named like its own element, which holds the member when no child does.
+structure Echo {
+    @xmlName("Echo")
+    text: String
+}
+
+/// An error's `message` member matches `<Message>` too, but `<message>` first.
+@error("client")
+structure Oops {
     message: String
 }

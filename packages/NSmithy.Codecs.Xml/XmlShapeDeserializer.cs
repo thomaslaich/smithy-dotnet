@@ -1,194 +1,390 @@
 using System.Globalization;
 using System.Numerics;
+using System.Xml;
 using System.Xml.Linq;
 using NSmithy.Core;
 using NSmithy.Core.Serde;
-using static NSmithy.Codecs.Xml.XmlWire;
 
 namespace NSmithy.Codecs.Xml;
 
 /// <summary>
-/// Reads one XML value: the element (or attribute text) that holds it, described by the plan of
-/// the member it belongs to. A flattened list or map instead reads the repeated items of the
-/// enclosing element named <c>itemName</c>. Read <see cref="WireReadMode.Lenient"/>, as a client
-/// reads, a required member left out is read as its zero value instead of failing.
+/// Reads one XML value forward-only, described by the plan of the member it belongs to. A simple
+/// value is the text of its element or attribute, read before this is created; an aggregate is the
+/// element the reader is on, read by the matching <c>Read</c> method. A flattened list or map
+/// instead reads the run of items named <c>itemName</c> the reader is on. Either way the reader
+/// ends past what was read. Read <see cref="WireReadMode.Lenient"/>, as a client reads, a required
+/// member left out is read as its zero value instead of failing.
 /// </summary>
-internal readonly struct XmlShapeDeserializer(
-    XElement? element,
-    string? text,
-    XmlMemberPlan entry,
-    WireReadMode mode,
-    XElement? container = null,
-    string? itemName = null
-) : IShapeDeserializer
+/// <remarks>
+/// Elements match on local name only: AWS restXml responses carry a default xmlns on the root (via
+/// <c>@xmlNamespace</c>) that all descendants inherit, whereas the schema's element names are
+/// unqualified.
+/// </remarks>
+internal struct XmlShapeDeserializer : IShapeDeserializer
 {
-    private string Text => text ?? element?.Value ?? string.Empty;
+    private const byte FoundAnyCase = 1;
+    private const byte FoundExact = 2;
 
-    public bool TryReadNull() => element is null && text is null;
+    private readonly XmlReader? reader;
+    private readonly string? text;
+    private readonly XmlMemberPlan entry;
+    private readonly WireReadMode mode;
+    private readonly string? itemName;
 
-    public bool ReadBoolean() => string.Equals(Text, "true", StringComparison.OrdinalIgnoreCase);
+    // The collection an earlier run of the same flattened items built, which this run extends.
+    private readonly object? earlier;
 
-    public sbyte ReadByte() => sbyte.Parse(Text, CultureInfo.InvariantCulture);
+    private XmlShapeDeserializer(
+        XmlReader? reader,
+        string? text,
+        XmlMemberPlan entry,
+        WireReadMode mode,
+        string? itemName = null,
+        object? earlier = null
+    )
+    {
+        this.reader = reader;
+        this.text = text;
+        this.entry = entry;
+        this.mode = mode;
+        this.itemName = itemName;
+        this.earlier = earlier;
+    }
 
-    public short ReadShort() => short.Parse(Text, CultureInfo.InvariantCulture);
+    /// <summary>The collection a flattened read built, for a later run of its items to extend.</summary>
+    public object? Built { get; private set; }
 
-    public int ReadInteger() => int.Parse(Text, CultureInfo.InvariantCulture);
+    /// <summary>The value of the element <paramref name="reader"/> is on.</summary>
+    public static XmlShapeDeserializer At(
+        XmlReader reader,
+        XmlMemberPlan entry,
+        WireReadMode mode
+    ) =>
+        entry.Shape is null
+            ? new(null, XmlPayload.ReadText(reader), entry, mode)
+            : new(reader, null, entry, mode);
 
-    public long ReadLong() => long.Parse(Text, CultureInfo.InvariantCulture);
+    private readonly string Text => text ?? string.Empty;
 
-    public float ReadFloat() => float.Parse(Text, CultureInfo.InvariantCulture);
+    public readonly bool TryReadNull() => reader is null && text is null;
 
-    public double ReadDouble() => double.Parse(Text, CultureInfo.InvariantCulture);
+    public readonly bool ReadBoolean() =>
+        string.Equals(Text, "true", StringComparison.OrdinalIgnoreCase);
 
-    public BigInteger ReadBigInteger() => BigInteger.Parse(Text, CultureInfo.InvariantCulture);
+    public readonly sbyte ReadByte() => sbyte.Parse(Text, CultureInfo.InvariantCulture);
 
-    public decimal ReadBigDecimal() => decimal.Parse(Text, CultureInfo.InvariantCulture);
+    public readonly short ReadShort() => short.Parse(Text, CultureInfo.InvariantCulture);
 
-    public string ReadString() => Text;
+    public readonly int ReadInteger() => int.Parse(Text, CultureInfo.InvariantCulture);
 
-    public byte[] ReadBlob() => Convert.FromBase64String(Text);
+    public readonly long ReadLong() => long.Parse(Text, CultureInfo.InvariantCulture);
 
-    public DateTimeOffset ReadTimestamp() => XmlTimestamps.Parse(Text, entry.TimestampFormat);
+    public readonly float ReadFloat() => float.Parse(Text, CultureInfo.InvariantCulture);
 
-    public Document ReadDocument() =>
+    public readonly double ReadDouble() => double.Parse(Text, CultureInfo.InvariantCulture);
+
+    public readonly BigInteger ReadBigInteger() =>
+        BigInteger.Parse(Text, CultureInfo.InvariantCulture);
+
+    public readonly decimal ReadBigDecimal() => decimal.Parse(Text, CultureInfo.InvariantCulture);
+
+    public readonly string ReadString() => Text;
+
+    public readonly byte[] ReadBlob() => Convert.FromBase64String(Text);
+
+    public readonly DateTimeOffset ReadTimestamp() =>
+        XmlTimestamps.Parse(Text, entry.TimestampFormat);
+
+    public readonly Document ReadDocument() =>
         throw new NotSupportedException("Smithy Document values are not supported in XML.");
 
-    public string ReadStringEnum() => Text;
+    public readonly string ReadStringEnum() => Text;
 
-    public int ReadIntEnum() => int.Parse(Text, CultureInfo.InvariantCulture);
+    public readonly int ReadIntEnum() => int.Parse(Text, CultureInfo.InvariantCulture);
 
-    public Stream ReadStream() =>
+    public readonly Stream ReadStream() =>
         throw new NotSupportedException("XML codec does not support streaming blob schemas.");
 
-    public IAsyncEnumerable<TEvent> ReadEventStream<TEvent>(Schema<TEvent> eventSchema) =>
+    public readonly IAsyncEnumerable<TEvent> ReadEventStream<TEvent>(Schema<TEvent> eventSchema) =>
         throw new NotSupportedException("XML codec does not support event stream schemas.");
 
-    public T ReadStruct<T, TBuilder>(StructSchema<T, TBuilder> schema)
+    public readonly T ReadStruct<T, TBuilder>(StructSchema<T, TBuilder> schema)
     {
-        if (element is null)
+        if (reader is null)
         {
             return default!;
         }
 
         var builder = schema.CreateTypedBuilder();
-        ReadMembers(element, entry.Shape!, schema, builder, mode);
+        ReadMembers(reader, entry.Shape!, schema, builder, mode);
         schema.CompleteMembers(builder, mode);
         return schema.Build(builder);
     }
 
     /// <summary>
-    /// Reads each member the plan includes from its attribute or child element. An absent member
-    /// is left unset; whoever builds the structure decides whether a required one may be.
-    /// <paramref name="mode"/> is passed on to nested structures.
+    /// Reads each member the plan includes from its attribute or child element, and moves past
+    /// the element. An absent member is left unset; whoever builds the structure decides whether a
+    /// required one may be. Child elements are read in document order: the first element of a
+    /// member wins, except that one named exactly wins over one matched in any case, and every
+    /// item of a flattened member is read wherever it appears. <paramref name="mode"/> is passed
+    /// on to nested structures.
     /// </summary>
     internal static void ReadMembers<T, TBuilder>(
-        XElement element,
+        XmlReader reader,
         XmlShapePlan plan,
         StructSchema<T, TBuilder> schema,
         TBuilder builder,
         WireReadMode mode
     )
     {
-        for (var index = 0; index < plan.Members.Length; index++)
+        var members = plan.Members;
+        var self = -1;
+        for (var index = 0; index < members.Length; index++)
         {
             if (!plan.IsIncluded(index))
             {
                 continue;
             }
 
-            var member = plan.Members[index];
+            var member = members[index];
             if (member.IsAttribute)
             {
-                var attribute = element.Attribute(AttributeName(element, member.ElementName));
-                if (attribute is not null)
+                if (Attribute(reader, member.ElementName) is { } value)
                 {
-                    var nested = new XmlShapeDeserializer(null, attribute.Value, member, mode);
+                    var nested = new XmlShapeDeserializer(null, value, member, mode);
                     schema.ReadMember(builder, index, ref nested);
                 }
-
-                continue;
             }
-
-            if (
-                member.IsFlattened
-                && member.Shape?.Kind is ShapeKind.List or ShapeKind.Set or ShapeKind.Map
-            )
-            {
-                // A flattened collection is its repeated items; none is an empty collection.
-                var items = new XmlShapeDeserializer(
-                    null,
-                    null,
-                    member,
-                    mode,
-                    element,
-                    member.ElementName
-                );
-                schema.ReadMember(builder, index, ref items);
-                continue;
-            }
-
-            var child =
-                ChildElement(element, member.ElementName)
-                ?? (member.MatchesAnyCase ? AnyCaseChild(element, plan, member) : null);
-            if (
-                child is null
+            else if (
+                self < 0
                 && !member.IsFlattened
-                && string.Equals(
-                    element.Name.LocalName,
-                    member.ElementName,
-                    StringComparison.Ordinal
-                )
+                && string.Equals(reader.LocalName, member.ElementName, StringComparison.Ordinal)
             )
             {
-                child = element;
+                self = index;
             }
+        }
 
-            if (child is not null)
-            {
-                var nested = new XmlShapeDeserializer(child, null, member, mode);
-                schema.ReadMember(builder, index, ref nested);
-            }
+        Span<byte> found =
+            members.Length <= 64 ? stackalloc byte[members.Length] : new byte[members.Length];
+        if (self < 0)
+        {
+            ReadChildren(reader, plan, schema, builder, mode, found);
+            return;
+        }
+
+        // A member named like the structure's own element, with no child of its own, is read from
+        // that element. Which applies is known only once every child is read, so the element is
+        // buffered to be read twice.
+        var buffered = (XElement)XNode.ReadFrom(reader);
+        using (var children = buffered.CreateReader())
+        {
+            children.MoveToContent();
+            ReadChildren(children, plan, schema, builder, mode, found);
+        }
+
+        if (found[self] == 0)
+        {
+            using var whole = buffered.CreateReader();
+            whole.MoveToContent();
+            var nested = At(whole, members[self], mode);
+            schema.ReadMember(builder, self, ref nested);
         }
     }
 
-    // An element named in any case, unless its name is exactly another member's.
-    private static XElement? AnyCaseChild(XElement element, XmlShapePlan plan, XmlMemberPlan member)
+    private static void ReadChildren<T, TBuilder>(
+        XmlReader reader,
+        XmlShapePlan plan,
+        StructSchema<T, TBuilder> schema,
+        TBuilder builder,
+        WireReadMode mode,
+        Span<byte> found
+    )
     {
-        foreach (var child in element.Elements())
+        if (reader.IsEmptyElement)
         {
-            var name = child.Name.LocalName;
-            if (
-                string.Equals(name, member.ElementName, StringComparison.OrdinalIgnoreCase)
-                && !plan.Members.Any(other =>
-                    !other.IsAttribute
-                    && string.Equals(other.ElementName, name, StringComparison.Ordinal)
+            reader.Read();
+            return;
+        }
+
+        object?[]? runs = null;
+        reader.Read();
+        while (reader.NodeType != XmlNodeType.EndElement)
+        {
+            if (reader.NodeType != XmlNodeType.Element)
+            {
+                reader.Read();
+                continue;
+            }
+
+            var name = reader.LocalName;
+            var index = ElementIndex(plan, name);
+            if (index >= 0)
+            {
+                var member = plan.Members[index];
+                if (!plan.IsIncluded(index) || found[index] == FoundExact)
+                {
+                    reader.Skip();
+                    continue;
+                }
+
+                if (
+                    member.IsFlattened
+                    && member.Shape?.Kind is ShapeKind.List or ShapeKind.Set or ShapeKind.Map
                 )
+                {
+                    // Items of one member may be split by other elements; each run extends the
+                    // collection the runs before it built.
+                    runs ??= new object?[plan.Members.Length];
+                    var items = new XmlShapeDeserializer(
+                        reader,
+                        null,
+                        member,
+                        mode,
+                        member.ElementName,
+                        runs[index]
+                    );
+                    schema.ReadMember(builder, index, ref items);
+                    runs[index] = items.Built;
+                    continue;
+                }
+
+                found[index] = FoundExact;
+            }
+            else
+            {
+                index = AnyCaseIndex(plan, name);
+                if (index < 0 || !plan.IsIncluded(index) || found[index] != 0)
+                {
+                    reader.Skip();
+                    continue;
+                }
+
+                found[index] = FoundAnyCase;
+            }
+
+            var nested = At(reader, plan.Members[index], mode);
+            schema.ReadMember(builder, index, ref nested);
+        }
+
+        reader.Read();
+    }
+
+    // The element member named exactly localName.
+    private static int ElementIndex(XmlShapePlan plan, string localName)
+    {
+        var members = plan.Members;
+        for (var index = 0; index < members.Length; index++)
+        {
+            if (
+                !members[index].IsAttribute
+                && string.Equals(members[index].ElementName, localName, StringComparison.Ordinal)
             )
             {
-                return child;
+                return index;
             }
         }
 
-        return null;
+        return -1;
+    }
+
+    // The member that matches localName in any case; called once no member's name is exactly it.
+    private static int AnyCaseIndex(XmlShapePlan plan, string localName)
+    {
+        var members = plan.Members;
+        for (var index = 0; index < members.Length; index++)
+        {
+            if (
+                members[index].MatchesAnyCase
+                && !members[index].IsAttribute
+                && string.Equals(
+                    members[index].ElementName,
+                    localName,
+                    StringComparison.OrdinalIgnoreCase
+                )
+            )
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    private static string? Attribute(XmlReader reader, string name)
+    {
+        var separator = name.IndexOf(':', StringComparison.Ordinal);
+        if (separator < 0)
+        {
+            return reader.GetAttribute(name);
+        }
+
+        var prefix = name[..separator];
+        var xmlNamespace =
+            reader.LookupNamespace(prefix)
+            ?? throw new InvalidOperationException(
+                $"XML attribute prefix '{prefix}' has no namespace declaration."
+            );
+        return reader.GetAttribute(name[(separator + 1)..], xmlNamespace);
     }
 
     public TCollection ReadList<TCollection, TElement, TBuilder>(
         ListSchema<TCollection, TElement, TBuilder> schema
     )
     {
-        var plan = entry.Shape!;
-        var item = plan.Members[0];
+        var item = entry.Shape!.Members[0];
         var builder = schema.CreateTypedBuilder();
-        var items =
-            container is not null ? ChildElements(container, itemName!)
-            : element is not null ? ChildElements(element, item.ElementName)
-            : [];
-        foreach (var child in items)
+        if (itemName is not null)
         {
-            var nested = new XmlShapeDeserializer(child, null, item, mode);
-            schema.DeserializeElement(builder, ref nested);
+            if (earlier is TCollection previous)
+            {
+                foreach (var element in schema.GetElements(previous))
+                {
+                    schema.Add(builder, element);
+                }
+            }
+
+            while (NextItem(reader!, itemName))
+            {
+                var nested = At(reader!, item, mode);
+                schema.DeserializeElement(builder, ref nested);
+            }
+
+            var collection = schema.Build(builder);
+            Built = collection;
+            return collection;
         }
 
+        if (reader is null)
+        {
+            return schema.Build(builder);
+        }
+
+        if (reader.IsEmptyElement)
+        {
+            reader.Read();
+            return schema.Build(builder);
+        }
+
+        reader.Read();
+        while (reader.NodeType != XmlNodeType.EndElement)
+        {
+            if (reader.NodeType != XmlNodeType.Element)
+            {
+                reader.Read();
+            }
+            else if (string.Equals(reader.LocalName, item.ElementName, StringComparison.Ordinal))
+            {
+                var nested = At(reader, item, mode);
+                schema.DeserializeElement(builder, ref nested);
+            }
+            else
+            {
+                reader.Skip();
+            }
+        }
+
+        reader.Read();
         return schema.Build(builder);
     }
 
@@ -200,43 +396,187 @@ internal readonly struct XmlShapeDeserializer(
         var keyName = plan.Members[0].ElementName;
         var value = plan.Members[1];
         var builder = schema.CreateTypedBuilder();
-        var entries =
-            container is not null ? ChildElements(container, itemName!)
-            : element is not null ? element.Elements()
-            : [];
-        foreach (var mapEntry in entries)
+        if (itemName is not null)
         {
-            var key = ChildElement(mapEntry, keyName)?.Value;
-            if (key is null)
+            if (earlier is TDictionary previous)
             {
-                continue;
+                foreach (var (key, item) in schema.GetEntries(previous))
+                {
+                    schema.Add(builder, key, item);
+                }
             }
 
-            var nested = new XmlShapeDeserializer(
-                ChildElement(mapEntry, value.ElementName),
-                null,
-                value,
-                mode
-            );
-            schema.DeserializeEntry(builder, key, ref nested);
+            while (NextItem(reader!, itemName))
+            {
+                ReadEntry(reader!, schema, builder, keyName, value, mode);
+            }
+
+            var dictionary = schema.Build(builder);
+            Built = dictionary;
+            return dictionary;
         }
 
+        if (reader is null)
+        {
+            return schema.Build(builder);
+        }
+
+        if (reader.IsEmptyElement)
+        {
+            reader.Read();
+            return schema.Build(builder);
+        }
+
+        reader.Read();
+        while (reader.NodeType != XmlNodeType.EndElement)
+        {
+            if (reader.NodeType == XmlNodeType.Element)
+            {
+                ReadEntry(reader, schema, builder, keyName, value, mode);
+            }
+            else
+            {
+                reader.Read();
+            }
+        }
+
+        reader.Read();
         return schema.Build(builder);
     }
 
-    public T ReadUnion<T>(UnionSchema<T> schema)
+    // Moves to the next item of a flattened run; false at the first other element or the end of
+    // the enclosing element.
+    private static bool NextItem(XmlReader reader, string itemName)
     {
-        var child =
-            element?.Elements().FirstOrDefault()
-            ?? throw new InvalidOperationException("Union payload was empty.");
-        var plan = entry.Shape!;
-        var index = plan.IndexOfElement(child.Name.LocalName);
-        if (index < 0)
+        while (true)
         {
-            throw new InvalidOperationException($"Unknown union member '{child.Name.LocalName}'.");
+            switch (reader.NodeType)
+            {
+                case XmlNodeType.Element:
+                    return string.Equals(reader.LocalName, itemName, StringComparison.Ordinal);
+                case XmlNodeType.EndElement:
+                    return false;
+                default:
+                    reader.Read();
+                    break;
+            }
+        }
+    }
+
+    // Reads one entry: its first key and first value, in either order. An entry without a key is
+    // skipped; one without a value holds null.
+    private static void ReadEntry<TDictionary, TValue, TBuilder>(
+        XmlReader reader,
+        MapSchema<TDictionary, TValue, TBuilder> schema,
+        TBuilder builder,
+        string keyName,
+        XmlMemberPlan value,
+        WireReadMode mode
+    )
+    {
+        if (reader.IsEmptyElement)
+        {
+            reader.Read();
+            return;
         }
 
-        var nested = new XmlShapeDeserializer(child, null, plan.Members[index], mode);
-        return schema.DeserializeCase(index, ref nested);
+        string? key = null;
+        var valueSeen = false;
+        XElement? valueBeforeKey = null;
+        reader.Read();
+        while (reader.NodeType != XmlNodeType.EndElement)
+        {
+            if (reader.NodeType != XmlNodeType.Element)
+            {
+                reader.Read();
+                continue;
+            }
+
+            var name = reader.LocalName;
+            if (key is null && string.Equals(name, keyName, StringComparison.Ordinal))
+            {
+                key = XmlPayload.ReadText(reader);
+            }
+            else if (!valueSeen && string.Equals(name, value.ElementName, StringComparison.Ordinal))
+            {
+                valueSeen = true;
+                if (key is null)
+                {
+                    // The key decides whether the value is read at all, so the value waits.
+                    valueBeforeKey = (XElement)XNode.ReadFrom(reader);
+                }
+                else
+                {
+                    var nested = At(reader, value, mode);
+                    schema.DeserializeEntry(builder, key, ref nested);
+                }
+            }
+            else
+            {
+                reader.Skip();
+            }
+        }
+
+        reader.Read();
+        if (key is null)
+        {
+            return;
+        }
+
+        if (valueBeforeKey is not null)
+        {
+            using var buffered = valueBeforeKey.CreateReader();
+            buffered.MoveToContent();
+            var nested = At(buffered, value, mode);
+            schema.DeserializeEntry(builder, key, ref nested);
+        }
+        else if (!valueSeen)
+        {
+            var absent = new XmlShapeDeserializer(null, null, value, mode);
+            schema.DeserializeEntry(builder, key, ref absent);
+        }
+    }
+
+    public readonly T ReadUnion<T>(UnionSchema<T> schema)
+    {
+        if (reader is null || reader.IsEmptyElement)
+        {
+            throw new InvalidOperationException("Union payload was empty.");
+        }
+
+        reader.Read();
+        while (reader.NodeType != XmlNodeType.Element)
+        {
+            if (reader.NodeType == XmlNodeType.EndElement)
+            {
+                throw new InvalidOperationException("Union payload was empty.");
+            }
+
+            reader.Read();
+        }
+
+        var plan = entry.Shape!;
+        var index = plan.IndexOfElement(reader.LocalName);
+        if (index < 0)
+        {
+            throw new InvalidOperationException($"Unknown union member '{reader.LocalName}'.");
+        }
+
+        var nested = At(reader, plan.Members[index], mode);
+        var value = schema.DeserializeCase(index, ref nested);
+        while (reader.NodeType != XmlNodeType.EndElement)
+        {
+            if (reader.NodeType == XmlNodeType.Element)
+            {
+                reader.Skip();
+            }
+            else
+            {
+                reader.Read();
+            }
+        }
+
+        reader.Read();
+        return value;
     }
 }

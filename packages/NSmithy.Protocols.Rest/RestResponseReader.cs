@@ -12,7 +12,7 @@ internal static class RestResponseReader
     public static T Read<T, TBuilder>(
         RestStructPlan<T, TBuilder> bound,
         SmithyHttpClientResponse response,
-        Func<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>? prepareBody
+        IRestBodyCodecFactory? errorBody
     )
     {
         var builder = bound.Schema.CreateTypedBuilder();
@@ -40,10 +40,14 @@ internal static class RestResponseReader
         }
         else if (bound.BodyCodec is { } codec && response.Content.Length > 0)
         {
-            codec.ReadInto(
-                prepareBody is null ? response.Content : prepareBody(response.Content),
-                builder
-            );
+            if (errorBody is null)
+            {
+                codec.ReadInto(response.Content, builder);
+            }
+            else
+            {
+                errorBody.ReadErrorBody(codec, response.Content, builder);
+            }
         }
 
         // A client is not authoritative for @required: a member the service left out anywhere is
