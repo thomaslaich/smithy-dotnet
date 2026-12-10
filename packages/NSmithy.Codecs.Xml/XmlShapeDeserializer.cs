@@ -170,6 +170,7 @@ internal struct XmlShapeDeserializer : IShapeDeserializer
         if (self < 0)
         {
             ReadChildren(reader, plan, schema, builder, mode, found);
+            ReadAbsentFlattened(plan, schema, builder, mode, found);
             return;
         }
 
@@ -182,6 +183,8 @@ internal struct XmlShapeDeserializer : IShapeDeserializer
             children.MoveToContent();
             ReadChildren(children, plan, schema, builder, mode, found);
         }
+
+        ReadAbsentFlattened(plan, schema, builder, mode, found);
 
         if (found[self] == 0)
         {
@@ -222,16 +225,13 @@ internal struct XmlShapeDeserializer : IShapeDeserializer
             if (index >= 0)
             {
                 var member = plan.Members[index];
-                if (!plan.IsIncluded(index) || found[index] == FoundExact)
+                if (!plan.IsIncluded(index))
                 {
                     reader.Skip();
                     continue;
                 }
 
-                if (
-                    member.IsFlattened
-                    && member.Shape?.Kind is ShapeKind.List or ShapeKind.Set or ShapeKind.Map
-                )
+                if (IsFlattenedCollection(member))
                 {
                     // Items of one member may be split by other elements; each run extends the
                     // collection the runs before it built.
@@ -246,6 +246,13 @@ internal struct XmlShapeDeserializer : IShapeDeserializer
                     );
                     schema.ReadMember(builder, index, ref items);
                     runs[index] = items.Built;
+                    found[index] = FoundExact;
+                    continue;
+                }
+
+                if (found[index] == FoundExact)
+                {
+                    reader.Skip();
                     continue;
                 }
 
@@ -269,6 +276,34 @@ internal struct XmlShapeDeserializer : IShapeDeserializer
 
         reader.Read();
     }
+
+    // A flattened collection without items is empty, not absent.
+    private static void ReadAbsentFlattened<T, TBuilder>(
+        XmlShapePlan plan,
+        StructSchema<T, TBuilder> schema,
+        TBuilder builder,
+        WireReadMode mode,
+        Span<byte> found
+    )
+    {
+        var members = plan.Members;
+        for (var index = 0; index < members.Length; index++)
+        {
+            if (
+                found[index] == 0
+                && plan.IsIncluded(index)
+                && IsFlattenedCollection(members[index])
+            )
+            {
+                var empty = new XmlShapeDeserializer(null, null, members[index], mode);
+                schema.ReadMember(builder, index, ref empty);
+            }
+        }
+    }
+
+    private static bool IsFlattenedCollection(XmlMemberPlan member) =>
+        member.IsFlattened
+        && member.Shape?.Kind is ShapeKind.List or ShapeKind.Set or ShapeKind.Map;
 
     // The element member named exactly localName.
     private static int ElementIndex(XmlShapePlan plan, string localName)

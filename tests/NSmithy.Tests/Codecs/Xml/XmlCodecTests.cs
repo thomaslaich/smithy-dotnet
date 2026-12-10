@@ -179,7 +179,7 @@ public sealed class XmlCodecTests
     [Fact]
     public void ReadsAnElementInsideALargerDocument()
     {
-        var codec = (IXmlCodec<Note>)XmlCodecFactory.Default.FromSchema(NoteSchema.Schema);
+        var codec = XmlCodecFactory.Default.FromSchema(NoteSchema.Schema);
         using var reader = XmlPayload.CreateReader(
             Encoding.UTF8.GetBytes(
                 "<Response><skip><message>no</message></skip><Note><message>hi</message></Note>"
@@ -199,5 +199,51 @@ public sealed class XmlCodecTests
         var codec = XmlCodecFactory.Default.FromSchema(NoteSchema.Schema);
 
         Assert.Throws<XmlException>(() => codec.DeserializeText("<Note></Note><Note>"));
+    }
+
+    [Theory]
+    [InlineData("<Bag xmlns:xsi=\"urn:x\"/>")]
+    [InlineData("<Bag xmlns:xsi=\"urn:x\"></Bag>")]
+    [InlineData("<Bag xmlns:xsi=\"urn:x\"><other>x</other></Bag>")]
+    public void ReadsFlattenedCollectionsWithoutItemsAsEmpty(string xml)
+    {
+        var decoded = XmlCodecFactory.Default.FromSchema(BagSchema.Schema).DeserializeText(xml);
+
+        Assert.Empty(decoded.Item!);
+        Assert.Empty(decoded.Entries!);
+    }
+
+    [Fact]
+    public void RequiredFlattenedListWithoutItemsIsSet()
+    {
+        var decoded = XmlCodecFactory
+            .Default.FromSchema(TallySchema.Schema)
+            .DeserializeText("<Tally/>");
+
+        Assert.Empty(decoded.Count);
+    }
+
+    [Fact]
+    public void WrappedListSkipsOtherChildren()
+    {
+        var decoded = XmlCodecFactory
+            .Default.FromSchema(CatalogSchema.Schema)
+            .DeserializeText(
+                "<Catalog><items><member>a</member><other>x</other><member>b</member></items></Catalog>"
+            );
+
+        Assert.Equal(["a", "b"], decoded.Items!);
+    }
+
+    [Fact]
+    public void RejectsAUnionWhoseFirstElementIsUnknown()
+    {
+        var codec = XmlCodecFactory.Default.FromSchema(BagSchema.Schema);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            codec.DeserializeText(
+                "<Bag xmlns:xsi=\"urn:x\"><choice><c>1</c><a>x</a></choice></Bag>"
+            )
+        );
     }
 }
