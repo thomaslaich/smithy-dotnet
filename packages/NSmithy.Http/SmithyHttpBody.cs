@@ -8,6 +8,8 @@ public abstract record SmithyHttpBody
 
     public static SmithyHttpBody Empty { get; } = new EmptyBody();
 
+    private const int FirstReadSize = 4096;
+
     /// <summary>The buffered content of a <see cref="Bytes"/> body; empty for any other body.</summary>
     public ReadOnlyMemory<byte> BufferedContent =>
         this is Bytes bytes ? bytes.Content : ReadOnlyMemory<byte>.Empty;
@@ -37,9 +39,10 @@ public abstract record SmithyHttpBody
 
     /// <summary>
     /// Reads <paramref name="stream"/> to its end into a pooled <see cref="Bytes"/> body, or
-    /// returns <see cref="Empty"/> when it has no bytes. A known length sizes the buffer, with a
-    /// byte to spare so that a body of that length needs no second buffer; a longer body is still
-    /// read whole. The stream is not disposed.
+    /// returns <see cref="Empty"/> when it has no bytes. The first read goes into a small buffer;
+    /// once bytes have arrived, a known length sizes the buffer, with a byte to spare so that a body
+    /// of that length needs no further growth. A length that no array can hold counts as unknown,
+    /// and a body longer or shorter than declared is still read whole. The stream is not disposed.
     /// </summary>
     public static async Task<SmithyHttpBody> BufferAsync(
         Stream stream,
@@ -53,8 +56,11 @@ public abstract record SmithyHttpBody
             return Empty;
         }
 
+        // Sized from the declared length only once a byte exists: a HEAD response declares the
+        // length of a body it does not send.
+        var declared = contentLength is { } length && length < Array.MaxLength ? (int)length : 0;
         var buffer = new SmithyPooledBuffer(
-            contentLength is { } length ? (int)Math.Min(length + 1, Array.MaxLength) : 4096
+            declared > 0 ? Math.Min(declared + 1, FirstReadSize) : FirstReadSize
         );
         try
         {
@@ -67,7 +73,12 @@ public abstract record SmithyHttpBody
                 ) > 0
             )
             {
+                var first = buffer.WrittenCount == 0;
                 buffer.Advance(read);
+                if (first && declared >= buffer.WrittenCount)
+                {
+                    _ = buffer.GetMemory(declared + 1 - buffer.WrittenCount);
+                }
             }
         }
         catch

@@ -178,12 +178,16 @@ body outlives it.
 
 - **Client response.** `HttpClientTransport` reads a `Buffer` mode response,
   and the runtime a stream returned for a non-streaming operation, into a
-  pooled body. The runtime returns it once the operation is done with it: after
+  pooled body. The first read goes into a small buffer, and only once bytes
+  have arrived does a declared `Content-Length` size it, so a `HEAD` response
+  that declares a large body rents nothing large; a length no array can hold
+  counts as unknown. The runtime returns the buffer once the operation is done
+  with it: after
   the output is deserialized, after an error is read and the retry strategy has
   seen the response, or when deserialization or an interceptor fails. If an
   `OnBeforeDeserializationAsync` hook replaced the body, the runtime returns
-  both the transport's buffer and the replacement's, at the same point, since
-  the replacement may read from the original. A streaming output owns its body,
+  the buffer of every body replaced along the way with the final one's, at the
+  same point, since the final body may read from them. A streaming output owns its body,
   so the runtime returns nothing for one. Code that holds on to a response, an
   interceptor or a retry strategy, must not read its body after the operation
   completes.

@@ -58,8 +58,16 @@ public sealed class SmithyPooledBuffer : IBufferWriter<byte>, IDisposable
             return;
         }
 
+        var needed = (long)written + Math.Max(sizeHint, 1);
+        if (needed > Array.MaxLength)
+        {
+            throw new InvalidOperationException(
+                $"A buffer cannot hold more than {Array.MaxLength} bytes."
+            );
+        }
+
         var next = ArrayPool<byte>.Shared.Rent(
-            Math.Max(current.Length * 2, written + Math.Max(sizeHint, 1))
+            (int)Math.Min(Math.Max((long)current.Length * 2, needed), Array.MaxLength)
         );
         current.AsSpan(0, written).CopyTo(next);
         buffer = next;
