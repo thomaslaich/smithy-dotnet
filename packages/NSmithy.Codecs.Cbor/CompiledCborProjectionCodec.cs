@@ -45,9 +45,8 @@ internal sealed class CompiledCborProjectionCodec<T, TBuilder>(
         }
     }
 
-    public void ReadInto(byte[] payload, TBuilder builder)
+    public void ReadInto(ReadOnlyMemory<byte> payload, TBuilder builder)
     {
-        ArgumentNullException.ThrowIfNull(payload);
         ArgumentNullException.ThrowIfNull(builder);
         if (payload.Length == 0)
         {

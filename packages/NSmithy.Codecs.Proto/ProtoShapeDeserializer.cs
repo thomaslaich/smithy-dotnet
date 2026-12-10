@@ -24,7 +24,7 @@ internal readonly record struct ProtoOccurrence(int Start, int Length, WireType 
 /// </remarks>
 internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
 {
-    private readonly byte[] payload;
+    private readonly ReadOnlyMemory<byte> payload;
     private readonly ProtoOccurrence value;
     private readonly ProtoMemberPlan entry;
     private readonly WireReadMode mode;
@@ -40,7 +40,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
     private readonly bool sparse;
 
     public ProtoShapeDeserializer(
-        byte[] payload,
+        ReadOnlyMemory<byte> payload,
         ProtoOccurrence value,
         ProtoMemberPlan entry,
         WireReadMode mode,
@@ -57,7 +57,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
     }
 
     private ProtoShapeDeserializer(
-        byte[] payload,
+        ReadOnlyMemory<byte> payload,
         ProtoMemberPlan entry,
         WireReadMode mode,
         int repeatedField,
@@ -72,7 +72,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
         @case = -1;
     }
 
-    private ReadOnlySpan<byte> Bytes => payload.AsSpan(value.Start, value.Length);
+    private ReadOnlySpan<byte> Bytes => payload.Span.Slice(value.Start, value.Length);
 
     private ProtoReader Reader => new(Bytes);
 
@@ -163,7 +163,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
     /// protobuf lets other fields come between. An absent required scalar takes its zero value.
     /// </summary>
     private static void ReadMessage<T, TBuilder>(
-        byte[] payload,
+        ReadOnlyMemory<byte> payload,
         ProtoOccurrence message,
         ProtoShapePlan plan,
         WireReadMode mode,
@@ -192,7 +192,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
         ProtoMemberPlan? reading = null;
         try
         {
-            var reader = new ProtoReader(payload.AsSpan(message.Start, message.Length));
+            var reader = new ProtoReader(payload.Span.Slice(message.Start, message.Length));
             while (!reader.End)
             {
                 var tagStart = reader.Position;
@@ -327,7 +327,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
 
     // Merging protobuf messages is parsing their concatenation.
     private static ProtoShapeDeserializer Concatenate(
-        byte[] payload,
+        ReadOnlyMemory<byte> payload,
         List<ProtoOccurrence> parts,
         ProtoMemberPlan member,
         WireReadMode mode,
@@ -338,7 +338,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
         var offset = 0;
         foreach (var part in parts)
         {
-            payload.AsSpan(part.Start, part.Length).CopyTo(merged.AsSpan(offset));
+            payload.Span.Slice(part.Start, part.Length).CopyTo(merged.AsSpan(offset));
             offset += part.Length;
         }
 
@@ -358,7 +358,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
         var plan = entry.Shape!;
         var element = plan.Members[0];
         var builder = schema.CreateTypedBuilder();
-        var fields = new ProtoReader(payload.AsSpan(value.Start, value.Length));
+        var fields = new ProtoReader(payload.Span.Slice(value.Start, value.Length));
         var index = 0;
         try
         {
@@ -381,7 +381,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
                 if (occurrence.WireType == WireType.Len && plan.Packed)
                 {
                     var packed = new ProtoReader(
-                        payload.AsSpan(occurrence.Start, occurrence.Length)
+                        payload.Span.Slice(occurrence.Start, occurrence.Length)
                     );
                     while (!packed.End)
                     {
@@ -420,7 +420,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
         var plan = entry.Shape!;
         var valuePlan = plan.Members[1];
         var builder = schema.CreateTypedBuilder();
-        var fields = new ProtoReader(payload.AsSpan(value.Start, value.Length));
+        var fields = new ProtoReader(payload.Span.Slice(value.Start, value.Length));
         string? reading = null;
         try
         {
@@ -441,7 +441,9 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
                 );
                 var key = string.Empty;
                 ProtoOccurrence? entryValue = null;
-                var reader = new ProtoReader(payload.AsSpan(occurrence.Start, occurrence.Length));
+                var reader = new ProtoReader(
+                    payload.Span.Slice(occurrence.Start, occurrence.Length)
+                );
                 while (!reader.End)
                 {
                     var (number, wireType) = reader.ReadTag();
@@ -450,7 +452,7 @@ internal readonly struct ProtoShapeDeserializer : IShapeDeserializer
                         case 1:
                             var (keyStart, keyLength) = reader.ReadValueRange(wireType);
                             key = Encoding.UTF8.GetString(
-                                payload.AsSpan(occurrence.Start + keyStart, keyLength)
+                                payload.Span.Slice(occurrence.Start + keyStart, keyLength)
                             );
                             break;
                         case 2:

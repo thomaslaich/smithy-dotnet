@@ -33,14 +33,14 @@ public static class GrpcMessageFraming
 
     /// <summary>
     /// Reads the first message from a gRPC body. Unary calls carry exactly one frame; this returns
-    /// its payload, or an empty array when the body is empty (e.g. a <c>google.protobuf.Empty</c>
-    /// request/response).
+    /// its payload as a slice of <paramref name="body"/>, or empty when the body is empty (e.g. a
+    /// <c>google.protobuf.Empty</c> request/response).
     /// </summary>
-    public static byte[] ReadSingle(ReadOnlySpan<byte> body)
+    public static ReadOnlyMemory<byte> ReadSingle(ReadOnlyMemory<byte> body)
     {
         if (body.Length == 0)
         {
-            return [];
+            return ReadOnlyMemory<byte>.Empty;
         }
 
         if (body.Length < HeaderLength)
@@ -48,7 +48,7 @@ public static class GrpcMessageFraming
             throw new InvalidOperationException("Truncated gRPC frame header.");
         }
 
-        var compressed = body[0];
+        var compressed = body.Span[0];
         if (compressed != 0)
         {
             throw new NotSupportedException(
@@ -56,13 +56,13 @@ public static class GrpcMessageFraming
             );
         }
 
-        var length = ReadFrameLength(body.Slice(1, 4));
+        var length = ReadFrameLength(body.Span.Slice(1, 4));
         if (body.Length < HeaderLength + length)
         {
             throw new InvalidOperationException("Truncated gRPC frame payload.");
         }
 
-        return body.Slice(HeaderLength, length).ToArray();
+        return body.Slice(HeaderLength, length);
     }
 
     public static async ValueTask WriteAsync(

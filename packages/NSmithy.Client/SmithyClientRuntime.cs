@@ -103,6 +103,8 @@ public sealed class SmithyClientRuntime(
                 cancellationToken
             )
             .ConfigureAwait(false);
+        response = await BufferUnaryResponseAsync(request, response, cancellationToken)
+            .ConfigureAwait(false);
 
         if (protocol.IsErrorResponse(response))
         {
@@ -451,6 +453,9 @@ public sealed class SmithyClientRuntime(
                     .ConfigureAwait(false);
             }
 
+            response = await BufferUnaryResponseAsync(attemptRequest, response, cancellationToken)
+                .ConfigureAwait(false);
+
             Exception error;
             try
             {
@@ -497,6 +502,37 @@ public sealed class SmithyClientRuntime(
             }
 
             throw error;
+        }
+    }
+
+    // Protocols read a non-streaming response from bytes, so a stream that a transport or
+    // interceptor returns for one is buffered here.
+    private static ValueTask<SmithyHttpClientResponse> BufferUnaryResponseAsync(
+        SmithyHttpRequest request,
+        SmithyHttpClientResponse response,
+        CancellationToken cancellationToken
+    ) =>
+        request.ExpectStreamingResponse || response.Body is not SmithyHttpBody.Streaming streaming
+            ? ValueTask.FromResult(response)
+            : BufferAsync(response, streaming.Content, cancellationToken);
+
+    private static async ValueTask<SmithyHttpClientResponse> BufferAsync(
+        SmithyHttpClientResponse response,
+        Stream body,
+        CancellationToken cancellationToken
+    )
+    {
+        await using (body.ConfigureAwait(false))
+        {
+            using var buffer = new MemoryStream();
+            await body.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
+            return response with
+            {
+                Body =
+                    buffer.Length == 0
+                        ? SmithyHttpBody.Empty
+                        : new SmithyHttpBody.Bytes(buffer.ToArray()),
+            };
         }
     }
 

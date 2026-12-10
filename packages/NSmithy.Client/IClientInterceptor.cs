@@ -53,7 +53,8 @@ public interface IClientInterceptor
     /// <summary>
     /// Runs per attempt, after <see cref="OnAfterTransmit"/> and before error classification
     /// and deserialization, and may replace the response. A hook that replaces a streaming body
-    /// owns the original: it must wrap or dispose it. A failure here is not retried.
+    /// owns the original: it must wrap or dispose it. A streaming body returned for a
+    /// non-streaming operation is buffered before deserialization. A failure here is not retried.
     /// </summary>
     ValueTask<SmithyHttpClientResponse> OnBeforeDeserializationAsync(
         SmithyContext context,

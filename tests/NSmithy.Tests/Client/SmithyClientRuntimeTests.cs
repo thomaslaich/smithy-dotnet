@@ -613,9 +613,46 @@ public sealed class SmithyClientRuntimeTests
         var transport = new RecordingTransport(StreamingResponse(HttpStatusCode.OK, stream));
         var runtime = new SmithyClientRuntime(transport);
 
-        await runtime.InvokeAsync(Binding(new TextProtocol()), "input");
+        await runtime.InvokeAsync(Binding(new OutputStreamProtocol()), "input");
 
         Assert.False(stream.Disposed);
+    }
+
+    [Fact]
+    public async Task RuntimeBuffersAStreamedBodyForANonStreamingOperation()
+    {
+        var stream = new TrackingStream();
+        stream.Write("body"u8);
+        stream.Position = 0;
+        var runtime = new SmithyClientRuntime(
+            new RecordingTransport(StreamingResponse(HttpStatusCode.OK, stream))
+        );
+
+        var output = await runtime.InvokeAsync(Binding(new BodyTextProtocol()), "input");
+
+        Assert.Equal("Bytes:body", output);
+        Assert.True(stream.Disposed);
+    }
+
+    [Fact]
+    public async Task RuntimeBuffersAStreamedBodyAnInterceptorReturns()
+    {
+        var runtime = new SmithyClientRuntime(
+            new RecordingTransport(
+                new SmithyHttpClientResponse(
+                    HttpStatusCode.OK,
+                    "OK",
+                    [],
+                    EmptyHeaders,
+                    EmptyHeaders
+                )
+            ),
+            [new StreamingBodyInterceptor("body")]
+        );
+
+        var output = await runtime.InvokeAsync(Binding(new BodyTextProtocol()), "input");
+
+        Assert.Equal("Bytes:body", output);
     }
 
     [Fact]
@@ -967,6 +1004,31 @@ public sealed class SmithyClientRuntimeTests
             {
                 Body = new SmithyHttpBody.Streaming(new MemoryStream("hello"u8.ToArray())),
             };
+    }
+
+    private sealed class BodyTextProtocol : TextProtocol
+    {
+        public override ValueTask<string> DeserializeResponseAsync(
+            SmithyHttpClientResponse response,
+            CancellationToken cancellationToken = default
+        ) => ValueTask.FromResult($"{response.Body.GetType().Name}:{response.ContentText}");
+    }
+
+    private sealed class StreamingBodyInterceptor(string body) : IClientInterceptor
+    {
+        public ValueTask<SmithyHttpClientResponse> OnBeforeDeserializationAsync(
+            SmithyContext context,
+            SmithyHttpClientResponse response,
+            CancellationToken cancellationToken = default
+        ) =>
+            ValueTask.FromResult(
+                response with
+                {
+                    Body = new SmithyHttpBody.Streaming(
+                        new MemoryStream(Encoding.UTF8.GetBytes(body))
+                    ),
+                }
+            );
     }
 
     private sealed class ThrowingDeserializationProtocol : TextProtocol

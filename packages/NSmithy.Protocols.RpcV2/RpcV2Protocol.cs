@@ -311,11 +311,9 @@ public abstract class RpcV2Protocol : IProtocol
                     return ValueTask.FromResult((TOutput)(object)SmithyUnit.Value);
                 }
 
-                return DeserializeSingleResponseAsync(
-                    response,
-                    outputSchema,
-                    codec,
-                    cancellationToken
+                cancellationToken.ThrowIfCancellationRequested();
+                return ValueTask.FromResult(
+                    DeserializeSingle(response.Body.BufferedContent, outputSchema, codec)
                 );
             },
             IsStreaming: false
@@ -617,7 +615,7 @@ public abstract class RpcV2Protocol : IProtocol
 
         public IAsyncEnumerable<TEvent> GetEvents(TShape shape) => stream.GetEvents(shape);
 
-        public TShape Build(byte[] initialPayload, IAsyncEnumerable<TEvent> events) =>
+        public TShape Build(ReadOnlyMemory<byte> initialPayload, IAsyncEnumerable<TEvent> events) =>
             stream.Build(
                 events,
                 initialPayload.Length > 0
@@ -699,7 +697,7 @@ public abstract class RpcV2Protocol : IProtocol
             }
 
             var shape = binding.Build(
-                initialPayload.ToArray(),
+                initialPayload,
                 ReadRemainingEventsAsync(
                     firstEvent,
                     enumerator,
@@ -776,33 +774,23 @@ public abstract class RpcV2Protocol : IProtocol
         }
     }
 
-    private static async ValueTask<T> DeserializeSingleResponseAsync<T>(
-        SmithyHttpClientResponse response,
+    // An empty body is a structure with no members, whose required ones a client fills.
+    private static T DeserializeSingle<T>(
+        ReadOnlyMemory<byte> content,
         Schema<T> schema,
-        ICodec<T> codec,
-        CancellationToken cancellationToken
-    )
-    {
-        var body = response.Body.OpenRead();
-        await using (body.ConfigureAwait(false))
-        {
-            using var stream = new MemoryStream();
-            await body.CopyToAsync(stream, cancellationToken).ConfigureAwait(false);
-            var content = stream.ToArray();
-            // An empty body is a structure with no members, whose required ones a client fills.
-            return content.Length == 0
-                ? schema.Resolved is IStructSchema<T> structure
-                    ? structure.BuildZeroValue()
-                    : default!
-                : codec.Deserialize(content);
-        }
-    }
+        ICodec<T> codec
+    ) =>
+        content.Length == 0
+            ? schema.Resolved is IStructSchema<T> structure
+                ? structure.BuildZeroValue()
+                : default!
+            : codec.Deserialize(content);
 
     private static T? DeserializeEventMessage<T>(
         ICodec<T> codec,
         EventStreamMessage message,
         string payloadContentType
-    ) => codec.Deserialize(EventStreamEvents.ReadPayload(message, payloadContentType).ToArray());
+    ) => codec.Deserialize(EventStreamEvents.ReadPayload(message, payloadContentType));
 
     private void EnsureEventStreamResponse(SmithyHttpClientResponse response)
     {

@@ -48,9 +48,8 @@ internal sealed class CompiledCborCodec<T>(
         schema.Write(MemberIndex.Root, value, ref serializer);
     }
 
-    public T Deserialize(byte[] payload)
+    public T Deserialize(ReadOnlyMemory<byte> payload)
     {
-        ArgumentNullException.ThrowIfNull(payload);
         if (payload.Length == 0)
         {
             return default!;

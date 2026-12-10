@@ -479,13 +479,15 @@ A codec implements the shape serializer and deserializer for one wire format.
 public interface ICodec<TValue>
 {
     byte[] Serialize(TValue value);
-    TValue Deserialize(byte[] payload);
+    void Serialize(TValue value, IBufferWriter<byte> destination);
+    TValue Deserialize(ReadOnlyMemory<byte> payload);
 }
 
 public interface IProjectionCodec<TValue, in TBuilder>
 {
     byte[] Serialize(TValue value);
-    void ReadInto(byte[] payload, TBuilder builder);
+    void Serialize(TValue value, IBufferWriter<byte> destination);
+    void ReadInto(ReadOnlyMemory<byte> payload, TBuilder builder);
 }
 
 public interface ICodecFactory
@@ -510,6 +512,15 @@ var roundTrip = personCodec.Deserialize(json);
 var bodyCodec = JsonCodecFactory.Default.FromProjection(bodyProjection);
 var body = bodyCodec.Serialize(input);
 ```
+
+A codec reads from `ReadOnlyMemory<byte>`, so a caller passes a slice of a
+larger buffer, such as a gRPC frame's payload or an event stream message's,
+without copying it into an array of its own. Memory rather than a span is the
+one read type every format takes without a copy: `Utf8JsonReader` and the
+protobuf reader take the span, XML decodes it to a string, and `CborReader`
+holds its input as memory. A `byte[]` converts to it implicitly, so a caller
+with an array passes it as is. The memory must stay unchanged until the read
+returns.
 
 Each format exposes one factory: `JsonCodecFactory`, `XmlCodecFactory`,
 `CborCodecFactory`, and `ProtoCodecFactory`, in the `NSmithy.Codecs.*`

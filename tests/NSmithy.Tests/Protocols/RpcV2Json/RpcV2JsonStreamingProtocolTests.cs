@@ -101,7 +101,7 @@ public sealed class RpcV2JsonStreamingProtocolTests
         Assert.StartsWith("{", Encoding.UTF8.GetString(message.Payload.Span));
         var value = JsonCodecFactory
             .Default.FromSchema(ChatEventSchema.Schema)
-            .Deserialize(message.Payload.ToArray());
+            .Deserialize(message.Payload);
         var chat = Assert.IsType<ChatEvent.Message>(value);
         Assert.Equal(new Echo("one"), chat.Value);
     }

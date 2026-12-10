@@ -36,16 +36,15 @@ internal sealed class CompiledXmlCodec<T>(
         );
     }
 
-    public T Deserialize(byte[] payload)
+    public T Deserialize(ReadOnlyMemory<byte> payload)
     {
-        ArgumentNullException.ThrowIfNull(payload);
         if (payload.Length == 0)
         {
             return default!;
         }
 
         var element = XElement.Parse(
-            Encoding.UTF8.GetString(payload),
+            Encoding.UTF8.GetString(payload.Span),
             LoadOptions.PreserveWhitespace
         );
         var deserializer = new XmlShapeDeserializer(element, null, root, mode);
@@ -92,9 +91,8 @@ internal sealed class CompiledXmlProjectionCodec<T, TBuilder>(
         );
     }
 
-    public void ReadInto(byte[] payload, TBuilder builder)
+    public void ReadInto(ReadOnlyMemory<byte> payload, TBuilder builder)
     {
-        ArgumentNullException.ThrowIfNull(payload);
         ArgumentNullException.ThrowIfNull(builder);
         if (payload.Length == 0)
         {
@@ -102,7 +100,7 @@ internal sealed class CompiledXmlProjectionCodec<T, TBuilder>(
         }
 
         var element = XElement.Parse(
-            Encoding.UTF8.GetString(payload),
+            Encoding.UTF8.GetString(payload.Span),
             LoadOptions.PreserveWhitespace
         );
         XmlShapeDeserializer.ReadMembers(element, plan, projection.Source, builder, mode);

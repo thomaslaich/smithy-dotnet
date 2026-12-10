@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Text.Json;
@@ -216,10 +217,10 @@ internal sealed class SmithyMcpTool : McpServerTool
         return catalog.Schema.ErrorsOf(operation.Schema).Any(error => error.Accept(matcher));
     }
 
-    private static byte[] WriteArguments(IDictionary<string, JsonElement>? arguments)
+    private static ReadOnlyMemory<byte> WriteArguments(IDictionary<string, JsonElement>? arguments)
     {
-        using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream))
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
         {
             writer.WriteStartObject();
             if (arguments is not null)
@@ -234,7 +235,7 @@ internal sealed class SmithyMcpTool : McpServerTool
             writer.WriteEndObject();
         }
 
-        return stream.ToArray();
+        return buffer.WrittenMemory;
     }
 
     private static CallToolResult Error(string message) =>
@@ -250,7 +251,7 @@ internal sealed class SmithyMcpTool : McpServerTool
 
 internal interface IBoxedJsonCodec
 {
-    object Deserialize(byte[] payload);
+    object Deserialize(ReadOnlyMemory<byte> payload);
 
     byte[] Serialize(object? value);
 }
@@ -272,7 +273,7 @@ internal static class BoxedJsonCodec
     {
         private readonly ICodec<T> codec = JsonCodecFactory.Default.FromSchema(schema);
 
-        public object Deserialize(byte[] payload) => codec.Deserialize(payload)!;
+        public object Deserialize(ReadOnlyMemory<byte> payload) => codec.Deserialize(payload)!;
 
         public byte[] Serialize(object? value)
         {

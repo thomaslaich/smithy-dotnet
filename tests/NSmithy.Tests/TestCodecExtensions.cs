@@ -14,4 +14,8 @@ internal static class TestCodecExtensions
 
     public static T DeserializeText<T>(this ICodec<T> codec, string payload) =>
         codec.Deserialize(Encoding.UTF8.GetBytes(payload));
+
+    // Lets a test write the payload as a collection expression.
+    public static T DeserializeBytes<T>(this ICodec<T> codec, byte[] payload) =>
+        codec.Deserialize(payload);
 }

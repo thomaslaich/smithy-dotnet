@@ -19,7 +19,11 @@ internal ref struct JsonShapeDeserializer : IShapeDeserializer
     private JsonMemberPlan entry;
     private readonly WireReadMode mode;
 
-    private JsonShapeDeserializer(byte[] payload, JsonMemberPlan entry, WireReadMode mode)
+    private JsonShapeDeserializer(
+        ReadOnlySpan<byte> payload,
+        JsonMemberPlan entry,
+        WireReadMode mode
+    )
     {
         reader = new Utf8JsonReader(payload);
         this.entry = entry;
@@ -28,7 +32,7 @@ internal ref struct JsonShapeDeserializer : IShapeDeserializer
 
     /// <summary>Reads a whole payload, rejecting anything that is not one JSON value.</summary>
     public static T ReadPayload<T>(
-        byte[] payload,
+        ReadOnlySpan<byte> payload,
         Schema<T> schema,
         JsonMemberPlan root,
         WireReadMode mode
@@ -50,7 +54,7 @@ internal ref struct JsonShapeDeserializer : IShapeDeserializer
 
     /// <summary>Reads a payload's members into <paramref name="builder"/>.</summary>
     public static void ReadPayloadMembers<T, TBuilder>(
-        byte[] payload,
+        ReadOnlySpan<byte> payload,
         JsonShapePlan plan,
         StructSchema<T, TBuilder> schema,
         TBuilder builder,

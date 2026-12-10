@@ -53,7 +53,7 @@ public sealed class GrpcProtocolTests
             (uint)payload.Length,
             BinaryPrimitives.ReadUInt32BigEndian(frame.AsSpan(1, 4))
         );
-        Assert.Equal(payload, GrpcMessageFraming.ReadSingle(frame));
+        Assert.Equal(payload, GrpcMessageFraming.ReadSingle(frame).ToArray());
     }
 
     [Fact]
@@ -331,6 +331,19 @@ public sealed class GrpcProtocolTests
         var output = protocol.DeserializeResponse(response);
 
         Assert.NotNull(output);
+    }
+
+    [Fact]
+    public async Task ABufferedResponseHonorsCancellation()
+    {
+        var protocol = BuildProtocol();
+        var response = await ToClientResponseAsync(
+            protocol.SerializeResponse(new SayHelloOutput("hi"))
+        );
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            await protocol.DeserializeResponseAsync(response, new CancellationToken(true))
+        );
     }
 
     [Fact]

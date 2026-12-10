@@ -56,7 +56,7 @@ public interface IErrorReaderCompiler
 /// </summary>
 public sealed class CodecErrorReader(
     ICodecFactory codecs,
-    Func<SmithyHttpClientResponse, byte[]> payload
+    Func<SmithyHttpClientResponse, ReadOnlyMemory<byte>> payload
 ) : IErrorReaderCompiler
 {
     public Func<SmithyHttpClientResponse, TError> Compile<TError>(

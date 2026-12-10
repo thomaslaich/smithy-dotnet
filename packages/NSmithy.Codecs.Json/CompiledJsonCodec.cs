@@ -51,11 +51,8 @@ internal sealed class CompiledJsonCodec<T>(
         }
     }
 
-    public T Deserialize(byte[] payload)
-    {
-        ArgumentNullException.ThrowIfNull(payload);
-        return JsonShapeDeserializer.ReadPayload(payload, schema, root, readMode);
-    }
+    public T Deserialize(ReadOnlyMemory<byte> payload) =>
+        JsonShapeDeserializer.ReadPayload(payload.Span, schema, root, readMode);
 }
 
 internal sealed class CompiledJsonProjectionCodec<T, TBuilder>(
@@ -108,11 +105,10 @@ internal sealed class CompiledJsonProjectionCodec<T, TBuilder>(
         }
     }
 
-    public void ReadInto(byte[] payload, TBuilder builder)
+    public void ReadInto(ReadOnlyMemory<byte> payload, TBuilder builder)
     {
-        ArgumentNullException.ThrowIfNull(payload);
         ArgumentNullException.ThrowIfNull(builder);
 
-        JsonShapeDeserializer.ReadPayloadMembers(payload, plan, source, builder, readMode);
+        JsonShapeDeserializer.ReadPayloadMembers(payload.Span, plan, source, builder, readMode);
     }
 }
