@@ -39,6 +39,8 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   - `SmithyHttpBody.Bytes.Content`, `SmithyHttpBody.BufferedContent` and
     `SmithyHttpClientResponse.Content` are `ReadOnlyMemory<byte>`. `new SmithyHttpBody.Bytes(array)`
     still compiles; code that needs an array calls `ToArray()`.
+  - `SmithyHttpBody.Bytes` is no longer a positional record: it has no `Deconstruct`, and
+    `with { Content = ... }` no longer compiles; construct a new `Bytes` instead.
   - `IRestBodyCodecFactory.PrepareErrorBody` and `RpcV2Protocol.ReadErrorType` take
     `ReadOnlyMemory<byte>`.
   - A pooled body must not be read after the operation completes, for example by an interceptor
