@@ -323,8 +323,9 @@ policy evaluator and result handler as ASP.NET Core's authorization middleware.
 Checking credentials stays with the application's authentication handlers.
 
 **Converts the request.** The `HttpContext` becomes a `SmithyHttpRequest`
-carrying the method, target, headers and a `SmithyHttpBody`: buffered bytes,
-or the live request stream when the operation's `StreamsRequestBody` is set.
+carrying the method, target, headers and a `SmithyHttpBody`: buffered bytes in
+a pooled buffer returned when the request completes, or the live request stream
+when the operation's `StreamsRequestBody` is set.
 For a streamed body the host also relaxes Kestrel's minimum data rate, since a
 long-lived stream can legitimately go quiet.
 

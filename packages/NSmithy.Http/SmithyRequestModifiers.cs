@@ -147,17 +147,17 @@ public static class SmithyRequestModifiers
 
         request.ContentHeaders["Content-MD5"] =
         [
-            Convert.ToBase64String(MD5.HashData(bytes.Content)),
+            Convert.ToBase64String(MD5.HashData(bytes.Content.Span)),
         ];
     }
 #pragma warning restore CA5351
 
-    private static byte[] CompressGzip(byte[] content)
+    private static byte[] CompressGzip(ReadOnlyMemory<byte> content)
     {
         using var stream = new MemoryStream();
         using (var gzip = new GZipStream(stream, CompressionLevel.Fastest, leaveOpen: true))
         {
-            gzip.Write(content, 0, content.Length);
+            gzip.Write(content.Span);
         }
 
         return stream.ToArray();

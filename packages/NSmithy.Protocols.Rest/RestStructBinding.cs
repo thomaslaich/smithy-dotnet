@@ -140,8 +140,14 @@ internal sealed class RestStructBinding<T, TBuilder>
 
     /// <summary>
     /// Reads the <c>@httpPayload</c> member from the body. An event stream is always present.
+    /// A blob is copied out of <paramref name="content"/>, which may be a pooled buffer; a stream
+    /// over it is read before the buffer is returned.
     /// </summary>
-    public void ReadPayload(TBuilder builder, byte[]? content, Stream? streamingContent)
+    public void ReadPayload(
+        TBuilder builder,
+        ReadOnlyMemory<byte>? content,
+        Stream? streamingContent
+    )
     {
         if (Payload is not { } plan)
         {
@@ -152,26 +158,22 @@ internal sealed class RestStructBinding<T, TBuilder>
         {
             var stream =
                 streamingContent
-                ?? (
-                    content is { Length: > 0 }
-                        ? new MemoryStream(content, writable: false)
-                        : Stream.Null
-                );
-            var events = new HttpPayloadDeserializer(plan, [], stream);
+                ?? (content is { Length: > 0 } buffered ? ReadOnlyStream(buffered) : Stream.Null);
+            var events = new HttpPayloadDeserializer(plan, default, stream);
             Schema.ReadMember(builder, plan.Index, ref events);
             return;
         }
 
         if (plan.PayloadKind == PayloadKind.StreamingBlob && streamingContent is not null)
         {
-            var streaming = new HttpPayloadDeserializer(plan, [], streamingContent);
+            var streaming = new HttpPayloadDeserializer(plan, default, streamingContent);
             Schema.ReadMember(builder, plan.Index, ref streaming);
             return;
         }
 
         // An empty body keeps the value the builder started with: the payload's modeled default,
         // which then counts as sent, or none.
-        if (content is null or { Length: 0 })
+        if (content is not { Length: > 0 } body)
         {
             if (plan.Member.HasTrait(DefaultTrait))
             {
@@ -183,13 +185,16 @@ internal sealed class RestStructBinding<T, TBuilder>
 
         var payload = new HttpPayloadDeserializer(
             plan,
-            content,
-            plan.PayloadKind == PayloadKind.StreamingBlob
-                ? new MemoryStream(content, writable: false)
-                : null
+            body,
+            plan.PayloadKind == PayloadKind.StreamingBlob ? ReadOnlyStream(body) : null
         );
         Schema.ReadMember(builder, plan.Index, ref payload);
     }
+
+    private static MemoryStream ReadOnlyStream(ReadOnlyMemory<byte> content) =>
+        System.Runtime.InteropServices.MemoryMarshal.TryGetArray(content, out var segment)
+            ? new MemoryStream(segment.Array!, segment.Offset, segment.Count, writable: false)
+            : new MemoryStream(content.ToArray(), writable: false);
 
     private static bool IsTransportManagedHeader(string name) =>
         name.Equals("Host", StringComparison.OrdinalIgnoreCase)
@@ -842,7 +847,7 @@ internal readonly struct HttpBindingSerializer(HttpMemberPlan[] plans, HttpMessa
 /// <summary>Reads an <c>@httpPayload</c> member from the body bytes, or the body stream.</summary>
 internal readonly struct HttpPayloadDeserializer(
     HttpMemberPlan plan,
-    byte[] content,
+    ReadOnlyMemory<byte> content,
     Stream? stream
 ) : IShapeDeserializer
 {
@@ -869,9 +874,10 @@ internal readonly struct HttpPayloadDeserializer(
     public string ReadString() =>
         plan.PayloadKind == PayloadKind.Codec
             ? plan.CodecFor(plan.StringSchema).Deserialize(content)
-            : Encoding.UTF8.GetString(content);
+            : Encoding.UTF8.GetString(content.Span);
 
-    public byte[] ReadBlob() => content;
+    // A copy: the content may be a pooled buffer that is returned once the read completes.
+    public byte[] ReadBlob() => content.ToArray();
 
     public DateTimeOffset ReadTimestamp() => throw Unsupported();
 

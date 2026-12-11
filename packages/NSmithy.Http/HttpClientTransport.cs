@@ -59,8 +59,8 @@ public sealed class HttpClientTransport(HttpClient httpClient) : IHttpTransport
         }
 
         using var bufferedResponse = response;
-        var content = response.Content is null
-            ? []
+        var body = response.Content is null
+            ? SmithyHttpBody.Empty
             : await ReadBodyAsync(response.Content, cancellationToken).ConfigureAwait(false);
 
         // The body is fully read, so any HTTP/2 trailers have arrived. Capture the leading and
@@ -76,58 +76,30 @@ public sealed class HttpClientTransport(HttpClient httpClient) : IHttpTransport
         return new SmithyHttpClientResponse(
             response.StatusCode,
             response.ReasonPhrase,
-            content.Length == 0 ? SmithyHttpBody.Empty : new SmithyHttpBody.Bytes(content),
+            body,
             headers,
             response.Content is null ? NoHeaders : ToHeaderDictionary(response.Content.Headers),
             getTrailer
         );
     }
 
-    /// <summary>
-    /// Reads a buffered body. With a declared length the body is read straight into one array of
-    /// that size; <see cref="HttpContent.ReadAsByteArrayAsync()"/> would buffer it in a growing
-    /// stream and then copy it out, which for a large body means several large-object-heap arrays.
-    /// </summary>
-    private static async Task<byte[]> ReadBodyAsync(
+    // The client runtime returns the pooled buffer once the operation has read it.
+    private static async Task<SmithyHttpBody> ReadBodyAsync(
         HttpContent content,
         CancellationToken cancellationToken
     )
     {
-        if (content.Headers.ContentLength is not { } declared || declared > Array.MaxLength)
+        if (content.Headers.ContentLength == 0)
         {
-            return await content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+            return SmithyHttpBody.Empty;
         }
 
-        if (declared == 0)
-        {
-            return [];
-        }
-
-        var body = new byte[declared];
         var stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         await using (stream.ConfigureAwait(false))
         {
-            var read = await stream
-                .ReadAtLeastAsync(body, body.Length, throwOnEndOfStream: false, cancellationToken)
+            return await SmithyHttpBody
+                .BufferAsync(stream, content.Headers.ContentLength, cancellationToken)
                 .ConfigureAwait(false);
-            if (read < body.Length)
-            {
-                // Shorter than declared: return what arrived rather than trailing zeros.
-                return body[..read];
-            }
-
-            // Longer than declared: keep reading rather than truncate.
-            var next = new byte[1];
-            if (await stream.ReadAsync(next, cancellationToken).ConfigureAwait(false) == 0)
-            {
-                return body;
-            }
-
-            using var overflow = new MemoryStream();
-            overflow.Write(body);
-            overflow.Write(next);
-            await stream.CopyToAsync(overflow, cancellationToken).ConfigureAwait(false);
-            return overflow.ToArray();
         }
     }
 
@@ -201,7 +173,7 @@ public sealed class HttpClientTransport(HttpClient httpClient) : IHttpTransport
                 contentType
             ),
             SmithyHttpBody.Bytes bytes => WithContentType(
-                new ByteArrayContent(bytes.Content),
+                new ReadOnlyMemoryContent(bytes.Content),
                 contentType
             ),
             _ => null,

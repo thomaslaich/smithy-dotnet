@@ -4,8 +4,9 @@ namespace NSmithy.Http;
 
 /// <summary>
 /// A growable buffer rented from <see cref="ArrayPool{T}"/>, for a body that is written once and
-/// then handed on, such as a serialized response. Disposing it returns the array to the pool, so
-/// nothing may read <see cref="WrittenMemory"/> afterwards.
+/// then handed on, such as a serialized response or a received body. Disposing it returns the
+/// array to the pool, so nothing may read <see cref="WrittenMemory"/> afterwards. Disposing it
+/// again does nothing.
 /// </summary>
 public sealed class SmithyPooledBuffer : IBufferWriter<byte>, IDisposable
 {
@@ -43,14 +44,10 @@ public sealed class SmithyPooledBuffer : IBufferWriter<byte>, IDisposable
 
     public void Dispose()
     {
-        var current = buffer;
-        if (current is null)
+        if (Interlocked.Exchange(ref buffer, null) is { } current)
         {
-            return;
+            ArrayPool<byte>.Shared.Return(current);
         }
-
-        buffer = null;
-        ArrayPool<byte>.Shared.Return(current);
     }
 
     private void EnsureCapacity(int sizeHint)
@@ -61,8 +58,16 @@ public sealed class SmithyPooledBuffer : IBufferWriter<byte>, IDisposable
             return;
         }
 
+        var needed = (long)written + Math.Max(sizeHint, 1);
+        if (needed > Array.MaxLength)
+        {
+            throw new InvalidOperationException(
+                $"A buffer cannot hold more than {Array.MaxLength} bytes."
+            );
+        }
+
         var next = ArrayPool<byte>.Shared.Rent(
-            Math.Max(current.Length * 2, written + Math.Max(sizeHint, 1))
+            (int)Math.Min(Math.Max((long)current.Length * 2, needed), Array.MaxLength)
         );
         current.AsSpan(0, written).CopyTo(next);
         buffer = next;
