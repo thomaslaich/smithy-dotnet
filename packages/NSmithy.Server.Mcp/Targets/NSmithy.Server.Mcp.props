@@ -1,0 +1,9 @@
+<Project>
+  <!--
+    Projects that reference the MCP adapter generate the MCP metadata (JSON Schemas and prompts)
+    on their service definitions. Set SmithyGenerateMcp to false in your .csproj to opt out.
+  -->
+  <PropertyGroup>
+    <SmithyGenerateMcp Condition="'$(SmithyGenerateMcp)' == ''">true</SmithyGenerateMcp>
+  </PropertyGroup>
+</Project>

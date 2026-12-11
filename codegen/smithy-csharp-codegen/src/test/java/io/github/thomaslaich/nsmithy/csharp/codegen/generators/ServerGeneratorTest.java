@@ -426,11 +426,10 @@ final class ServerGeneratorTest {
         generated);
     assertFalse(generated.contains("CreateCatalogServiceOperationCatalog"), generated);
     assertTrue(generated.contains("CatalogServiceSchema.Schema,"), generated);
-    assertTrue(generated.contains("private static class NotifyJsonSchemas"), generated);
-    assertTrue(generated.contains("private static class PingJsonSchemas"), generated);
-    assertTrue(
-        generated.contains("public static OperationJsonSchemas Value { get; } = new("), generated);
-    assertTrue(generated.contains("draft/2020-12/schema"), generated);
+    // Without generateMcp, the definition carries no MCP metadata.
+    assertFalse(generated.contains("JsonSchemas"), generated);
+    assertFalse(generated.contains("Prompts"), generated);
+    assertFalse(generated.contains("NSmithy.Server.Mcp"), generated);
     // One table: each entry resolves its handler from the request's services.
     assertTrue(
         generated.contains("internal static ServiceOperationCatalog Catalog { get; } = new("),
@@ -443,7 +442,7 @@ final class ServerGeneratorTest {
                 + " services => async (input, ct) => { await (services.GetService<INotifyHandler>()"
                 + " ?? services.GetRequiredService<ICatalogServiceHandler>()).NotifyAsync(input,"
                 + " ct).ConfigureAwait(false); return SmithyUnit.Value; },"
-                + " NotifyJsonSchemas.Value, handlerTypes: [typeof(INotifyHandler),"
+                + " handlerTypes: [typeof(INotifyHandler),"
                 + " typeof(ICatalogServiceHandler)]),"),
         generated);
     assertTrue(
@@ -451,9 +450,43 @@ final class ServerGeneratorTest {
             "ServerOperation.Create(global::Example.Example.Catalog.Schemas.PingSchema.Schema,"
                 + " services => (_, ct) => (services.GetService<IPingHandler>() ??"
                 + " services.GetRequiredService<ICatalogServiceHandler>()).PingAsync(ct),"
-                + " PingJsonSchemas.Value, handlerTypes: [typeof(IPingHandler),"
+                + " handlerTypes: [typeof(IPingHandler),"
                 + " typeof(ICatalogServiceHandler)])"),
         generated);
+  }
+
+  @Test
+  void generateMcpAddsTheMcpMetadataToTheServiceDefinition() throws Exception {
+    String generated =
+        renderServer("", CATALOG_MODEL, "example.catalog#CatalogService", "Example.Catalog", true);
+
+    assertTrue(generated.contains("using NSmithy.Server.Mcp;"), generated);
+    assertTrue(
+        generated.contains(
+            "public sealed class CatalogServiceDefinition : IServiceDefinition,"
+                + " ISmithyMcpMetadata"),
+        generated);
+    assertTrue(
+        generated.contains("public IReadOnlyList<ServicePromptDefinition> Prompts"), generated);
+    assertTrue(
+        containsIgnoringWhitespace(
+            generated,
+            """
+            public OperationJsonSchemas? GetJsonSchemas(ShapeId operation) =>
+                operation.Name switch
+                {
+                    "Notify" when operation
+                        == global::Example.Example.Catalog.Schemas.NotifySchema.Schema.Id
+                        => NotifyJsonSchemas.Value,
+            """),
+        generated);
+    assertTrue(generated.contains("private static class NotifyJsonSchemas"), generated);
+    assertTrue(generated.contains("private static class PingJsonSchemas"), generated);
+    assertTrue(
+        generated.contains("public static OperationJsonSchemas Value { get; } = new("), generated);
+    assertTrue(generated.contains("draft/2020-12/schema"), generated);
+    // The operation table is the same with or without MCP.
+    assertFalse(generated.contains("JsonSchemas.Value, handlerTypes"), generated);
   }
 
   @Test
@@ -490,29 +523,36 @@ final class ServerGeneratorTest {
     // Without @auth, every scheme on the service applies, in alphabetical order.
     assertTrue(
         generated.contains(
-            "DeleteJsonSchemas.Value, authSchemes:"
+            "authSchemes:"
                 + " [ShapeId.Parse(\"smithy.api#httpApiKeyAuth\"),"
-                + " ShapeId.Parse(\"smithy.api#httpBearerAuth\")], handlerTypes:"),
+                + " ShapeId.Parse(\"smithy.api#httpBearerAuth\")], handlerTypes:"
+                + " [typeof(IDeleteHandler)"),
         generated);
-    assertTrue(generated.contains("HealthJsonSchemas.Value, handlerTypes:"), generated);
+    assertTrue(generated.contains("handlerTypes: [typeof(IHealthHandler)"), generated);
+    assertFalse(
+        generated.matches(
+            "(?s).*authSchemes: \\[[^\\]]*\\], handlerTypes: \\[typeof\\(IHealthHandler\\).*"),
+        generated);
     assertTrue(
         generated.contains(
-            "LookupJsonSchemas.Value, authSchemes:"
-                + " [ShapeId.Parse(\"smithy.api#httpApiKeyAuth\")], handlerTypes:"),
+            "authSchemes:"
+                + " [ShapeId.Parse(\"smithy.api#httpApiKeyAuth\")], handlerTypes:"
+                + " [typeof(ILookupHandler)"),
         generated);
     assertTrue(
         generated.contains(
-            "StatusJsonSchemas.Value, authSchemes:"
+            "authSchemes:"
                 + " [ShapeId.Parse(\"smithy.api#httpApiKeyAuth\"),"
                 + " ShapeId.Parse(\"smithy.api#httpBearerAuth\"),"
-                + " ShapeId.Parse(\"smithy.api#noAuth\")], handlerTypes:"),
+                + " ShapeId.Parse(\"smithy.api#noAuth\")], handlerTypes:"
+                + " [typeof(IStatusHandler)"),
         generated);
   }
 
   @Test
   void serverGeneratesServiceAndOperationPromptDefinitions() throws Exception {
     String generated =
-        renderServer("", PROMPTS_MODEL, "example.prompts#PromptService", "Example.Prompts");
+        renderServer("", PROMPTS_MODEL, "example.prompts#PromptService", "Example.Prompts", true);
 
     assertTrue(
         generated.contains("public IReadOnlyList<ServicePromptDefinition> Prompts"), generated);
@@ -546,6 +586,16 @@ final class ServerGeneratorTest {
   private String renderServer(
       String protocolTraits, String modelText, String serviceId, String writerNamespace)
       throws Exception {
+    return renderServer(protocolTraits, modelText, serviceId, writerNamespace, false);
+  }
+
+  private String renderServer(
+      String protocolTraits,
+      String modelText,
+      String serviceId,
+      String writerNamespace,
+      boolean generateMcp)
+      throws Exception {
     var assembler = Model.assembler();
     if (!protocolTraits.isBlank()) {
       String[] protocolTraitModels = protocolTraits.split("(?m)^---$");
@@ -560,6 +610,7 @@ final class ServerGeneratorTest {
             ObjectNode.builder()
                 .withMember("service", Node.from(serviceId))
                 .withMember("baseNamespace", Node.from("Example"))
+                .withMember("generateMcp", generateMcp)
                 .build());
     var symbolProvider = new CSharpSymbolProvider(model, settings);
     var manifest = FileManifest.create(Files.createDirectory(tempDir.resolve("manifest")));

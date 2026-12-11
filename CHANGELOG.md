@@ -17,6 +17,17 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   the payload or an `XElement` tree: about twice as fast, with a third to a quarter of the
   allocations. The query protocols and restXml read result and error elements in place.
 
+### Added
+
+- **Host adapters outside NSmithy.** `NSmithy.Server` no longer grants `NSmithy.Server.AspNetCore`
+  and `NSmithy.Server.Mcp` access to its internals, so a host such as AWS Lambda or a test host can
+  do everything they do with its public API. `ServerOperationBinding.DescribeRequest` and
+  `CompleteRequest`, and the same on `ServiceOperationCatalog` for decoded input, record a call's
+  telemetry on the host's span.
+- **`SmithyGenerateMcp`.** The MSBuild property, `generateMcp` in `smithy-build.json`, gives a
+  generated service definition the JSON Schemas and prompts the MCP adapter reads, as
+  `ISmithyMcpMetadata`. Referencing `NSmithy.Server.Mcp` sets it.
+
 ### Changed
 
 - **Codecs and validators share plans across operations.** Each codec factory, and the
@@ -26,18 +37,17 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   is 2 to 6 times faster. The new public `SchemaPlanCache<TPlan>` is the thread-safe cache behind it, for
   custom codecs.
 
-### Fixed
-
-- **The validator checks constraints reached only through recursion.** A shape with no
-  constraints of its own that recursed back into a constrained shape was skipped, so a violation
-  nested below it went unreported.
-
-- **`NSmithy.Codecs.Cbor` depends on `System.Formats.Cbor` 10.0.16**, which fixes a denial-of-service
-  vulnerability in 10.0.15 and earlier
-  ([GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)).
-
-### Changed
-
+- **Servers carry MCP metadata only when they use MCP.** Generated servers no longer embed every
+  unary operation's JSON Schemas and the service's prompts unless `SmithyGenerateMcp` is set.
+  **Breaking:** `IServiceDefinition.Prompts`, `IServerOperation.JsonSchemas` and the `jsonSchemas`
+  parameter of `ServerOperation.Create` are removed. `OperationJsonSchemas`,
+  `ServicePromptDefinition` and `ServicePromptArgumentDefinition` move to `NSmithy.Server.Mcp`.
+  `SmithyMcpTools.Create` and `WithSmithyTools` take an `ISmithyMcpMetadata` with the catalog.
+  `WithSmithyService` fails for a definition generated without `SmithyGenerateMcp`.
+- **Server operations and bindings are closed classes.** **Breaking:** the abstract classes
+  `ServerOperation` and `ServerOperationBinding` replace the interfaces `IServerOperation` and
+  `IServerOperationBinding`. Only NSmithy derives from them. Regenerate code built with an earlier
+  version.
 - **`IRestBodyCodecFactory.PrepareErrorBody` is replaced by `ReadErrorBody`**, which reads
   an error's body members into the builder with the factory's codec. `XmlCodecFactory` returns
   `IXmlCodec<T>` and `IXmlProjectionCodec<T, TBuilder>`, which also read from an `XmlReader`, and
@@ -72,6 +82,16 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   New: `SmithyHttpBody.Bytes(SmithyPooledBuffer)` owns the buffer, `SmithyHttpBody.ReturnBuffer()`
   returns it, and `SmithyHttpBody.BufferAsync` reads a stream into a pooled body, for custom
   transports.
+
+### Fixed
+
+- **The validator checks constraints reached only through recursion.** A shape with no
+  constraints of its own that recursed back into a constrained shape was skipped, so a violation
+  nested below it went unreported.
+
+- **`NSmithy.Codecs.Cbor` depends on `System.Formats.Cbor` 10.0.16**, which fixes a denial-of-service
+  vulnerability in 10.0.15 and earlier
+  ([GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)).
 
 ## [0.24.0]
 

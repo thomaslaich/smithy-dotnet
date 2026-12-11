@@ -78,16 +78,14 @@ The sections below take each part in the order a request meets it.
 For each service, codegen emits one operation table: the
 `ServiceOperationCatalog` of its `{Service}Definition`. Each entry pairs an
 operation's schema with a function that resolves its handler from a request's
-services, plus the JSON Schemas of its input and output for adapters such as
-MCP:
+services:
 
 ```csharp
 internal static ServiceOperationCatalog Catalog { get; } = new(
     WeatherServiceSchema.Schema,
     ServerOperation.Create(
         GetCitySchema.Schema,
-        services => services.GetRequiredService<IGetCityHandler>().GetCityAsync,
-        GetCityJsonSchemas.Value));
+        services => services.GetRequiredService<IGetCityHandler>().GetCityAsync));
 ```
 
 The table contains no routes and no protocol code. `Map{Service}` only
@@ -114,7 +112,7 @@ service, so adapters reach it through the service's `ServiceOperationCatalog`,
 which knows the service a call is for. It offers two ways in:
 
 - `Bind(protocol)` pairs every operation with one protocol for the service,
-  producing an `IServerOperationBinding` per operation that dispatches wire
+  producing a `ServerOperationBinding` per operation that dispatches wire
   requests. HTTP adapters use this.
 - `InvokeAsync(operation, runtime, input, services, ct)` takes input that is
   already decoded. Adapters without a wire request use this, such as MCP after
@@ -125,6 +123,61 @@ handler lifetimes are the application's choice. Both run through the server
 runtime, so validation and anything attached to the runtime apply to every
 adapter. `IServiceDefinition.Operations` exposes the table, so an adapter can
 find it from the registered definitions.
+
+### The adapter seam
+
+Everything a host adapter needs is public API of `NSmithy.Server`; the ASP.NET
+Core and MCP adapters use nothing else. The types an adapter receives are
+closed rather than open interfaces: `ServerOperation` and
+`ServerOperationBinding` are abstract classes that only `NSmithy.Server`
+derives from, created by `ServerOperation.Create` and
+`ServiceOperationCatalog.Bind`. An adapter consumes them and never implements
+them, so the runtime can add members without breaking adapters.
+
+| Member | For |
+| --- | --- |
+| `ServiceOperationCatalog.Operations`, `GetOperation`, `TryGetOperation` | the operation table: schemas, auth schemes, handler types |
+| `ServiceOperationCatalog.Bind(protocol)` | a `ServerOperationBinding` per operation, for wire requests |
+| `ServerOperationBinding.StreamsRequestBody` | whether to buffer the body or pass the stream |
+| `ServerOperationBinding.DispatchAsync(runtime, request, services, ct)` | serving a `SmithyHttpRequest` |
+| `ServiceOperationCatalog.InvokeAsync(operation, runtime, input, services, ct)` | serving decoded input |
+| `DescribeRequest` and `CompleteRequest`, on the binding and the catalog | the host's telemetry (see [Telemetry](#telemetry)) |
+
+The service and operation a call counts towards, and which of its errors are
+faults, stay inside the binding and the catalog: an adapter names neither.
+
+### Metadata for one adapter
+
+The operation table carries only what every adapter needs. Metadata that one
+adapter needs is generated on request and found by that adapter on the
+definition. MCP is such an adapter: with `generateMcp` (MSBuild property
+`SmithyGenerateMcp`, which the `NSmithy.Server.Mcp` package turns on in the
+project that references it), the
+generated definition also implements the adapter's `ISmithyMcpMetadata`,
+which holds the service's prompts and each unary operation's JSON Schemas:
+
+```csharp
+public sealed class WeatherServiceDefinition : IServiceDefinition, ISmithyMcpMetadata
+{
+    // Schema, Catalog, Operations as above.
+
+    public IReadOnlyList<ServicePromptDefinition> Prompts { get; } = [];
+
+    // A switch on the name compiles to a hash lookup; the full id guards it.
+    public OperationJsonSchemas? GetJsonSchemas(ShapeId operation) =>
+        operation.Name switch
+        {
+            "GetCity" when operation == GetCitySchema.Schema.Id => GetCityJsonSchemas.Value,
+            _ => null,
+        };
+
+    // One nested class per operation, so its strings load on first use.
+    private static class GetCityJsonSchemas { /* ... */ }
+}
+```
+
+A server generated without it carries no JSON Schema strings or prompts, and
+the MCP adapter rejects its definition with an error naming the setting.
 
 ## Protocols
 
@@ -247,7 +300,8 @@ and the protocol frames and deframes the events ([streaming.md](streaming.md)).
 A host adapter connects a web framework to the rest of the system and holds
 the only framework dependency. The ASP.NET Core adapter does five things.
 
-**Maps endpoints.** `MapSmithyService(catalog, protocols)` creates one endpoint
+**Maps endpoints.** `MapSmithyService(catalog, protocols)` binds the catalog to
+each protocol and creates one endpoint
 per `ServerRoute`, named `{Operation} ({Protocol})`, or one per `ByDispatch`
 protocol. It translates greedy labels (`/files/{key+}`) into ASP.NET Core
 catch-alls (`/files/{**key}`). Endpoints are plain `RequestDelegate`s, so
@@ -355,7 +409,10 @@ Telemetry is split by who sees what. The host owns the request: it reads it,
 dispatches it, and writes the last byte of the response, so it describes the
 call on the request's span (ASP.NET Core's, through `IHttpActivityFeature`, or
 the MCP SDK's), names its `error.type`, and records
-`smithy.server.operation.duration`. The runtime tells it which error a response
+`smithy.server.operation.duration`. It does so through the binding's, or for
+decoded input the catalog's, `DescribeRequest(activity)` and
+`CompleteRequest(activity, startTimestamp, error)`, which supply the
+service and operation names. The runtime tells it which error a response
 answers through `SmithyHttpServerResponse.Error`, which the host also sets when
 a streamed body fails. The binding owns the optional handler span, internal
 under whatever span is current, and decides whether an error is a fault from
@@ -440,13 +497,19 @@ app.MapGroup("")
 - **A new protocol** implements `IProtocol`. To serve requests it implements
   `ForServerOperation` and `GetServerRouting`; generated code and host
   adapters need no changes.
-- **A new HTTP host** converts its request and response types to and from
-  `SmithyHttpRequest` and `SmithyHttpServerResponse`, turns `ServerRouting`
-  into its endpoints, and dispatches through `IServerOperationBinding`.
+- **A new HTTP host** (AWS Lambda, `HttpListener`, an in-memory test host)
+  converts its request and response types to and from `SmithyHttpRequest` and
+  `SmithyHttpServerResponse`, turns `ServerRouting` into its endpoints, and
+  dispatches through `ServerOperationBinding`, using only the public API of
+  `NSmithy.Server` ([The adapter seam](#the-adapter-seam)). The unit tests
+  include such a host.
 - **A non-HTTP adapter** works from the operation table directly. The MCP
-  adapter describes each operation as a tool through its JSON Schemas, decodes
-  tool arguments with its own JSON codec, calls `InvokeAsync`, and reports
-  modeled errors as tool errors.
+  adapter describes each operation as a tool through the JSON Schemas of the
+  definition's `ISmithyMcpMetadata`, decodes tool arguments with its own JSON
+  codec, calls `InvokeAsync`, and reports modeled errors as tool errors.
+- **An adapter that needs metadata of its own** defines an interface for it,
+  as MCP does with `ISmithyMcpMetadata`, and codegen implements it on the
+  definition behind a setting of its own.
 
 ## Non-goals
 

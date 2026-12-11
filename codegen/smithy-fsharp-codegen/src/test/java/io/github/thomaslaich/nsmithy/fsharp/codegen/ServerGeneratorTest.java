@@ -75,7 +75,8 @@ class ServerGeneratorTest {
             "type ICafeServiceHandler =\n    inherit global.Example.Cafe.IOrderHandler"),
         server);
     assertTrue(server.contains("type CafeServiceDefinition() ="), server);
-    assertTrue(server.contains("global.NSmithy.Server.OperationJsonSchemas("), server);
+    // Without generateMcp, the definition carries no MCP metadata.
+    assertFalse(server.contains("NSmithy.Server.Mcp"), server);
     assertTrue(server.contains("static member AddCafeServiceHandler<'THandler"), server);
     assertTrue(
         server.contains(
@@ -96,6 +97,21 @@ class ServerGeneratorTest {
     assertTrue(
         server.contains("| :? global.Example.Cafe.IOrderHandler as handler -> handler"), server);
     assertTrue(server.contains("static member MapCafeService("), server);
+  }
+
+  @Test
+  void generateMcpAddsTheMcpMetadataToTheServiceDefinition() {
+    String server = generate(MODEL, true, true).expectFileString(SERVER);
+
+    assertTrue(
+        server.contains("interface global.NSmithy.Server.Mcp.ISmithyMcpMetadata with"), server);
+    assertTrue(server.contains("member _.Prompts = prompts"), server);
+    assertTrue(
+        server.contains(
+            "(global.Example.Cafe.Schemas.OrderSchema.Schema.Id,"
+                + " global.NSmithy.Server.Mcp.OperationJsonSchemas("),
+        server);
+    assertTrue(server.contains("draft/2020-12/schema"), server);
   }
 
   @Test
@@ -206,6 +222,10 @@ class ServerGeneratorTest {
   }
 
   private static MockManifest generate(String model, boolean generateServer) {
+    return generate(model, generateServer, false);
+  }
+
+  private static MockManifest generate(String model, boolean generateServer, boolean generateMcp) {
     Model assembled =
         Model.assembler()
             .addUnparsedModel("protocols.smithy", PROTOCOLS)
@@ -216,6 +236,7 @@ class ServerGeneratorTest {
         Node.objectNodeBuilder()
             .withMember("service", "example.cafe#Cafe")
             .withMember("generateServer", generateServer)
+            .withMember("generateMcp", generateMcp)
             .build();
     MockManifest manifest = new MockManifest();
     FSharpCodegenPlugin.generate(assembled, FSharpSettings.fromNode(settings), manifest, List.of());

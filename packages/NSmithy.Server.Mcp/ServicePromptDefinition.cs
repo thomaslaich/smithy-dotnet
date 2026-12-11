@@ -1,6 +1,6 @@
 using System.Collections.ObjectModel;
 
-namespace NSmithy.Server;
+namespace NSmithy.Server.Mcp;
 
 /// <summary>Transport-neutral metadata for one argument accepted by a Smithy prompt.</summary>
 public sealed class ServicePromptArgumentDefinition

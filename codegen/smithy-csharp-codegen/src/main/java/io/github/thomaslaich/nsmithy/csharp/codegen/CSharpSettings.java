@@ -11,6 +11,7 @@
  *     "packageVersion": "0.1.0",          // optional
  *     "generateClient": true,             // optional; emit the client surface (default true)
  *     "generateServer": true,             // optional; emit the server surface (default true)
+ *     "generateMcp": false,               // optional; emit the server's MCP metadata (default false)
  *     "generateDependencyInjection": true, // optional; emit the IHttpClientFactory extension
  *     "generateFakes": false,             // optional; emit fakes per surface (default false)
  *     "generateSmokeTests": false,        // optional; emit @smokeTests cases (default false)
@@ -57,6 +58,7 @@ public final class CSharpSettings {
   private static final String PACKAGE_VERSION = "packageVersion";
   private static final String GENERATE_CLIENT = "generateClient";
   private static final String GENERATE_SERVER = "generateServer";
+  private static final String GENERATE_MCP = "generateMcp";
   private static final String GENERATE_DEPENDENCY_INJECTION = "generateDependencyInjection";
   private static final String GENERATE_FAKES = "generateFakes";
   private static final String GENERATE_SMOKE_TESTS = "generateSmokeTests";
@@ -72,6 +74,7 @@ public final class CSharpSettings {
   private final String packageVersion;
   private final boolean generateClient;
   private final boolean generateServer;
+  private final boolean generateMcp;
   private final boolean generateDependencyInjection;
   private final boolean generateFakes;
   private final boolean generateSmokeTests;
@@ -87,6 +90,7 @@ public final class CSharpSettings {
       String packageVersion,
       boolean generateClient,
       boolean generateServer,
+      boolean generateMcp,
       boolean generateDependencyInjection,
       boolean generateFakes,
       boolean generateSmokeTests,
@@ -100,6 +104,7 @@ public final class CSharpSettings {
     this.packageVersion = packageVersion;
     this.generateClient = generateClient;
     this.generateServer = generateServer;
+    this.generateMcp = generateMcp;
     this.generateDependencyInjection = generateDependencyInjection;
     this.generateFakes = generateFakes;
     this.generateSmokeTests = generateSmokeTests;
@@ -118,6 +123,7 @@ public final class CSharpSettings {
             PACKAGE_VERSION,
             GENERATE_CLIENT,
             GENERATE_SERVER,
+            GENERATE_MCP,
             GENERATE_DEPENDENCY_INJECTION,
             GENERATE_FAKES,
             GENERATE_SMOKE_TESTS,
@@ -144,6 +150,7 @@ public final class CSharpSettings {
     String packageVersion = config.getStringMemberOrDefault(PACKAGE_VERSION, "0.0.1");
     boolean generateClient = config.getBooleanMemberOrDefault(GENERATE_CLIENT, true);
     boolean generateServer = config.getBooleanMemberOrDefault(GENERATE_SERVER, true);
+    boolean generateMcp = config.getBooleanMemberOrDefault(GENERATE_MCP, false);
     boolean generateDependencyInjection =
         config.getBooleanMemberOrDefault(GENERATE_DEPENDENCY_INJECTION, false);
     boolean generateFakes = config.getBooleanMemberOrDefault(GENERATE_FAKES, false);
@@ -161,6 +168,7 @@ public final class CSharpSettings {
         packageVersion,
         generateClient,
         generateServer,
+        generateMcp,
         generateDependencyInjection,
         generateFakes,
         generateSmokeTests,
@@ -225,6 +233,14 @@ public final class CSharpSettings {
   /** Whether to emit the server surface (handlers, endpoint extensions). Default true. */
   public boolean generateServer() {
     return generateServer;
+  }
+
+  /**
+   * Whether the server's service definition carries the metadata the MCP adapter needs: the JSON
+   * Schemas of its unary operations and its prompts. Default false.
+   */
+  public boolean generateMcp() {
+    return generateMcp;
   }
 
   /** Whether to emit the opt-in IHttpClientFactory registration extension. */

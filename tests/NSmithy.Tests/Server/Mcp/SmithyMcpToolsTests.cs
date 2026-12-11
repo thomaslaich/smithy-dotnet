@@ -18,8 +18,8 @@ public sealed class SmithyMcpToolsTests
     [Fact]
     public void CreatesDocumentedToolSchemasAndAnnotations()
     {
-        var tools = SmithyMcpTools.Create(
-            Catalog(static (_, _) => Task.FromResult(new LookupWeatherOutput("sunny")))
+        var tools = Tools(
+            Definition(static (_, _) => Task.FromResult(new LookupWeatherOutput("sunny")))
         );
 
         var tool = Assert.Single(tools).ProtocolTool;
@@ -55,8 +55,8 @@ public sealed class SmithyMcpToolsTests
         LookupWeatherInput? received = null;
         using var cancellation = new CancellationTokenSource();
         var tool = Assert.Single(
-            SmithyMcpTools.Create(
-                Catalog(
+            Tools(
+                Definition(
                     (input, cancellationToken) =>
                     {
                         received = input;
@@ -101,9 +101,7 @@ public sealed class SmithyMcpToolsTests
         };
         ActivitySource.AddActivityListener(listener);
         var tool = Assert.Single(
-            SmithyMcpTools.Create(
-                Catalog(static (_, _) => Task.FromResult(new LookupWeatherOutput("sunny")))
-            )
+            Tools(Definition(static (_, _) => Task.FromResult(new LookupWeatherOutput("sunny"))))
         );
 
         // An HTTP request's span outside the MCP SDK's: the nearest server span is the call's.
@@ -138,9 +136,7 @@ public sealed class SmithyMcpToolsTests
         };
         ActivitySource.AddActivityListener(listener);
         var tool = Assert.Single(
-            SmithyMcpTools.Create(
-                Catalog(static (_, _) => Task.FromResult(new LookupWeatherOutput("sunny")))
-            )
+            Tools(Definition(static (_, _) => Task.FromResult(new LookupWeatherOutput("sunny"))))
         );
 
         using var call = host.StartActivity("tools/call LookupWeather", ActivityKind.Server);
@@ -164,8 +160,8 @@ public sealed class SmithyMcpToolsTests
     {
         var invocationCount = 0;
         var tool = Assert.Single(
-            SmithyMcpTools.Create(
-                Catalog(
+            Tools(
+                Definition(
                     (input, _) =>
                     {
                         invocationCount++;
@@ -202,11 +198,11 @@ public sealed class SmithyMcpToolsTests
     [Fact]
     public async Task ReportsModeledHandlerErrorsAsToolErrors()
     {
-        var catalog = Catalog(
+        var definition = Definition(
             static (_, _) =>
                 Task.FromException<LookupWeatherOutput>(new LookupFailure("No forecast available."))
         );
-        var tool = Assert.Single(SmithyMcpTools.Create(catalog));
+        var tool = Assert.Single(Tools(definition));
 
         var result = await InvokeAsync(
             tool,
@@ -229,7 +225,7 @@ public sealed class SmithyMcpToolsTests
         var services = new ServiceCollection();
         services.AddScoped<ILookupWeatherHandler, InstanceReportingHandler>();
         using var provider = services.BuildServiceProvider();
-        var tool = Assert.Single(SmithyMcpTools.Create(new FixturesServiceDefinition().Operations));
+        var tool = Assert.Single(Tools(new FixturesServiceDefinition()));
         var arguments = new Dictionary<string, JsonElement>
         {
             ["place_name"] = JsonSerializer.SerializeToElement("Zurich"),
@@ -262,11 +258,11 @@ public sealed class SmithyMcpToolsTests
         );
         var catalog = new ServiceOperationCatalog(FixturesSchema.Schema, operation);
 
-        Assert.Empty(SmithyMcpTools.Create(catalog));
+        Assert.Empty(SmithyMcpTools.Create(catalog, new FixturesServiceDefinition()));
     }
 
     [Fact]
-    public void RequiresJsonSchemaMetadataForHandBuiltOperations()
+    public void RequiresJsonSchemaMetadataForEveryUnaryOperation()
     {
         var operation = ServerOperation.Create(
             LookupWeatherSchema.Schema,
@@ -277,7 +273,7 @@ public sealed class SmithyMcpToolsTests
         var catalog = new ServiceOperationCatalog(FixturesSchema.Schema, operation);
 
         var exception = Assert.Throws<InvalidOperationException>(() =>
-            SmithyMcpTools.Create(catalog)
+            SmithyMcpTools.Create(catalog, new NoMetadata())
         );
 
         Assert.Contains("JSON Schema metadata", exception.Message, StringComparison.Ordinal);
@@ -286,12 +282,11 @@ public sealed class SmithyMcpToolsTests
     [Fact]
     public void RegistersToolsWithTheOfficialMcpBuilder()
     {
+        var definition = Definition(
+            static (_, _) => Task.FromResult(new LookupWeatherOutput("sunny"))
+        );
         var services = new ServiceCollection();
-        services
-            .AddMcpServer()
-            .WithSmithyTools(
-                Catalog(static (_, _) => Task.FromResult(new LookupWeatherOutput("sunny")))
-            );
+        services.AddMcpServer().WithSmithyTools(definition.Operations, definition);
 
         using var provider = services.BuildServiceProvider();
         Assert.Single(provider.GetServices<McpServerTool>());
@@ -348,18 +343,36 @@ public sealed class SmithyMcpToolsTests
         Assert.Contains("FixturesServiceDefinition", exception.Message, StringComparison.Ordinal);
     }
 
-    // The services tool calls resolve their handler from, set by Catalog.
+    [Fact]
+    public void ServiceDefinitionWithoutMcpMetadataFailsWithAClearError()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IServiceDefinition, Nsmithy.Tests.Server.FixturesServiceDefinition>();
+        services.AddMcpServer().WithSmithyService<Nsmithy.Tests.Server.FixturesServiceDefinition>();
+
+        using var provider = services.BuildServiceProvider();
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            provider.GetRequiredService<IOptions<McpServerOptions>>().Value
+        );
+
+        Assert.Contains("SmithyGenerateMcp", exception.Message, StringComparison.Ordinal);
+    }
+
+    // The services tool calls resolve their handler from, set by Definition.
     private IServiceProvider? callServices;
 
-    private ServiceOperationCatalog Catalog(
+    private FixturesServiceDefinition Definition(
         Func<LookupWeatherInput, CancellationToken, Task<LookupWeatherOutput>> handler
     )
     {
         var services = new ServiceCollection();
         services.AddSingleton<ILookupWeatherHandler>(new LookupHandler(handler));
         callServices = services.BuildServiceProvider();
-        return new FixturesServiceDefinition().Operations;
+        return new FixturesServiceDefinition();
     }
+
+    private static IReadOnlyList<McpServerTool> Tools(FixturesServiceDefinition definition) =>
+        SmithyMcpTools.Create(definition.Operations, definition);
 
     private Task<CallToolResult> InvokeAsync(
         McpServerTool tool,
@@ -387,6 +400,13 @@ public sealed class SmithyMcpToolsTests
             Services = services,
         };
         return await tool.InvokeAsync(context, cancellationToken);
+    }
+
+    private sealed class NoMetadata : ISmithyMcpMetadata
+    {
+        public IReadOnlyList<ServicePromptDefinition> Prompts => [];
+
+        public OperationJsonSchemas? GetJsonSchemas(ShapeId operation) => null;
     }
 
     // Reports its own instance, so two calls show whether they shared a handler.

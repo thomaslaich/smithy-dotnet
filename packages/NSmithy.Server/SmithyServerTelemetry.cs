@@ -86,23 +86,6 @@ public static class SmithyServerTelemetry
         OperationDuration.Record(Stopwatch.GetElapsedTime(startTimestamp).TotalSeconds, tags);
     }
 
-    /// <summary>
-    /// The nearest recorded server span from <paramref name="activity"/> up, so a span middleware
-    /// starts inside the request does not hide the request's own.
-    /// </summary>
-    internal static Activity? ServerSpan(Activity? activity)
-    {
-        for (var current = activity; current is not null; current = current.Parent)
-        {
-            if (current.Kind == ActivityKind.Server)
-            {
-                return current.IsAllDataRequested ? current : null;
-            }
-        }
-
-        return null;
-    }
-
     // As the client names it, so a call's two sides agree.
     internal static string ErrorType(Exception exception) =>
         exception.GetType().FullName ?? exception.GetType().Name;

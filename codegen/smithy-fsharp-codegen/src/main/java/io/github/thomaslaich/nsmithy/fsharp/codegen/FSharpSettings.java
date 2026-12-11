@@ -10,6 +10,7 @@
  *     "baseNamespace": "MyOrg",                // optional; prepended to PascalCase(smithyNamespace)
  *     "generateClient": true,                  // optional; emit the service's client (default true)
  *     "generateServer": true,                  // optional; emit the service's server (default true)
+ *     "generateMcp": false,                    // optional; emit the server's MCP metadata (default false)
  *     "attachValidationException": false,      // optional; declare smithy.framework#ValidationException
  *                                              // for a model you do not own (default false)
  *     "defaultProtocol": "aws.protocols#restJson1" // optional; the client's default protocol
@@ -45,6 +46,7 @@ public final class FSharpSettings {
   private static final String BASE_NAMESPACE = "baseNamespace";
   private static final String GENERATE_CLIENT = "generateClient";
   private static final String GENERATE_SERVER = "generateServer";
+  private static final String GENERATE_MCP = "generateMcp";
   private static final String ATTACH_VALIDATION_EXCEPTION = "attachValidationException";
   private static final String DEFAULT_PROTOCOL = "defaultProtocol";
 
@@ -56,6 +58,7 @@ public final class FSharpSettings {
   private final String baseNamespace;
   private final boolean generateClient;
   private final boolean generateServer;
+  private final boolean generateMcp;
   private final boolean attachValidationException;
   private final ShapeId defaultProtocol;
 
@@ -67,6 +70,7 @@ public final class FSharpSettings {
       String baseNamespace,
       boolean generateClient,
       boolean generateServer,
+      boolean generateMcp,
       boolean attachValidationException,
       ShapeId defaultProtocol) {
     this.service = service;
@@ -76,6 +80,7 @@ public final class FSharpSettings {
     this.baseNamespace = baseNamespace;
     this.generateClient = generateClient;
     this.generateServer = generateServer;
+    this.generateMcp = generateMcp;
     this.attachValidationException = attachValidationException;
     this.defaultProtocol = defaultProtocol;
   }
@@ -90,6 +95,7 @@ public final class FSharpSettings {
             BASE_NAMESPACE,
             GENERATE_CLIENT,
             GENERATE_SERVER,
+            GENERATE_MCP,
             ATTACH_VALIDATION_EXCEPTION,
             DEFAULT_PROTOCOL));
     ShapeId service = config.getStringMember(SERVICE).map(StringNode::expectShapeId).orElse(null);
@@ -106,6 +112,7 @@ public final class FSharpSettings {
         config.getStringMemberOrDefault(BASE_NAMESPACE, ""),
         config.getBooleanMemberOrDefault(GENERATE_CLIENT, true),
         config.getBooleanMemberOrDefault(GENERATE_SERVER, true),
+        config.getBooleanMemberOrDefault(GENERATE_MCP, false),
         config.getBooleanMemberOrDefault(ATTACH_VALIDATION_EXCEPTION, false),
         config.getStringMember(DEFAULT_PROTOCOL).map(StringNode::expectShapeId).orElse(null));
   }
@@ -162,6 +169,14 @@ public final class FSharpSettings {
   /** Whether to emit the service's server. Default true. */
   public boolean generateServer() {
     return generateServer;
+  }
+
+  /**
+   * Whether the server's service definition carries the metadata the MCP adapter needs: the JSON
+   * Schemas of its unary operations and its prompts. Default false.
+   */
+  public boolean generateMcp() {
+    return generateMcp;
   }
 
   /**
