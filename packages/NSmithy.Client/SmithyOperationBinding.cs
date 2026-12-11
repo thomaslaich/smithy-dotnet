@@ -6,7 +6,8 @@ namespace NSmithy.Client;
 
 /// <summary>
 /// A precomputed operation handle: the Smithy identifiers plus the operation-bound protocol.
-/// Generated clients build one binding per unary operation at construction and pass it to
+/// Generated clients bind each operation once at construction with
+/// <see cref="SmithyHttpClientEnvironment.Bind{TInput, TOutput}"/> and pass the binding to
 /// <see cref="SmithyClientRuntime.InvokeAsync{TInput, TOutput}"/> on every call. Pure data —
 /// request-mutating traits (<c>@requestCompression</c>, <c>@httpChecksumRequired</c>) are applied
 /// by the protocol during serialization.

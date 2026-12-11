@@ -187,7 +187,7 @@ final class ClientGenerator {
     context.put(
         "idempotency",
         operations.stream().anyMatch(operation -> !idempotencyTokens(operation).isEmpty()));
-    context.put("bindings", writer.consumer(w -> writeBindings(w, serviceSchema, operations)));
+    context.put("bindings", writer.consumer(w -> writeBindings(w, operations)));
     context.put(
         "constructors",
         writer.consumer(w -> writeConstructors(w, client, config, serviceSchema, protocol)));
@@ -213,7 +213,6 @@ final class ClientGenerator {
         type ${client:L} private (parts: global.NSmithy.Client.SmithyHttpClientEnvironment * global.NSmithy.Client.SmithyClientConfig) =
             static let modeledAuthSchemes: global.System.Collections.Generic.IReadOnlyList<string> = ${authSchemes:L}
             let environment, config = parts
-            let runtime = environment.Runtime
             ${?idempotency}
             let idempotencyToken =
                 match global.Microsoft.FSharp.Core.Option.ofObj config.IdempotencyTokenProvider with
@@ -237,41 +236,32 @@ final class ClientGenerator {
   }
 
   /**
-   * Binds every operation once. When binding fails, the environment the client was given is
-   * disposed, since no client exists to dispose it.
+   * Binds every operation once through the environment. When binding fails, the environment the
+   * client was given is disposed, since no client exists to dispose it.
    */
-  private void writeBindings(
-      FSharpWriter writer, String serviceSchema, List<OperationShape> operations) {
+  private void writeBindings(FSharpWriter writer, List<OperationShape> operations) {
     List<String> bindings = new ArrayList<>();
     for (OperationShape operation : operations.stream().filter(this::canBind).toList()) {
       String operationSchema =
           FSharpSymbolProvider.render(symbols.schemaSymbol(operation)) + ".Schema";
       List<String> arguments = new ArrayList<>();
-      arguments.add(serviceSchema + ".Id");
-      arguments.add(operationSchema + ".Id");
-      arguments.add("serviceProtocol.ForClientOperation(" + operationSchema + ")");
-      arguments.add("authSchemeIds = " + strings(operationAuthSchemes(operation)));
+      arguments.add(operationSchema);
+      List<String> authSchemes = operationAuthSchemes(operation);
+      if (!authSchemes.isEmpty()) {
+        arguments.add("authSchemeIds = " + strings(authSchemes));
+      }
       hostPrefix(operation).ifPresent(prefix -> arguments.add("hostPrefix = " + prefix));
-      arguments.add("operation = " + operationSchema);
       bindings.add(
-          FSharpWriter.render(
-              """
-              ${name:L} =
-                  global.NSmithy.Client.SmithyOperationBinding<${input:L}, ${output:L}>(
-                      ${arguments:L|})\
-              """,
-              Map.of(
-                  "name", FSharpNaming.typeName(operation.getId().getName()),
-                  "input", schemas.operationType(operation.getInputShape()),
-                  "output", schemas.operationType(operation.getOutputShape()),
-                  "arguments", String.join(",\n", arguments))));
+          FSharpNaming.typeName(operation.getId().getName())
+              + " = environment.Bind("
+              + String.join(", ", arguments)
+              + ")");
     }
     if (bindings.isEmpty()) {
       return;
     }
     writer.writeTemplate(
         """
-        let serviceProtocol = environment.ServiceProtocol
         let bindings =
             try
                 {|
@@ -366,7 +356,7 @@ final class ClientGenerator {
         "tokens", idempotencyTokens(operation).stream().map(FSharpNaming::fieldName).toList());
     context.put(
         "invoke",
-        "runtime.InvokeAsync(bindings."
+        "environment.Runtime.InvokeAsync(bindings."
             + FSharpNaming.typeName(operation.getId().getName())
             + ", "
             + (hasInput ? "input" : "global.NSmithy.Core.SmithyUnit.Value")

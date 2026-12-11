@@ -31,19 +31,13 @@ if (actual != expected)
 
 // Exercise endpoint resolution with operation metadata through the native client runtime.
 var endpointTransport = new AotEndpointTransport();
-var runtime = new SmithyClientRuntime(
-    endpointTransport,
-    endpointResolver: new AotEndpointResolver()
+using var environment = SmithyHttpClientEnvironment.FromRuntime(
+    Schemas.Service(new ShapeId("example", "Service")),
+    new SmithyClientRuntime(endpointTransport, endpointResolver: new AotEndpointResolver()),
+    new SmithyClientConfig(),
+    static () => new RestJson1Protocol()
 );
-await runtime.InvokeAsync(
-    new SmithyOperationBinding<AotInput, SmithyUnit>(
-        new ShapeId("example", "Service"),
-        operation.Id,
-        clientProtocol,
-        operation: operation
-    ),
-    expected
-);
+await environment.Runtime.InvokeAsync(environment.Bind(operation), expected);
 if (endpointTransport.RequestUri != "https://aot.example/base/users/ada%20lovelace")
 {
     throw new InvalidOperationException("NativeAOT endpoint resolution failed.");

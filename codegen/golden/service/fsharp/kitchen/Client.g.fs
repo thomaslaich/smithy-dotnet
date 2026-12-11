@@ -191,61 +191,18 @@ type KitchenClient
         global.System.Array.Empty<string>()
 
     let environment, config = parts
-    let runtime = environment.Runtime
 
     let idempotencyToken =
         match global.Microsoft.FSharp.Core.Option.ofObj config.IdempotencyTokenProvider with
         | Some provider -> fun () -> provider.Invoke()
         | None -> fun () -> global.System.Guid.NewGuid().ToString()
 
-    let serviceProtocol = environment.ServiceProtocol
-
     let bindings =
         try
-            {| GetOrder =
-                global.NSmithy.Client.SmithyOperationBinding<
-                    global.Example.Kitchen.GetOrderInput,
-                    global.Example.Kitchen.GetOrderOutput
-                 >(
-                    global.Example.Kitchen.Schemas.KitchenSchema.Schema.Id,
-                    global.Example.Kitchen.Schemas.GetOrderSchema.Schema.Id,
-                    serviceProtocol.ForClientOperation(global.Example.Kitchen.Schemas.GetOrderSchema.Schema),
-                    authSchemeIds = global.System.Array.Empty<string>(),
-                    operation = global.Example.Kitchen.Schemas.GetOrderSchema.Schema
-                )
-               ListOrders =
-                global.NSmithy.Client.SmithyOperationBinding<
-                    global.Example.Kitchen.ListOrdersInput,
-                    global.Example.Kitchen.ListOrdersOutput
-                 >(
-                    global.Example.Kitchen.Schemas.KitchenSchema.Schema.Id,
-                    global.Example.Kitchen.Schemas.ListOrdersSchema.Schema.Id,
-                    serviceProtocol.ForClientOperation(global.Example.Kitchen.Schemas.ListOrdersSchema.Schema),
-                    authSchemeIds = global.System.Array.Empty<string>(),
-                    operation = global.Example.Kitchen.Schemas.ListOrdersSchema.Schema
-                )
-               Ping =
-                global.NSmithy.Client.SmithyOperationBinding<
-                    global.Example.Kitchen.PingInput,
-                    global.Example.Kitchen.PingOutput
-                 >(
-                    global.Example.Kitchen.Schemas.KitchenSchema.Schema.Id,
-                    global.Example.Kitchen.Schemas.PingSchema.Schema.Id,
-                    serviceProtocol.ForClientOperation(global.Example.Kitchen.Schemas.PingSchema.Schema),
-                    authSchemeIds = global.System.Array.Empty<string>(),
-                    operation = global.Example.Kitchen.Schemas.PingSchema.Schema
-                )
-               PlaceOrder =
-                global.NSmithy.Client.SmithyOperationBinding<
-                    global.Example.Kitchen.PlaceOrderInput,
-                    global.Example.Kitchen.PlaceOrderOutput
-                 >(
-                    global.Example.Kitchen.Schemas.KitchenSchema.Schema.Id,
-                    global.Example.Kitchen.Schemas.PlaceOrderSchema.Schema.Id,
-                    serviceProtocol.ForClientOperation(global.Example.Kitchen.Schemas.PlaceOrderSchema.Schema),
-                    authSchemeIds = global.System.Array.Empty<string>(),
-                    operation = global.Example.Kitchen.Schemas.PlaceOrderSchema.Schema
-                ) |}
+            {| GetOrder = environment.Bind(global.Example.Kitchen.Schemas.GetOrderSchema.Schema)
+               ListOrders = environment.Bind(global.Example.Kitchen.Schemas.ListOrdersSchema.Schema)
+               Ping = environment.Bind(global.Example.Kitchen.Schemas.PingSchema.Schema)
+               PlaceOrder = environment.Bind(global.Example.Kitchen.Schemas.PlaceOrderSchema.Schema) |}
         with _ ->
             environment.Dispose()
             reraise ()
@@ -339,7 +296,7 @@ type KitchenClient
         task {
             try
                 let! output =
-                    runtime.InvokeAsync(
+                    environment.Runtime.InvokeAsync(
                         bindings.GetOrder,
                         input,
                         global.Microsoft.FSharp.Core.Operators.defaultArg
@@ -372,7 +329,7 @@ type KitchenClient
         task {
             try
                 let! output =
-                    runtime.InvokeAsync(
+                    environment.Runtime.InvokeAsync(
                         bindings.ListOrders,
                         input,
                         global.Microsoft.FSharp.Core.Operators.defaultArg
@@ -506,7 +463,7 @@ type KitchenClient
         task {
             try
                 let! output =
-                    runtime.InvokeAsync(
+                    environment.Runtime.InvokeAsync(
                         bindings.Ping,
                         input,
                         global.Microsoft.FSharp.Core.Operators.defaultArg
@@ -554,7 +511,7 @@ type KitchenClient
         task {
             try
                 let! output =
-                    runtime.InvokeAsync(
+                    environment.Runtime.InvokeAsync(
                         bindings.PlaceOrder,
                         input,
                         global.Microsoft.FSharp.Core.Operators.defaultArg
