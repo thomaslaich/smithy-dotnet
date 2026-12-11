@@ -14,7 +14,7 @@ public sealed class ServiceOperationCatalogTests
     private static readonly IServiceProvider Services =
         new ServiceCollection().BuildServiceProvider();
 
-    private static ServiceOperationCatalog Catalog(IServerOperation operation) =>
+    private static ServiceOperationCatalog Catalog(ServerOperation operation) =>
         new(Schemas.Service(new ShapeId("example", "TextService"), "2026-08-30"), operation);
 
     [Fact]

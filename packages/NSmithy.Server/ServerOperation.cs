@@ -9,77 +9,41 @@ namespace NSmithy.Server;
 /// <summary>
 /// An operation a generated server exposes: its schema and how to resolve its handler for a
 /// request. Hosts bind it to each protocol a service is mapped over, or invoke it with decoded
-/// input, through the service's <see cref="ServiceOperationCatalog"/>.
+/// input, through the service's <see cref="ServiceOperationCatalog"/>. Create one with
+/// <see cref="Create"/>; it cannot be derived from outside NSmithy.
 /// </summary>
-public interface IServerOperation
+public abstract class ServerOperation
 {
-    IOperationSchema Schema { get; }
+    /// <summary><c>smithy.api#noAuth</c>: the scheme of calls made without authentication.</summary>
+    public static readonly ShapeId NoAuth = new("smithy.api", "noAuth");
 
-    /// <summary>
-    /// Canonical JSON Schema documents for the operation's input and output, used by MCP tools.
-    /// Null for streaming operations.
-    /// </summary>
-    OperationJsonSchemas? JsonSchemas { get; }
+    private protected ServerOperation(
+        IReadOnlyList<ShapeId>? authSchemes,
+        IReadOnlyList<Type>? handlerTypes
+    )
+    {
+        AuthSchemes = CopyAuthSchemes(authSchemes);
+        HandlerTypes = [.. handlerTypes ?? []];
+    }
+
+    public abstract IOperationSchema Schema { get; }
 
     /// <summary>
     /// The operation's effective auth schemes in priority order, as Smithy resolves them from the
-    /// service's auth traits and the operation's <c>@auth</c>. Contains
-    /// <see cref="ServerOperation.NoAuth"/> when the operation can be invoked without
-    /// authentication: when no scheme applies, or it has <c>@optionalAuth</c>.
+    /// service's auth traits and the operation's <c>@auth</c>. Contains <see cref="NoAuth"/> when
+    /// the operation can be invoked without authentication: when no scheme applies, or it has
+    /// <c>@optionalAuth</c>.
     /// </summary>
-    IReadOnlyList<ShapeId> AuthSchemes { get; }
+    public IReadOnlyList<ShapeId> AuthSchemes { get; }
 
     /// <summary>Whether every call must authenticate with one of <see cref="AuthSchemes"/>.</summary>
-    bool RequiresAuthentication { get; }
+    public bool RequiresAuthentication => !AuthSchemes.Contains(NoAuth);
 
     /// <summary>
     /// The services, any one of which serves the operation, so mapping can fail when none is
     /// registered. Empty when the operation does not say.
     /// </summary>
-    IReadOnlyList<Type> HandlerTypes => [];
-
-    // Bound and invoked through ServiceOperationCatalog, which knows the service a call is for.
-    internal IServerOperationBinding Bind(
-        ServerOperationIdentity identity,
-        IServiceProtocol protocol
-    );
-
-    internal Task<object?> InvokeAsync(
-        ServerOperationIdentity identity,
-        SmithyServerRuntime runtime,
-        object input,
-        IServiceProvider services,
-        CancellationToken cancellationToken = default
-    );
-}
-
-/// <summary>An operation bound to one protocol, ready to dispatch requests.</summary>
-public interface IServerOperationBinding
-{
-    IOperationSchema Schema { get; }
-
-    internal ServerOperationIdentity Identity { get; }
-
-    /// <inheritdoc cref="IServerOperationProtocol{TInput, TOutput}.StreamsRequestBody"/>
-    bool StreamsRequestBody { get; }
-
-    /// <summary>
-    /// Dispatches <paramref name="request"/> to the handler resolved from
-    /// <paramref name="services"/>, the request's services.
-    /// </summary>
-    Task<SmithyHttpServerResponse> DispatchAsync(
-        SmithyServerRuntime runtime,
-        SmithyHttpRequest request,
-        IServiceProvider services,
-        CancellationToken cancellationToken = default
-    );
-}
-
-/// <summary>Creates server operations with inferred input and output types.</summary>
-public static class ServerOperation
-{
-    /// <summary><c>smithy.api#noAuth</c>: the scheme of calls made without authentication.</summary>
-    public static readonly ShapeId NoAuth = new("smithy.api", "noAuth");
+    public IReadOnlyList<Type> HandlerTypes { get; }
 
     /// <summary>
     /// An operation whose handler <paramref name="resolveHandler"/> resolves from each request's
@@ -90,10 +54,84 @@ public static class ServerOperation
     public static ServerOperation<TInput, TOutput> Create<TInput, TOutput>(
         OperationSchema<TInput, TOutput> schema,
         Func<IServiceProvider, Func<TInput, CancellationToken, Task<TOutput>>> resolveHandler,
-        OperationJsonSchemas? jsonSchemas = null,
         IReadOnlyList<ShapeId>? authSchemes = null,
         IReadOnlyList<Type>? handlerTypes = null
-    ) => new(schema, resolveHandler, jsonSchemas, authSchemes, handlerTypes);
+    ) => new(schema, resolveHandler, authSchemes, handlerTypes);
+
+    // Bound and invoked through ServiceOperationCatalog, which knows the service a call is for.
+    internal abstract ServerOperationBinding Bind(
+        ServerOperationIdentity identity,
+        IServiceProtocol protocol
+    );
+
+    internal abstract Task<object?> InvokeAsync(
+        ServerOperationIdentity identity,
+        SmithyServerRuntime runtime,
+        object input,
+        IServiceProvider services,
+        CancellationToken cancellationToken
+    );
+
+    // An empty list would mean neither authenticated nor anonymous calls can reach the operation.
+    private static ShapeId[] CopyAuthSchemes(IReadOnlyList<ShapeId>? authSchemes) =>
+        authSchemes switch
+        {
+            null => [NoAuth],
+            [] => throw new ArgumentException(
+                $"An operation needs at least one auth scheme; use {nameof(ServerOperation)}.{nameof(NoAuth)} for none.",
+                nameof(authSchemes)
+            ),
+            _ => [.. authSchemes],
+        };
+}
+
+/// <summary>
+/// An operation bound to one protocol for one service, ready to dispatch wire requests. A host
+/// adapter gets one per operation from <see cref="ServiceOperationCatalog.Bind"/>, dispatches each
+/// request through it, and reports the call's telemetry with <see cref="DescribeRequest"/> and
+/// <see cref="CompleteRequest"/>.
+/// </summary>
+public abstract class ServerOperationBinding
+{
+    private protected ServerOperationBinding(ServerOperationIdentity identity) =>
+        Identity = identity;
+
+    internal ServerOperationIdentity Identity { get; }
+
+    public abstract IOperationSchema Schema { get; }
+
+    /// <inheritdoc cref="IServerOperationProtocol{TInput, TOutput}.StreamsRequestBody"/>
+    public abstract bool StreamsRequestBody { get; }
+
+    /// <summary>
+    /// Dispatches <paramref name="request"/> to the handler resolved from
+    /// <paramref name="services"/>, the request's services.
+    /// </summary>
+    public abstract Task<SmithyHttpServerResponse> DispatchAsync(
+        SmithyServerRuntime runtime,
+        SmithyHttpRequest request,
+        IServiceProvider services,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// Names the call on <paramref name="activity"/>, the span the host records for the request,
+    /// with <c>rpc.system</c>, <c>rpc.service</c> and <c>rpc.method</c>.
+    /// </summary>
+    public void DescribeRequest(Activity activity)
+    {
+        ArgumentNullException.ThrowIfNull(activity);
+        SmithyServerTelemetry.Describe(activity, Identity);
+    }
+
+    /// <summary>
+    /// Ends a call the host served: sets <c>error.type</c> for <paramref name="error"/>, if any, on
+    /// <paramref name="activity"/>, the request's span, and records
+    /// <c>smithy.server.operation.duration</c> since <paramref name="startTimestamp"/>, a
+    /// <see cref="Stopwatch.GetTimestamp"/> taken before the request was read.
+    /// </summary>
+    public void CompleteRequest(Activity? activity, long startTimestamp, Exception? error) =>
+        SmithyServerTelemetry.Complete(Identity, activity, startTimestamp, error);
 }
 
 /// <summary>
@@ -103,47 +141,24 @@ public static class ServerOperation
 public sealed class ServerOperation<TInput, TOutput>(
     OperationSchema<TInput, TOutput> schema,
     Func<IServiceProvider, Func<TInput, CancellationToken, Task<TOutput>>> resolveHandler,
-    OperationJsonSchemas? jsonSchemas = null,
     IReadOnlyList<ShapeId>? authSchemes = null,
     IReadOnlyList<Type>? handlerTypes = null
-) : IServerOperation
+) : ServerOperation(authSchemes, handlerTypes)
 {
     private readonly Func<
         IServiceProvider,
         Func<TInput, CancellationToken, Task<TOutput>>
     > resolveHandler = resolveHandler ?? throw new ArgumentNullException(nameof(resolveHandler));
 
-    public OperationSchema<TInput, TOutput> Schema { get; } =
+    public override OperationSchema<TInput, TOutput> Schema { get; } =
         schema ?? throw new ArgumentNullException(nameof(schema));
-
-    IOperationSchema IServerOperation.Schema => Schema;
-
-    public OperationJsonSchemas? JsonSchemas { get; } = jsonSchemas;
-
-    public IReadOnlyList<ShapeId> AuthSchemes { get; } = CopyAuthSchemes(authSchemes);
-
-    public bool RequiresAuthentication => !AuthSchemes.Contains(ServerOperation.NoAuth);
-
-    public IReadOnlyList<Type> HandlerTypes { get; } = [.. handlerTypes ?? []];
 
     // For invocation with decoded input; HTTP dispatch validates through its protocol instead.
     private readonly ISmithyValidator<TInput>? inputValidator = SmithyValidator.FromSchema(
         schema.Input
     );
 
-    // An empty list would mean neither authenticated nor anonymous calls can reach the operation.
-    private static ShapeId[] CopyAuthSchemes(IReadOnlyList<ShapeId>? authSchemes) =>
-        authSchemes switch
-        {
-            null => [ServerOperation.NoAuth],
-            [] => throw new ArgumentException(
-                $"An operation needs at least one auth scheme; use {nameof(ServerOperation)}.{nameof(ServerOperation.NoAuth)} for none.",
-                nameof(authSchemes)
-            ),
-            _ => [.. authSchemes],
-        };
-
-    IServerOperationBinding IServerOperation.Bind(
+    internal override ServerOperationBinding Bind(
         ServerOperationIdentity identity,
         IServiceProtocol protocol
     )
@@ -152,7 +167,7 @@ public sealed class ServerOperation<TInput, TOutput>(
         return new Binding(this, identity, protocol.ForServerOperation(Schema));
     }
 
-    async Task<object?> IServerOperation.InvokeAsync(
+    internal override async Task<object?> InvokeAsync(
         ServerOperationIdentity identity,
         SmithyServerRuntime runtime,
         object input,
@@ -250,15 +265,13 @@ public sealed class ServerOperation<TInput, TOutput>(
         ServerOperation<TInput, TOutput> operation,
         ServerOperationIdentity identity,
         IServerOperationProtocol<TInput, TOutput> protocol
-    ) : IServerOperationBinding
+    ) : ServerOperationBinding(identity)
     {
-        public IOperationSchema Schema => operation.Schema;
+        public override IOperationSchema Schema => operation.Schema;
 
-        ServerOperationIdentity IServerOperationBinding.Identity => identity;
+        public override bool StreamsRequestBody => protocol.StreamsRequestBody;
 
-        public bool StreamsRequestBody => protocol.StreamsRequestBody;
-
-        public Task<SmithyHttpServerResponse> DispatchAsync(
+        public override Task<SmithyHttpServerResponse> DispatchAsync(
             SmithyServerRuntime runtime,
             SmithyHttpRequest request,
             IServiceProvider services,
@@ -270,7 +283,7 @@ public sealed class ServerOperation<TInput, TOutput>(
             return runtime.DispatchAsync(
                 protocol,
                 request,
-                operation.Handler(identity, services),
+                operation.Handler(Identity, services),
                 cancellationToken
             );
         }

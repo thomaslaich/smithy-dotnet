@@ -119,23 +119,25 @@ public final class RuntimeTypes {
 
   // NSmithy servers
   public static final Symbol I_SERVICE_DEFINITION = type("NSmithy.Server.IServiceDefinition");
-  public static final Symbol OPERATION_JSON_SCHEMAS = type("NSmithy.Server.OperationJsonSchemas");
-  public static final Symbol SERVICE_OPERATION = type("NSmithy.Server.ServiceOperation");
   public static final Symbol SERVER_OPERATION = type("NSmithy.Server.ServerOperation");
-  public static final Symbol I_SERVER_OPERATION = type("NSmithy.Server.IServerOperation");
   public static final Symbol SMITHY_SERVER_PROTOCOL =
       type("NSmithy.Server.AspNetCore.SmithyServerProtocol");
   public static final Symbol ROUTE_GROUP_BUILDER =
       type("Microsoft.AspNetCore.Routing.RouteGroupBuilder");
   public static final Symbol SERVICE_OPERATION_CATALOG =
       type("NSmithy.Server.ServiceOperationCatalog");
-  public static final Symbol SERVICE_PROMPT_ARGUMENT_DEFINITION =
-      type("NSmithy.Server.ServicePromptArgumentDefinition");
-  public static final Symbol SERVICE_PROMPT_DEFINITION =
-      type("NSmithy.Server.ServicePromptDefinition");
   public static final Symbol SMITHY_ASP_NET_CORE_HOST =
       type("NSmithy.Server.AspNetCore.SmithyAspNetCoreHost");
   public static final Symbol SMITHY_SERVER_RUNTIME = type("NSmithy.Server.SmithyServerRuntime");
+
+  // NSmithy MCP adapter, for service definitions generated with generateMcp
+  public static final Symbol I_SMITHY_MCP_METADATA = type("NSmithy.Server.Mcp.ISmithyMcpMetadata");
+  public static final Symbol OPERATION_JSON_SCHEMAS =
+      type("NSmithy.Server.Mcp.OperationJsonSchemas");
+  public static final Symbol SERVICE_PROMPT_ARGUMENT_DEFINITION =
+      type("NSmithy.Server.Mcp.ServicePromptArgumentDefinition");
+  public static final Symbol SERVICE_PROMPT_DEFINITION =
+      type("NSmithy.Server.Mcp.ServicePromptDefinition");
 
   // ASP.NET Core and dependency injection
   public static final Symbol FROM_SERVICES_ATTRIBUTE =

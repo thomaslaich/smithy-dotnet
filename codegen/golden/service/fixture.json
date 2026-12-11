@@ -1,5 +1,8 @@
 {
   "runs": [
-    { "name": "kitchen", "settings": { "service": "example.kitchen#Kitchen" } }
+    {
+      "name": "kitchen",
+      "settings": { "service": "example.kitchen#Kitchen", "generateMcp": true }
+    }
   ]
 }

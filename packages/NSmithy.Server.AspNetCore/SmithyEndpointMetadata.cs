@@ -11,7 +11,7 @@ namespace NSmithy.Server.AspNetCore;
 public sealed class SmithyEndpointMetadata(
     ServiceSchema service,
     string protocol,
-    IReadOnlyList<IServerOperation> operations
+    IReadOnlyList<ServerOperation> operations
 )
 {
     public ServiceSchema Service { get; } =
@@ -20,6 +20,6 @@ public sealed class SmithyEndpointMetadata(
     /// <summary>The protocol's name, as in <see cref="SmithyServerProtocol.Name"/>.</summary>
     public string Protocol { get; } = protocol ?? throw new ArgumentNullException(nameof(protocol));
 
-    public IReadOnlyList<IServerOperation> Operations { get; } =
+    public IReadOnlyList<ServerOperation> Operations { get; } =
         operations ?? throw new ArgumentNullException(nameof(operations));
 }

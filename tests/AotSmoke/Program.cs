@@ -49,15 +49,17 @@ var mcpTools = SmithyMcpTools.Create(
         ServerOperation.Create(
             operation,
             static _ =>
-                static (AotInput _, CancellationToken _) => Task.FromResult(SmithyUnit.Value),
-            new OperationJsonSchemas(
-                """
-                {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"userId":{"type":"string"},"requestToken":{"type":"string"},"pageSize":{"type":"integer"},"displayName":{"type":"string"}},"required":["userId","pageSize","displayName"],"additionalProperties":false}
-                """,
-                """
-                {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{},"additionalProperties":false}
-                """
-            )
+                static (AotInput _, CancellationToken _) => Task.FromResult(SmithyUnit.Value)
+        )
+    ),
+    new AotMcpMetadata(
+        new OperationJsonSchemas(
+            """
+            {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{"userId":{"type":"string"},"requestToken":{"type":"string"},"pageSize":{"type":"integer"},"displayName":{"type":"string"}},"required":["userId","pageSize","displayName"],"additionalProperties":false}
+            """,
+            """
+            {"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{},"additionalProperties":false}
+            """
         )
     )
 );
@@ -81,6 +83,13 @@ var mcpPrompt = SmithyMcpPrompts
 if (mcpPrompt.Name != "update_user" || mcpPrompt.Arguments?.Single().Name != "userId")
 {
     throw new InvalidOperationException("MCP NativeAOT prompt projection failed.");
+}
+
+internal sealed class AotMcpMetadata(OperationJsonSchemas schemas) : ISmithyMcpMetadata
+{
+    public IReadOnlyList<ServicePromptDefinition> Prompts => [];
+
+    public OperationJsonSchemas? GetJsonSchemas(ShapeId operation) => schemas;
 }
 
 internal sealed record AotInput(

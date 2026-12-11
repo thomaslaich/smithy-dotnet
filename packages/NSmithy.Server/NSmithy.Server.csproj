@@ -10,11 +10,6 @@
     <NoWarn>$(NoWarn);CA1822</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <!-- The hosts report a call's telemetry with the runtime's operation identity. -->
-    <InternalsVisibleTo Include="NSmithy.Server.AspNetCore" />
-    <InternalsVisibleTo Include="NSmithy.Server.Mcp" />
-  </ItemGroup>
-  <ItemGroup>
     <ProjectReference Include="../NSmithy.Http/NSmithy.Http.csproj" />
   </ItemGroup>
 </Project>

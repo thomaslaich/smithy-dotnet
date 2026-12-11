@@ -388,8 +388,9 @@ record and a `CancellationToken` and returns a `Task`, of a
 `SmithyServerRuntime` reads requests, validates input, calls it, and writes the
 response or modeled error. The definition turns an `Error` case into a faulted
 task through the union's `ToException`, which the runtime reads off the task
-without throwing. A handler never raises a modeled error. Fake handlers and MCP prompts beyond the definition's `Prompts` are not
-generated.
+without throwing. A handler never raises a modeled error. With `generateMcp`,
+the definition implements `ISmithyMcpMetadata` as the C# one does. Fake
+handlers are not generated.
 
 ## MSBuild Integration
 
@@ -508,13 +509,12 @@ transport fields and delegates body payloads to a schema-bound codec such as
 
 The generated service definition is transport-neutral. Its operation table
 pairs each operation schema with a function that resolves the handler from a
-request's services, and contains no routes or protocol code. It also exposes
-prompt definitions, but does not interpret or execute their templates. Every
-host adapter works from the same table: ASP.NET Core binds its operations to
-the selected protocols and maps the protocols' routes, and the MCP adapter
-creates tools from it and renders prompts. JSON Schema metadata lives on the
-server operation rather than the shared operation schema, so client-only
-generation does not carry tool metadata. See
+request's services, and contains no routes or protocol code. Every host
+adapter works from the same table: ASP.NET Core binds its operations to the
+selected protocols and maps the protocols' routes, and the MCP adapter creates
+tools from it. What only MCP needs, the operations' JSON Schemas and the
+service's prompts, is generated with `generateMcp` alone, as the definition's
+`ISmithyMcpMetadata`, so neither clients nor other servers carry it. See
 [server-architecture.md](server-architecture.md).
 
 ## Tradeoffs
