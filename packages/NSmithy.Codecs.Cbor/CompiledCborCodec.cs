@@ -8,10 +8,11 @@ internal sealed class CompiledCborCodec<T>(
     Schema<T> schema,
     bool materializeTopLevelDefaults,
     KeyValuePair<string, string>? discriminator,
-    WireReadMode mode
+    WireReadMode mode,
+    CborPlans plans
 ) : ICodec<T>
 {
-    private readonly CborMemberPlan root = new CborPlans().ForRoot(schema, discriminator);
+    private readonly CborMemberPlan root = plans.ForRoot(schema, discriminator);
 
     public byte[] Serialize(T value)
     {

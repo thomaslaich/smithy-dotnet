@@ -102,7 +102,7 @@ internal sealed class ProtoShapePlan(ShapeKind kind, bool sparse)
     /// <summary>Whether a map's values are google.protobuf.Value, so they can be null.</summary>
     public bool Sparse { get; } = sparse;
 
-    public ProtoMemberPlan[] Members { get; private set; } = [];
+    public ProtoMemberPlan[] Members { get; set; } = [];
 
     /// <summary>
     /// Required members whose field is a proto3 scalar, which a sender leaves off the wire when it
@@ -116,9 +116,14 @@ internal sealed class ProtoShapePlan(ShapeKind kind, bool sparse)
     /// <summary>Whether a list's elements are packed into one length-delimited field.</summary>
     public bool Packed { get; private set; }
 
-    public void SetMembers(ProtoMemberPlan[] members)
+    /// <summary>
+    /// Derives the field tables from <see cref="Members"/>. Runs once the whole graph is built,
+    /// because an inlined union's cases are fields of this message and the union may be reached
+    /// through a cycle that is still being built when this plan's members are.
+    /// </summary>
+    public void Index()
     {
-        Members = members;
+        var members = Members;
         RequiredScalars =
         [
             .. Enumerable
@@ -197,12 +202,20 @@ internal sealed class ProtoShapePlan(ShapeKind kind, bool sparse)
     }
 }
 
-/// <summary>Builds and memoizes plans for one codec.</summary>
+/// <summary>
+/// Builds and memoizes plans. Every codec of the factory shares one instance, so a shape is planned
+/// once however many codecs reach it.
+/// </summary>
 internal sealed class ProtoPlans
 {
-    private readonly Dictionary<Schema, ProtoShapePlan> plans = new(
-        ReferenceEqualityComparer.Instance
-    );
+    // Codecs are compiled concurrently, each build inside the cache's lock.
+    private readonly SchemaPlanCache<ProtoShapePlan> plans = new(built =>
+    {
+        foreach (var plan in built)
+        {
+            plan.Index();
+        }
+    });
 
     /// <summary>The plan for a top-level message, which is no field of anything.</summary>
     public ProtoMemberPlan ForRoot(Schema schema)
@@ -215,11 +228,16 @@ internal sealed class ProtoPlans
             );
         }
 
-        return new(schema.Id.Name, 0, schema, new Dictionary<ShapeId, Trait>(), this);
+        return plans.Build(() =>
+            new ProtoMemberPlan(schema.Id.Name, 0, schema, new Dictionary<ShapeId, Trait>(), this)
+        );
     }
 
-    /// <summary>The plan for a field's target, or null when the target is a simple shape.</summary>
-    public ProtoShapePlan? ForTarget(Schema target)
+    /// <summary>
+    /// The plan for a field's target, or null when the target is a simple shape. Called inside a
+    /// build.
+    /// </summary>
+    internal ProtoShapePlan? ForTarget(Schema target)
     {
         var resolved = ProtoWire.Unwrap(target);
         if (
@@ -237,7 +255,7 @@ internal sealed class ProtoPlans
             return null;
         }
 
-        if (plans.TryGetValue(resolved, out var existing))
+        if (plans.TryGet(resolved, out var existing))
         {
             return existing;
         }
@@ -246,69 +264,67 @@ internal sealed class ProtoPlans
         // this plan rather than recursing forever.
         var plan = new ProtoShapePlan(resolved.Kind, ProtoWire.IsSparse(resolved));
         plans.Add(resolved, plan);
-        plan.SetMembers(
-            resolved switch
-            {
-                IStructSchema structure =>
-                [
-                    .. structure.Members.Select(
-                        (member, index) =>
-                            new ProtoMemberPlan(
-                                member.Name,
-                                member.Target.Resolved is var memberTarget
-                                && ProtoWire.IsInlinedUnion(ProtoWire.Unwrap(memberTarget))
-                                    ? 0
-                                    : ProtoWire.FieldNumber(member.Id, member.MemberTraits, index),
-                                member.Target,
-                                member.MemberTraits,
-                                this,
-                                member.IsRequired
-                            )
-                    ),
-                ],
-                IListSchema list =>
-                [
-                    new ProtoMemberPlan(
-                        list.ElementMember.Name,
-                        0,
-                        list.ElementMember.Target,
-                        list.ElementMember.MemberTraits,
-                        this
-                    ),
-                ],
-                IMapSchema map =>
-                [
-                    new ProtoMemberPlan(
-                        map.KeyMember.Name,
-                        1,
-                        map.KeyMember.Target,
-                        map.KeyMember.MemberTraits,
-                        this
-                    ),
-                    new ProtoMemberPlan(
-                        map.ValueMember.Name,
-                        2,
-                        map.ValueMember.Target,
-                        map.ValueMember.MemberTraits,
-                        this
-                    ),
-                ],
-                IUnionSchema union =>
-                [
-                    .. union.Cases.Select(
-                        (@case, index) =>
-                            new ProtoMemberPlan(
-                                @case.Name,
-                                ProtoWire.FieldNumber(@case.Id, @case.MemberTraits, index),
-                                @case.Target,
-                                @case.MemberTraits,
-                                this
-                            )
-                    ),
-                ],
-                _ => [],
-            }
-        );
+        plan.Members = resolved switch
+        {
+            IStructSchema structure =>
+            [
+                .. structure.Members.Select(
+                    (member, index) =>
+                        new ProtoMemberPlan(
+                            member.Name,
+                            member.Target.Resolved is var memberTarget
+                            && ProtoWire.IsInlinedUnion(ProtoWire.Unwrap(memberTarget))
+                                ? 0
+                                : ProtoWire.FieldNumber(member.Id, member.MemberTraits, index),
+                            member.Target,
+                            member.MemberTraits,
+                            this,
+                            member.IsRequired
+                        )
+                ),
+            ],
+            IListSchema list =>
+            [
+                new ProtoMemberPlan(
+                    list.ElementMember.Name,
+                    0,
+                    list.ElementMember.Target,
+                    list.ElementMember.MemberTraits,
+                    this
+                ),
+            ],
+            IMapSchema map =>
+            [
+                new ProtoMemberPlan(
+                    map.KeyMember.Name,
+                    1,
+                    map.KeyMember.Target,
+                    map.KeyMember.MemberTraits,
+                    this
+                ),
+                new ProtoMemberPlan(
+                    map.ValueMember.Name,
+                    2,
+                    map.ValueMember.Target,
+                    map.ValueMember.MemberTraits,
+                    this
+                ),
+            ],
+            IUnionSchema union =>
+            [
+                .. union.Cases.Select(
+                    (@case, index) =>
+                        new ProtoMemberPlan(
+                            @case.Name,
+                            ProtoWire.FieldNumber(@case.Id, @case.MemberTraits, index),
+                            @case.Target,
+                            @case.MemberTraits,
+                            this
+                        )
+                ),
+            ],
+            _ => [],
+        };
         return plan;
     }
 }
