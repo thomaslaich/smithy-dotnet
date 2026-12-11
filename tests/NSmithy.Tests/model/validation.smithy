@@ -21,6 +21,7 @@ operation Validate {
         account: Account
         note: Note
         tree: TreeNode
+        outline: Outline
         codes: Codes
         scores: Scores
         rangedScores: RangedScores
@@ -92,6 +93,18 @@ structure TreeNode {
     Label: String
 
     Child: TreeNode
+}
+
+/// Recursion through a shape with no constraints of its own.
+structure Outline {
+    @length(max: 5)
+    Title: String
+
+    Section: Section
+}
+
+structure Section {
+    Outline: Outline
 }
 
 list Codes {

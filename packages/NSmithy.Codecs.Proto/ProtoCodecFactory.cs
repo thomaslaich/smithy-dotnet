@@ -12,11 +12,14 @@ public sealed class ProtoCodecFactory : ICodecFactory
 {
     public static ProtoCodecFactory Default { get; } = new();
 
+    // Shared by every codec this factory creates: a shape is planned once.
+    private readonly ProtoPlans plans = new();
+
     private ProtoCodecFactory() { }
 
     public ICodec<T> FromSchema<T>(Schema<T> schema, CodecFactoryOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(schema);
-        return new CompiledProtoCodec<T>(schema, options?.ReadMode ?? WireReadMode.Strict);
+        return new CompiledProtoCodec<T>(schema, options?.ReadMode ?? WireReadMode.Strict, plans);
     }
 }

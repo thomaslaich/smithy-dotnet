@@ -7,6 +7,9 @@ public sealed class CborCodecFactory : IProjectionCodecFactory
 {
     public static CborCodecFactory Default { get; } = new();
 
+    // Shared by every codec this factory creates: a shape is planned once.
+    private readonly CborPlans plans = new();
+
     private CborCodecFactory() { }
 
     public ICodec<T> FromSchema<T>(Schema<T> schema, CodecFactoryOptions? options = null)
@@ -17,7 +20,8 @@ public sealed class CborCodecFactory : IProjectionCodecFactory
             schema,
             resolved.MaterializeTopLevelDefaults,
             resolved.Discriminator,
-            resolved.ReadMode ?? WireReadMode.Strict
+            resolved.ReadMode ?? WireReadMode.Strict,
+            plans
         );
     }
 
@@ -31,7 +35,8 @@ public sealed class CborCodecFactory : IProjectionCodecFactory
         return new CompiledCborProjectionCodec<T, TBuilder>(
             projection,
             resolved.MaterializeTopLevelDefaults,
-            resolved.ReadMode ?? WireReadMode.Strict
+            resolved.ReadMode ?? WireReadMode.Strict,
+            plans
         );
     }
 }

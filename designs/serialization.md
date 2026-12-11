@@ -24,8 +24,8 @@ format-specific code into every shape.
 - **No boxing.** Every value crosses into a serializer at its static type.
 - **AOT-safe.** Serialization is generated code and plans are plain data. Nothing
   emits IL or reflects over model types.
-- **Pay once.** Each consumer builds its per-shape plan once. Nothing is
-  resolved per call.
+- **Pay once.** Each consumer builds its plan for a shape once, shared by every
+  operation that reaches the shape. Nothing is resolved per call.
 
 ## Layers
 
@@ -321,10 +321,10 @@ forwards everything to its target. Generated serialization code references
 other schemas directly, so only member metadata needs the indirection.
 
 A consumer cannot walk a cyclic graph eagerly when it builds a plan, so plans
-are memoized through `SchemaCompilationCache`, which registers a placeholder for
-a shape before building it so a self-reference resolves to the in-progress
-plan. The cache keys on the resolved schema, because two references to the same
-shape are different objects when one of them is a lazy stand-in.
+are memoized through `SchemaPlanCache<TPlan>`: a plan is registered for its
+shape before its members are built, so a self-reference resolves to the
+in-progress plan. The cache keys on the resolved schema, because two references
+to the same shape are different objects when one of them is a lazy stand-in.
 
 ### Projections
 
@@ -477,6 +477,38 @@ table.
 A plan builder rejects a shape kind its format cannot represent, such as an
 event stream in a JSON body, when the plan is built rather than when a value is
 written.
+
+### Shared plans
+
+A generated client binds every operation in its constructor, and a server binds
+every operation when it is mapped, each with input, output, and error codecs and
+a validator. A shape that many operations reach is still planned once: each
+consumer keeps its plans in one `SchemaPlanCache<TPlan>`, owned by whatever
+fixes the plans' configuration. A `JsonCodecFactory` instance owns one, because
+its trait and number settings change the plans; the CBOR and Protobuf factories
+are single instances that own one each; and XML codecs and validators share one
+each, because nothing in their plans depends on a setting. A codec keeps what
+is its own outside the shared plan: the root member and its traits, the
+discriminator, a projection's member mask (a copy of the shape plan's members
+with an exclusion mask), the read mode, and whether top-level defaults are
+written.
+
+Clients are constructed concurrently, so the cache is thread-safe. A build holds
+the cache's lock from the root to the last member. A plan is registered before
+its members are built, so holding the lock is what keeps another thread from
+seeing one half built. Once built, a plan is only read, so serializing takes no
+lock. A build that throws discards every plan it registered. What depends on
+other plans is settled when the outermost build completes: a protobuf message's
+field table, which takes in an inlined union's cases, and whether anything below
+a shape can fail validation, which is iterated to a fixed point because an edge
+that closes a cycle reads a plan still being built. Plans are held weakly by
+schema, so a cache does not keep a collectible assembly's schemas alive.
+
+Codecs are compiled when an operation is bound, except the codec of a REST
+`@httpPayload` member, which is compiled on first use because only then is the
+payload's value type in scope. The rest of an operation's binding is its own:
+the REST binding plan of its input, its output, and each modeled error.
+`just bench-construction` measures binding a 60-operation service.
 
 ## Codec Model
 
