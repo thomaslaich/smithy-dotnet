@@ -38,7 +38,7 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
-- **`IRestBodyCodecFactory.PrepareErrorBody(byte[])` is replaced by `ReadErrorBody`**, which reads
+- **`IRestBodyCodecFactory.PrepareErrorBody` is replaced by `ReadErrorBody`**, which reads
   an error's body members into the builder with the factory's codec. `XmlCodecFactory` returns
   `IXmlCodec<T>` and `IXmlProjectionCodec<T, TBuilder>`, which also read from an `XmlReader`, and
   `XmlPayload` opens and navigates one. XML payloads are decoded by their byte order mark or
@@ -55,6 +55,23 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   `OnBeforeDeserializationAsync` hook returns a streaming body for a non-streaming operation, the
   client runtime buffers it before deserialization; REST, AWS JSON and AWS Query previously read
   such a body as empty.
+
+- **Buffered bodies are pooled.** `HttpClientTransport` and the ASP.NET Core host read a
+  buffered body into an `ArrayPool<byte>` buffer instead of a body-sized array. The client
+  runtime returns the buffer once the operation has read the response; the host returns it when
+  the request completes. Breaking:
+  - `SmithyHttpBody.Bytes.Content`, `SmithyHttpBody.BufferedContent` and
+    `SmithyHttpClientResponse.Content` are `ReadOnlyMemory<byte>`. `new SmithyHttpBody.Bytes(array)`
+    still compiles; code that needs an array calls `ToArray()`.
+  - `SmithyHttpBody.Bytes` is no longer a positional record: it has no `Deconstruct`, and
+    `with { Content = ... }` no longer compiles; construct a new `Bytes` instead.
+  - `RpcV2Protocol.ReadErrorType` takes `ReadOnlyMemory<byte>`.
+  - A pooled body must not be read after the operation completes, for example by an interceptor
+    or retry strategy that kept the response.
+
+  New: `SmithyHttpBody.Bytes(SmithyPooledBuffer)` owns the buffer, `SmithyHttpBody.ReturnBuffer()`
+  returns it, and `SmithyHttpBody.BufferAsync` reads a stream into a pooled body, for custom
+  transports.
 
 ## [0.24.0]
 

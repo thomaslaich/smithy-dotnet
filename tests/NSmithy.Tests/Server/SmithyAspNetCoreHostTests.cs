@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using NSmithy.Http;
 using NSmithy.Protocols.RestJson;
 using NSmithy.Server;
@@ -24,7 +25,24 @@ public sealed class SmithyAspNetCoreHostTests
 
         var request = await SmithyAspNetCoreHost.ToSmithyRequestAsync(httpContext);
 
-        Assert.Equal(content, request.Body.BufferedContent);
+        Assert.Equal(content, request.Body.BufferedContent.ToArray());
+    }
+
+    [Fact]
+    public async Task ToSmithyRequestReadsTheBodyOnceIntoABufferReturnedWhenTheRequestCompletes()
+    {
+        var httpContext = Post(new MemoryStream("body"u8.ToArray()));
+        var response = new CompletionRecordingResponseFeature();
+        httpContext.Features.Set<IHttpResponseFeature>(response);
+
+        var first = await SmithyAspNetCoreHost.ToSmithyRequestAsync(httpContext);
+        var second = await SmithyAspNetCoreHost.ToSmithyRequestAsync(httpContext);
+
+        Assert.Same(first.Body, second.Body);
+        Assert.Equal("body"u8.ToArray(), second.Body.BufferedContent.ToArray());
+        var buffer = Assert.IsType<SmithyPooledBuffer>(Assert.Single(response.Completed).State);
+        await response.CompleteAsync();
+        Assert.Throws<ObjectDisposedException>(() => buffer.WrittenMemory);
     }
 
     [Fact]
@@ -35,7 +53,7 @@ public sealed class SmithyAspNetCoreHostTests
 
         var request = await SmithyAspNetCoreHost.ToSmithyRequestAsync(httpContext);
 
-        Assert.Empty(request.Body.BufferedContent);
+        Assert.True(request.Body.BufferedContent.IsEmpty);
     }
 
     [Fact]
@@ -102,6 +120,22 @@ public sealed class SmithyAspNetCoreHostTests
         httpContext.Request.Path = "/";
         httpContext.Request.Body = body;
         return httpContext;
+    }
+
+    private sealed class CompletionRecordingResponseFeature : HttpResponseFeature
+    {
+        public List<(Func<object, Task> Callback, object State)> Completed { get; } = [];
+
+        public override void OnCompleted(Func<object, Task> callback, object state) =>
+            Completed.Add((callback, state));
+
+        public async Task CompleteAsync()
+        {
+            foreach (var (callback, state) in Completed)
+            {
+                await callback(state);
+            }
+        }
     }
 
     private sealed class UnreadableStream : Stream

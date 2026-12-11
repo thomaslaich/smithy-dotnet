@@ -350,10 +350,10 @@ public sealed class AwsSigV4Signer(
                 "AWS SigV4 requires an absolute request URI after endpoint resolution."
             );
 
-    private static byte[] SignablePayloadBytes(SmithyHttpBody body) =>
+    private static ReadOnlySpan<byte> SignablePayloadBytes(SmithyHttpBody body) =>
         body switch
         {
-            SmithyHttpBody.Bytes bytes => bytes.Content,
+            SmithyHttpBody.Bytes bytes => bytes.Content.Span,
             SmithyHttpBody.Streaming => throw new InvalidOperationException(
                 "AWS SigV4 signing for streaming request bodies is not supported yet."
             ),
@@ -524,7 +524,7 @@ public sealed class AwsSigV4Signer(
             : $"%{value.ToString("X2", CultureInfo.InvariantCulture)}";
     }
 
-    private static string Sha256Hex(byte[] bytes)
+    private static string Sha256Hex(ReadOnlySpan<byte> bytes)
     {
         return ToHex(SHA256.HashData(bytes));
     }

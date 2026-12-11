@@ -42,7 +42,9 @@ public interface IHttpTransport
 `SmithyHttpClientResponse` carries:
 
 - `HttpStatusCode StatusCode` and `string? ReasonPhrase`
-- `SmithyHttpBody Body`; `Content` / `ContentText` are buffered-body convenience accessors
+- `SmithyHttpBody Body`; `Content` (`ReadOnlyMemory<byte>`) / `ContentText` are
+  buffered-body convenience accessors, valid until the runtime returns a pooled
+  body (see [streaming.md](streaming.md#buffered-bodies))
 - `IReadOnlyDictionary<string, IReadOnlyList<string>> Headers` and `ContentHeaders`
 - `Func<string, string?>? Trailer` for trailing response headers
 

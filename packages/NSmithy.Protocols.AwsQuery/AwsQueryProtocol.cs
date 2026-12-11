@@ -240,14 +240,14 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
     );
 
     // Whitespace-only text reads as empty in query responses.
-    private static XmlReader OpenDocument(byte[] content)
+    private static XmlReader OpenDocument(ReadOnlyMemory<byte> content)
     {
         var reader = XmlPayload.CreateReader(content, ignoreWhitespace: true);
         reader.MoveToContent();
         return reader;
     }
 
-    private static XmlReader OpenErrorElement(byte[] content, QueryProtocolKind kind)
+    private static XmlReader OpenErrorElement(ReadOnlyMemory<byte> content, QueryProtocolKind kind)
     {
         var reader = OpenDocument(content);
         var found =
@@ -266,7 +266,7 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
         return reader;
     }
 
-    private static string? ReadCode(byte[] content, QueryProtocolKind kind)
+    private static string? ReadCode(ReadOnlyMemory<byte> content, QueryProtocolKind kind)
     {
         using var reader = OpenErrorElement(content, kind);
         var code = XmlPayload.MoveToChild(reader, "Code") ? XmlPayload.ReadText(reader) : null;

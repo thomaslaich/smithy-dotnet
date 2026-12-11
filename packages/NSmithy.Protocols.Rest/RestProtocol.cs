@@ -596,7 +596,7 @@ public static class RestProtocol
     private static SmithyHttpBody ToHttpBody(byte[] content) =>
         content.Length == 0 ? SmithyHttpBody.Empty : new SmithyHttpBody.Bytes(content);
 
-    private static byte[]? BodyBytesOrNull(SmithyHttpBody body) =>
+    private static ReadOnlyMemory<byte>? BodyBytesOrNull(SmithyHttpBody body) =>
         body is SmithyHttpBody.Bytes bytes ? bytes.Content : null;
 
     private static Stream? BodyStreamOrNull(SmithyHttpBody body) =>

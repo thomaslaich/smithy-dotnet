@@ -21,7 +21,7 @@ public sealed class RpcV2JsonProtocol()
 
     protected override byte[] EmptyStructure { get; } = "{}"u8.ToArray();
 
-    protected override string? ReadErrorType(byte[] content)
+    protected override string? ReadErrorType(ReadOnlyMemory<byte> content)
     {
         if (content.Length == 0)
         {

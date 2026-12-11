@@ -392,7 +392,7 @@ public sealed class RestJson1ProtocolTests
         body switch
         {
             SmithyHttpBody.EventStreaming eventStreaming => eventStreaming.Content,
-            SmithyHttpBody.Bytes bytes => ToAsyncBytes([bytes.Content]),
+            SmithyHttpBody.Bytes bytes => ToAsyncBytes([bytes.Content.ToArray()]),
             _ => ToAsyncBytes([]),
         };
 

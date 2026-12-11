@@ -150,7 +150,7 @@ internal static class AwsSts
         XDocument document;
         try
         {
-            document = XDocument.Parse(Encoding.UTF8.GetString(response.Content));
+            document = XDocument.Parse(response.ContentText);
         }
         catch (XmlException exception)
         {
@@ -159,6 +159,10 @@ internal static class AwsSts
                 $"STS returned HTTP {(int)response.StatusCode} with a body that is not XML while assuming role {roleArn}.",
                 innerException: exception
             );
+        }
+        finally
+        {
+            response.Body.ReturnBuffer();
         }
 
         if ((int)response.StatusCode >= 400)

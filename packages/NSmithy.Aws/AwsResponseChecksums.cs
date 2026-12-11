@@ -53,7 +53,11 @@ internal static class AwsResponseChecksums
                 // A buffered body, none, or a stream declared empty: BufferedContent is empty for
                 // the latter two.
                 Span<byte> actual = stackalloc byte[AwsChecksums.MaxHashSize];
-                var length = AwsChecksums.Compute(algorithm, response.Body.BufferedContent, actual);
+                var length = AwsChecksums.Compute(
+                    algorithm,
+                    response.Body.BufferedContent.Span,
+                    actual
+                );
                 Verify(
                     algorithm,
                     header,

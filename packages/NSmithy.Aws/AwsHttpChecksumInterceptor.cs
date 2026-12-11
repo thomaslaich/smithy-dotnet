@@ -149,14 +149,14 @@ public sealed class AwsHttpChecksumInterceptor(
             return;
         }
 
-        byte[] body;
+        ReadOnlyMemory<byte> body;
         if (request.Body is SmithyHttpBody.Bytes bytes)
         {
             body = bytes.Content;
         }
         else if (ReferenceEquals(request.Body, SmithyHttpBody.Empty))
         {
-            body = [];
+            body = ReadOnlyMemory<byte>.Empty;
         }
         else
         {
@@ -177,7 +177,7 @@ public sealed class AwsHttpChecksumInterceptor(
 #pragma warning disable CA5351 // MD5 is what the trait requires here, not a security choice.
                 request.ContentHeaders["Content-MD5"] =
                 [
-                    Convert.ToBase64String(MD5.HashData(body)),
+                    Convert.ToBase64String(MD5.HashData(body.Span)),
                 ];
 #pragma warning restore CA5351
             }
@@ -194,7 +194,7 @@ public sealed class AwsHttpChecksumInterceptor(
 
         request.Headers[AwsChecksums.GetHeaderName(algorithm)] =
         [
-            AwsChecksums.ComputeBase64(algorithm, body),
+            AwsChecksums.ComputeBase64(algorithm, body.Span),
         ];
     }
 
