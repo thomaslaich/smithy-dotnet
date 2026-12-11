@@ -235,12 +235,12 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
     );
 
     private static byte[] ExtractResultPayload(
-        byte[] content,
+        ReadOnlyMemory<byte> content,
         string operationName,
         QueryProtocolKind kind
     )
     {
-        var root = XElement.Parse(Encoding.UTF8.GetString(content));
+        var root = XElement.Parse(Encoding.UTF8.GetString(content.Span));
         if (kind == QueryProtocolKind.Ec2Query)
         {
             return ElementBytes(root);
@@ -250,9 +250,12 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
         return result is null ? [] : ElementBytes(result);
     }
 
-    private static XElement ExtractErrorElement(byte[] content, QueryProtocolKind kind)
+    private static XElement ExtractErrorElement(
+        ReadOnlyMemory<byte> content,
+        QueryProtocolKind kind
+    )
     {
-        var root = XElement.Parse(Encoding.UTF8.GetString(content));
+        var root = XElement.Parse(Encoding.UTF8.GetString(content.Span));
         var error =
             kind == QueryProtocolKind.AwsQuery
                 ? Child(root, "Error")

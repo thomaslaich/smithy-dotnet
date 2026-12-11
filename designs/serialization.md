@@ -552,7 +552,9 @@ one read type every format takes without a copy: `Utf8JsonReader` and the
 protobuf reader take the span, XML decodes it to a string, and `CborReader`
 holds its input as memory. A `byte[]` converts to it implicitly, so a caller
 with an array passes it as is. The memory must stay unchanged until the read
-returns.
+returns. Decoded values do not alias it: every format copies a blob, strings
+are new, and a JSON document parses into its own copy. A caller can therefore
+read from a pooled buffer and return it once the read returns.
 
 Each format exposes one factory: `JsonCodecFactory`, `XmlCodecFactory`,
 `CborCodecFactory`, and `ProtoCodecFactory`, in the `NSmithy.Codecs.*`

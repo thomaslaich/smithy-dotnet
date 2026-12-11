@@ -34,7 +34,7 @@ public sealed class RestXmlProtocol : IProtocol
             return null;
         }
 
-        var document = XDocument.Parse(Encoding.UTF8.GetString(response.Content));
+        var document = XDocument.Parse(response.ContentText);
         var root =
             document.Root
             ?? throw new InvalidOperationException(
@@ -104,9 +104,9 @@ public sealed class RestXmlProtocol : IProtocol
                     ReadMode = readMode,
                 };
 
-        public byte[] PrepareErrorBody(byte[] content)
+        public ReadOnlyMemory<byte> PrepareErrorBody(ReadOnlyMemory<byte> content)
         {
-            var root = XElement.Parse(Encoding.UTF8.GetString(content));
+            var root = XElement.Parse(Encoding.UTF8.GetString(content.Span));
             if (!string.Equals(root.Name.LocalName, "ErrorResponse", StringComparison.Ordinal))
                 return content;
 

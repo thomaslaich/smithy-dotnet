@@ -69,6 +69,41 @@ public sealed class HttpClientTransportTests
         Assert.Equal("hello"u8.ToArray(), response.Content);
     }
 
+    [Fact]
+    public async Task SendAsyncReadsTheBodyIntoAPooledBufferThatReturnBufferReturns()
+    {
+        using var httpClient = new HttpClient(new BodyHandler("hello"u8.ToArray(), 5));
+        var transport = new HttpClientTransport(httpClient);
+
+        var response = await transport.SendAsync(
+            new SmithyHttpRequest(HttpMethod.Get, "https://example.test/body"),
+            SmithyHttpClientResponseMode.Buffer
+        );
+
+        var owner = Assert.IsType<SmithyHttpBody.Bytes>(response.Body).Owner;
+        Assert.NotNull(owner);
+        response.Body.ReturnBuffer();
+        Assert.Throws<ObjectDisposedException>(() => owner.WrittenMemory);
+    }
+
+    [Theory]
+    [InlineData(500_000_000L)] // a HEAD response's length, with no body
+    [InlineData(5_000_000_000L)] // longer than any array
+    public async Task SendAsyncDoesNotSizeTheBufferFromALengthNoBytesBackUp(long declared)
+    {
+        using var httpClient = new HttpClient(new BodyHandler([], declared));
+        var transport = new HttpClientTransport(httpClient);
+        var before = GC.GetTotalAllocatedBytes(precise: true);
+
+        var response = await transport.SendAsync(
+            new SmithyHttpRequest(HttpMethod.Head, "https://example.test/body"),
+            SmithyHttpClientResponseMode.Buffer
+        );
+
+        Assert.Same(SmithyHttpBody.Empty, response.Body);
+        Assert.InRange(GC.GetTotalAllocatedBytes(precise: true) - before, 0, 64L * 1024 * 1024);
+    }
+
     private sealed class BodyHandler(byte[] body, long? declaredLength) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(

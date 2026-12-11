@@ -29,12 +29,13 @@ transport abstractions plus the HTTP request and response objects. The
 hand-written client has no retry, interceptors, telemetry or auth, so it is a
 ceiling rather than a feature-equivalent comparison.
 
-Allocations do not decay. On `list-items-10000` NSmithy allocates 6,239 KB
+Allocations do not decay. On `list-items-10000` NSmithy allocates 4,789 KB
 against NSwag's 3,929 KB. `ListItemsAttributionBenchmarks` splits it: the codec
 alone allocates less than STJ source-gen on the same body (4,786 KB against
-5,489 KB), the client adds the 1.45 MB body array, and the immutable generated
-model plus collection wrappers allocate more than NSwag's whole call into
-mutable DTOs. Closing it needs a pooled body buffer and a span-based codec API.
+5,489 KB), and the client adds almost nothing to it, since the body is read
+into a pooled buffer (6,239 KB before, 2026-12-11 run). What remains is the
+immutable generated model plus collection wrappers, which allocate more than
+NSwag's whole call into mutable DTOs.
 
 ### HTTP binding on the server
 

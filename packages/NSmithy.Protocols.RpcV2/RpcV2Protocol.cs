@@ -57,7 +57,7 @@ public abstract class RpcV2Protocol : IProtocol
     }
 
     /// <summary>The <c>__type</c> of an error body, or null when it has none or is unreadable.</summary>
-    protected abstract string? ReadErrorType(byte[] content);
+    protected abstract string? ReadErrorType(ReadOnlyMemory<byte> content);
 
     /// <summary>A structure with no members in this protocol's format, such as <c>{}</c>.</summary>
     protected abstract byte[] EmptyStructure { get; }
@@ -815,7 +815,7 @@ public abstract class RpcV2Protocol : IProtocol
     private static bool IsUnit<T>(Schema schema) =>
         typeof(T) == typeof(SmithyUnit) || Schemas.IsSyntheticUnit(schema);
 
-    private static byte[] RequiredBody(byte[] content) =>
+    private static ReadOnlyMemory<byte> RequiredBody(ReadOnlyMemory<byte> content) =>
         content.Length == 0
             ? throw new InvalidOperationException("Response body is required but was empty.")
             : content;

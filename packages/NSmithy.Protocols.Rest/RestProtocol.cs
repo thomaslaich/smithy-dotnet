@@ -22,7 +22,7 @@ public interface IRestBodyCodecFactory : IProjectionCodecFactory
 
     string BlobContentType { get; }
 
-    byte[] PrepareErrorBody(byte[] content) => content;
+    ReadOnlyMemory<byte> PrepareErrorBody(ReadOnlyMemory<byte> content) => content;
 }
 
 /// <summary>
@@ -308,7 +308,7 @@ public static class RestProtocol
     private static T ReadResponse<T, TBuilder>(
         RestStructBinding<T, TBuilder> bound,
         SmithyHttpClientResponse response,
-        Func<byte[], byte[]>? prepareBody
+        Func<ReadOnlyMemory<byte>, ReadOnlyMemory<byte>>? prepareBody
     )
     {
         var builder = bound.Schema.CreateTypedBuilder();
@@ -583,7 +583,7 @@ public static class RestProtocol
     private static SmithyHttpBody ToHttpBody(byte[] content) =>
         content.Length == 0 ? SmithyHttpBody.Empty : new SmithyHttpBody.Bytes(content);
 
-    private static byte[]? BodyBytesOrNull(SmithyHttpBody body) =>
+    private static ReadOnlyMemory<byte>? BodyBytesOrNull(SmithyHttpBody body) =>
         body is SmithyHttpBody.Bytes bytes ? bytes.Content : null;
 
     private static Stream? BodyStreamOrNull(SmithyHttpBody body) =>
