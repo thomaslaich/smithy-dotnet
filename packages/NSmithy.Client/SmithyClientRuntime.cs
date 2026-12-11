@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using NSmithy.Core.Serde;
 using NSmithy.Http;
 
@@ -23,7 +24,7 @@ public sealed class SmithyClientRuntime(
     private readonly IHttpTransport transport =
         transport ?? throw new ArgumentNullException(nameof(transport));
 
-    // An array, not IReadOnlyList: this is foreach'd four times per invocation, and foreach over the
+    // An array, not IReadOnlyList: this is iterated on every invocation, and foreach over the
     // interface binds to IEnumerable<T>.GetEnumerator, which boxes an enumerator each time. Same
     // reasoning as the codec member-writer arrays.
     private readonly IClientInterceptor[] interceptors = [.. interceptors ?? []];
@@ -88,63 +89,71 @@ public sealed class SmithyClientRuntime(
         using var execution = CanInvokeDirect(binding)
             ? null
             : BeginExecution(binding, callerToken);
-        var cancellationToken = execution?.CancellationToken ?? callerToken;
         var bodies = new ResponseBodies();
+        TOutput output;
         try
         {
-            SmithyEndpoint? resolvedEndpoint;
+            SmithyHttpRequest request;
             if (execution is null)
             {
-                resolvedEndpoint = ApplyHostPrefix(
+                // The direct path makes one attempt, so its request is prepared as serialized.
+                var resolvedEndpoint = ApplyHostPrefix(
                     binding,
                     input,
                     endpointResolver?.StaticEndpoint
                 );
+                request = AttemptRequest.Prepare(
+                    binding.Protocol.SerializeRequest(input, callerToken),
+                    resolvedEndpoint,
+                    userAgent,
+                    clone: false
+                );
             }
             else
             {
-                await ResolveEndpointAndAuthAsync(execution, binding, input, cancellationToken)
+                await ResolveEndpointAndAuthAsync(
+                        execution,
+                        binding,
+                        input,
+                        execution.CancellationToken
+                    )
                     .ConfigureAwait(false);
-                resolvedEndpoint = execution.Endpoint;
                 if (interceptors.Length > 0)
                 {
                     input = BeforeSerialization(execution.Context!, input);
                 }
-            }
 
-            var request = binding.Protocol.SerializeRequest(input, callerToken);
-            if (execution is not null)
-            {
+                request = binding.Protocol.SerializeRequest(input, callerToken);
                 if (interceptors.Length > 0)
                 {
-                    request = await BeforeRetryLoopAsync(
-                            execution.Context!,
-                            request,
-                            cancellationToken
-                        )
-                        .ConfigureAwait(false);
+                    // The request hooks hand their result back through the execution, so these
+                    // awaits share the state machine's ValueTask awaiter.
+                    await BeforeRetryLoopAsync(execution, request).ConfigureAwait(false);
+                    request = execution.Request!;
                 }
 
                 execution.BeginAttempts(retryStrategy, request);
             }
 
+            // The attempt number, its span and the retry delay live on the execution: the direct
+            // path makes one attempt and carries none of them.
             SmithyHttpClientResponse? response;
-            var retryDelay = TimeSpan.Zero;
-            for (var attempt = 1; ; attempt++)
+            while (true)
             {
-                execution?.Context?.Set(SmithyContextKeys.Attempt, attempt);
-                using var attemptActivity = execution?.Telemetry.StartAttempt(attempt);
-
-                var attemptRequest = AttemptRequest.Prepare(
-                    request,
-                    resolvedEndpoint,
-                    userAgent,
-                    clone: execution?.CanRetry == true
-                );
+                execution?.StartAttempt();
+                // Every attempt starts again from the request the retry loop began with.
+                var attemptRequest = execution is null
+                    ? request
+                    : AttemptRequest.Prepare(
+                        request,
+                        execution.Endpoint,
+                        userAgent,
+                        clone: execution.CanRetry
+                    );
                 if (interceptors.Length > 0 || execution?.AuthScheme is not null)
                 {
-                    attemptRequest = await SignAsync(execution!, attemptRequest, cancellationToken)
-                        .ConfigureAwait(false);
+                    await SignAsync(execution!, attemptRequest).ConfigureAwait(false);
+                    attemptRequest = execution!.Request!;
                 }
 
                 var streamingResponse = attemptRequest.ExpectStreamingResponse;
@@ -156,15 +165,16 @@ public sealed class SmithyClientRuntime(
                             streamingResponse
                                 ? SmithyHttpClientResponseMode.Stream
                                 : SmithyHttpClientResponseMode.Buffer,
-                            cancellationToken
+                            execution?.CancellationToken ?? callerToken
                         )
                         .ConfigureAwait(false);
                 }
                 catch (Exception transportError)
-                    when (execution?.CanRetry == true && !cancellationToken.IsCancellationRequested)
+                    when (execution is { CanRetry: true }
+                        && !execution.CancellationToken.IsCancellationRequested
+                    )
                 {
-                    OperationTelemetry.AttemptFailed(attemptActivity, transportError);
-                    if (!execution.ShouldRetry(attempt, null, transportError, out retryDelay))
+                    if (!execution.ShouldRetry(null, transportError))
                     {
                         throw;
                     }
@@ -176,7 +186,9 @@ public sealed class SmithyClientRuntime(
                 // block, which would grow the state machine.
                 if (response is null)
                 {
-                    await DelayAsync(retryDelay, cancellationToken).ConfigureAwait(false);
+                    await DelayAsync(execution!.RetryDelay, execution.CancellationToken)
+                        .ConfigureAwait(false);
+                    execution.EndAttempt();
                     continue;
                 }
 
@@ -190,17 +202,17 @@ public sealed class SmithyClientRuntime(
 
                     for (var i = interceptors.Length - 1; i >= 0; i--)
                     {
-                        var interceptor = interceptors[i];
                         response =
-                            await interceptor
+                            await interceptors[i]
                                 .OnBeforeDeserializationAsync(
                                     execution!.Context!,
                                     response,
-                                    cancellationToken
+                                    execution.CancellationToken
                                 )
                                 .ConfigureAwait(false)
-                            ?? throw new InvalidOperationException(
-                                $"{interceptor.GetType().Name}.{nameof(IClientInterceptor.OnBeforeDeserializationAsync)} returned null."
+                            ?? throw ReturnedNull(
+                                interceptors[i],
+                                nameof(IClientInterceptor.OnBeforeDeserializationAsync)
                             );
                         bodies.Receive(response.Body);
                     }
@@ -211,7 +223,11 @@ public sealed class SmithyClientRuntime(
                 if (!streamingResponse && response.Body is SmithyHttpBody.Streaming streaming)
                 {
                     bodies.Disown();
-                    response = await BufferAsync(response, streaming, cancellationToken)
+                    response = await BufferAsync(
+                            response,
+                            streaming,
+                            execution?.CancellationToken ?? callerToken
+                        )
                         .ConfigureAwait(false);
                     bodies.Receive(response.Body);
                 }
@@ -219,36 +235,40 @@ public sealed class SmithyClientRuntime(
                 if (!binding.Protocol.IsErrorResponse(response))
                 {
                     execution?.Session?.RecordSuccess();
+                    execution?.EndAttempt();
                     break;
                 }
 
                 var error =
                     await binding
-                        .Protocol.DeserializeErrorAsync(response, cancellationToken)
+                        .Protocol.DeserializeErrorAsync(
+                            response,
+                            execution?.CancellationToken ?? callerToken
+                        )
                         .ConfigureAwait(false)
                     ?? new SmithyClientException(
                         response.StatusCode,
                         response.ReasonPhrase,
                         binding.Protocol.ReadErrorCode(response)
                     );
-                OperationTelemetry.AttemptFailed(attemptActivity, error);
-                if (
-                    execution is null
-                    || !execution.ShouldRetry(attempt, response, error, out retryDelay)
-                )
+                if (execution is null || !execution.ShouldRetry(response, error))
                 {
                     throw error;
                 }
 
                 // The strategy has seen the response, so nothing reads it again.
                 await bodies.ReleaseAsync().ConfigureAwait(false);
-                await DelayAsync(retryDelay, cancellationToken).ConfigureAwait(false);
+                await DelayAsync(execution.RetryDelay, execution.CancellationToken)
+                    .ConfigureAwait(false);
+                execution.EndAttempt();
             }
 
-            var output = await binding
+            output = await binding
                 .Protocol.DeserializeResponseAsync(
                     response,
-                    response.Body is SmithyHttpBody.Streaming ? callerToken : cancellationToken
+                    response.Body is SmithyHttpBody.Streaming
+                        ? callerToken
+                        : execution?.CancellationToken ?? callerToken
                 )
                 .ConfigureAwait(false);
             if (request.ExpectStreamingResponse)
@@ -260,8 +280,6 @@ public sealed class SmithyClientRuntime(
             {
                 interceptors[i].OnAfterDeserialization(execution!.Context!, output);
             }
-
-            return output;
         }
         catch (OperationCanceledException) when (execution?.TimedOut(callerToken) == true)
         {
@@ -280,25 +298,41 @@ public sealed class SmithyClientRuntime(
         }
         finally
         {
-            try
+            if (execution is not null)
             {
-                if (execution is not null)
-                {
-                    for (var i = interceptors.Length - 1; i >= 0; i--)
-                    {
-                        interceptors[i].OnAfterExecution(execution.Context!, execution.Error);
-                    }
+                Complete(execution);
+            }
 
-                    execution.Telemetry.Complete(execution.Error);
-                }
-            }
-            finally
+            // After the last hook, so a hook may still read a buffered body it kept.
+            await bodies.ReleaseAsync().ConfigureAwait(false);
+            execution?.ThrowIfCompletionFailed();
+        }
+
+        return output;
+    }
+
+    // Ends the execution: runs OnAfterExecution and records the outcome. A hook's exception is
+    // kept on the execution rather than thrown, so the caller releases the response bodies first.
+    private void Complete(ClientExecution execution)
+    {
+        execution.EndAttempt();
+        try
+        {
+            for (var i = interceptors.Length - 1; i >= 0; i--)
             {
-                // After the last hook, so a hook may still read a buffered body it kept.
-                await bodies.ReleaseAsync().ConfigureAwait(false);
+                interceptors[i].OnAfterExecution(execution.Context!, execution.Error);
             }
+
+            execution.Telemetry.Complete(execution.Error);
+        }
+        catch (Exception hookError)
+        {
+            execution.CompletionError = ExceptionDispatchInfo.Capture(hookError);
         }
     }
+
+    private static InvalidOperationException ReturnedNull(object source, string member) =>
+        new($"{source.GetType().Name}.{member} returned null.");
 
     private ClientExecution BeginExecution<TInput, TOutput>(
         SmithyOperationBinding<TInput, TOutput> binding,
@@ -311,11 +345,9 @@ public sealed class SmithyClientRuntime(
             || (binding.AuthSchemeIds.Count > 0 && authSchemes.Count > 0);
         return new ClientExecution(
             needsContext ? CreateContext(binding) : null,
-            new OperationTelemetry(
-                binding.ActivityName,
-                binding.ServiceIdTag,
-                binding.OperationId.Name
-            ),
+            binding.ActivityName,
+            binding.ServiceIdTag,
+            binding.OperationId.Name,
             operationTimeout,
             callerToken
         );
@@ -449,12 +481,14 @@ public sealed class SmithyClientRuntime(
         return changed ? (TInput)current! : input;
     }
 
-    private async ValueTask<SmithyHttpRequest> BeforeRetryLoopAsync(
-        SmithyContext context,
-        SmithyHttpRequest request,
-        CancellationToken cancellationToken
+    // Leaves the result in execution.Request.
+    private async ValueTask BeforeRetryLoopAsync(
+        ClientExecution execution,
+        SmithyHttpRequest request
     )
     {
+        var context = execution.Context!;
+        var cancellationToken = execution.CancellationToken;
         foreach (var interceptor in interceptors)
         {
             request =
@@ -466,17 +500,15 @@ public sealed class SmithyClientRuntime(
                 );
         }
 
-        return request;
+        execution.Request = request;
     }
 
     // User interceptors finish request preparation before the selected signer sees it.
-    private async ValueTask<SmithyHttpRequest> SignAsync(
-        ClientExecution execution,
-        SmithyHttpRequest request,
-        CancellationToken cancellationToken
-    )
+    // Leaves the result in execution.Request.
+    private async ValueTask SignAsync(ClientExecution execution, SmithyHttpRequest request)
     {
         var context = execution.Context!;
+        var cancellationToken = execution.CancellationToken;
         foreach (var interceptor in interceptors)
         {
             request =
@@ -520,7 +552,7 @@ public sealed class SmithyClientRuntime(
                 );
         }
 
-        return request;
+        execution.Request = request;
     }
 
     private static async ValueTask<SmithyHttpClientResponse> BufferAsync(

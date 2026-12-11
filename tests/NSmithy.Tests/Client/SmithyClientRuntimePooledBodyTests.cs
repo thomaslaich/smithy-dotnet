@@ -221,6 +221,54 @@ public sealed class SmithyClientRuntimePooledBodyTests
         Assert.True(IsReturned(replacement));
     }
 
+    [Fact]
+    public async Task ReturnsARetriedAttemptsBufferBeforeTheNextAttempt()
+    {
+        var (failed, failedBuffer) = Pooled(HttpStatusCode.ServiceUnavailable, "busy");
+        var (succeeded, succeededBuffer) = Pooled(HttpStatusCode.OK, "body");
+        var returnedBeforeRetry = false;
+        var reader = new ReadingInterceptor(() => IsReturned(succeededBuffer));
+        var runtime = new SmithyClientRuntime(
+            new SequenceTransport(failed, succeeded)
+            {
+                OnSend = attempt => returnedBeforeRetry |= attempt == 2 && IsReturned(failedBuffer),
+            },
+            [reader],
+            new SmithySimpleRetryStrategy(maxAttempts: 2, shouldRetry: _ => true)
+        );
+
+        var output = await runtime.InvokeAsync(
+            Binding(new BodyProtocol(modelsErrors: false)),
+            "input"
+        );
+
+        Assert.Equal("body", output);
+        Assert.True(returnedBeforeRetry);
+        Assert.Equal(["after deserialization: body", "after execution: body"], reader.Reads);
+        Assert.True(IsReturned(succeededBuffer));
+    }
+
+    [Fact]
+    public async Task KeepsTheBufferOfTheAttemptTheStrategyGivesUpOn()
+    {
+        var (first, firstBuffer) = Pooled(HttpStatusCode.ServiceUnavailable, "busy");
+        var (last, lastBuffer) = Pooled(HttpStatusCode.ServiceUnavailable, "still busy");
+        var reader = new ReadingInterceptor(() => IsReturned(lastBuffer));
+        var runtime = new SmithyClientRuntime(
+            new SequenceTransport(first, last),
+            [reader],
+            new SmithySimpleRetryStrategy(maxAttempts: 2, shouldRetry: _ => true)
+        );
+
+        await Assert.ThrowsAsync<SmithyClientException>(() =>
+            runtime.InvokeAsync(Binding(new BodyProtocol(modelsErrors: false)), "input")
+        );
+
+        Assert.True(IsReturned(firstBuffer));
+        Assert.Equal(["after execution: still busy"], reader.Reads);
+        Assert.True(IsReturned(lastBuffer));
+    }
+
     [Theory]
     [MemberData(nameof(Paths))]
     public async Task LeavesTheBufferOfAStreamingOutputToTheOutput(bool interceptors)
@@ -294,11 +342,18 @@ public sealed class SmithyClientRuntimePooledBodyTests
     {
         private int attempts;
 
+        // Called with the 1-based attempt number before the response is returned.
+        public Action<int>? OnSend { get; init; }
+
         public Task<SmithyHttpClientResponse> SendAsync(
             SmithyHttpRequest request,
             SmithyHttpClientResponseMode responseMode,
             CancellationToken cancellationToken = default
-        ) => Task.FromResult(responses[Math.Min(attempts++, responses.Length - 1)]);
+        )
+        {
+            OnSend?.Invoke(attempts + 1);
+            return Task.FromResult(responses[Math.Min(attempts++, responses.Length - 1)]);
+        }
     }
 
     // Reads the body as text, so a returned buffer shows up as a failed read.

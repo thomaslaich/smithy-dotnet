@@ -3,6 +3,9 @@ using System.Text;
 using Bench.Clients;
 using Bench.Hosting;
 using BenchmarkDotNet.Attributes;
+using NSmithy.Client;
+using NSmithy.Core;
+using NSmithy.Http;
 
 namespace Bench.Micro;
 
@@ -171,4 +174,103 @@ internal sealed class ResponseCapturingHandler(HttpMessageHandler inner) : Deleg
         response.Dispose();
         return replacement;
     }
+}
+
+/// <summary>
+/// The client runtime when the transport completes asynchronously, as a real HTTP call does.
+/// </summary>
+/// <remarks>
+/// <see cref="ClientBenchmarks"/> answers from a transport that completes synchronously, so the
+/// runtime's async state machine never suspends and is never boxed. Here the transport returns a
+/// pending task that the benchmark completes after the call, on the same thread, so the box is
+/// allocated and measured. The protocol does no codec work: what remains is the runtime.
+/// </remarks>
+[MemoryDiagnoser]
+public class ClientRuntimeAsyncTransportBenchmarks
+{
+    private readonly PendingTransport transport = new();
+    private readonly SmithyOperationBinding<string, string> binding = new(
+        ShapeId.Parse("bench#Service"),
+        ShapeId.Parse("bench#Operation"),
+        new MinimalProtocol()
+    );
+    private SmithyClientRuntime direct = null!;
+    private SmithyClientRuntime intercepted = null!;
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        var endpoint = new Uri("http://localhost");
+        direct = new SmithyClientRuntime(transport, endpoint: endpoint);
+        intercepted = new SmithyClientRuntime(
+            transport,
+            [new PassThroughInterceptor()],
+            endpoint: endpoint
+        );
+    }
+
+    /// <summary>No interceptors, retries, deadline, auth or telemetry: the direct path.</summary>
+    [Benchmark(Baseline = true)]
+    public Task<string> Direct() => Call(direct);
+
+    /// <summary>One interceptor that overrides nothing: the full path.</summary>
+    [Benchmark]
+    public Task<string> Interceptor() => Call(intercepted);
+
+    private Task<string> Call(SmithyClientRuntime runtime)
+    {
+        var call = runtime.InvokeAsync(binding, "input");
+        transport.Complete();
+        return call;
+    }
+
+    private sealed class PendingTransport : IHttpTransport
+    {
+        private static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> NoHeaders =
+            new Dictionary<string, IReadOnlyList<string>>();
+        private static readonly SmithyHttpClientResponse Response = new(
+            HttpStatusCode.OK,
+            "OK",
+            new SmithyHttpBody.Bytes("{}"u8.ToArray()),
+            NoHeaders,
+            NoHeaders
+        );
+
+        private TaskCompletionSource<SmithyHttpClientResponse>? pending;
+
+        public Task<SmithyHttpClientResponse> SendAsync(
+            SmithyHttpRequest request,
+            SmithyHttpClientResponseMode responseMode,
+            CancellationToken cancellationToken = default
+        )
+        {
+            // Continuations run inline when the benchmark completes the task.
+            pending = new TaskCompletionSource<SmithyHttpClientResponse>();
+            return pending.Task;
+        }
+
+        public void Complete() => pending!.SetResult(Response);
+    }
+
+    private sealed class MinimalProtocol : IClientOperationProtocol<string, string>
+    {
+        public SmithyHttpRequest SerializeRequest(
+            string input,
+            CancellationToken cancellationToken = default
+        ) => new(HttpMethod.Get, "/operation");
+
+        public ValueTask<string> DeserializeResponseAsync(
+            SmithyHttpClientResponse response,
+            CancellationToken cancellationToken = default
+        ) => ValueTask.FromResult("output");
+
+        public bool IsErrorResponse(SmithyHttpClientResponse response) => false;
+
+        public ValueTask<Exception?> DeserializeErrorAsync(
+            SmithyHttpClientResponse response,
+            CancellationToken cancellationToken = default
+        ) => ValueTask.FromResult<Exception?>(null);
+    }
+
+    private sealed class PassThroughInterceptor : IClientInterceptor;
 }

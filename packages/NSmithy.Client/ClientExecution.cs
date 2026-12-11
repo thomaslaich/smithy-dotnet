@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using NSmithy.Http;
 
 namespace NSmithy.Client;
@@ -10,19 +12,21 @@ namespace NSmithy.Client;
 internal sealed class ClientExecution : IDisposable
 {
     private readonly CancellationTokenSource? timeoutSource;
+    private Activity? attemptActivity;
 
     // The deadline covers establishing the exchange: endpoint resolution, serialization, every
     // attempt, backoff delays, and receiving the response. An established streaming response body
     // is consumed after the operation returns, so it uses the caller's token instead.
     public ClientExecution(
         SmithyContext? context,
-        OperationTelemetry telemetry,
+        string activityName,
+        string service,
+        string method,
         TimeSpan? timeout,
         CancellationToken callerToken
     )
     {
         Context = context;
-        Telemetry = telemetry;
         if (timeout is { } deadline)
         {
             timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(callerToken);
@@ -33,6 +37,9 @@ internal sealed class ClientExecution : IDisposable
         {
             CancellationToken = callerToken;
         }
+
+        // Started last, so nothing above can fail with the span open.
+        Telemetry = new OperationTelemetry(activityName, service, method);
     }
 
     /// <summary>Null when no interceptor, retry strategy or auth scheme needs one.</summary>
@@ -47,6 +54,9 @@ internal sealed class ClientExecution : IDisposable
     public SmithyEndpoint? Endpoint { get; set; }
 
     public ISmithyAuthScheme? AuthScheme { get; set; }
+
+    /// <summary>The request the last request-hook stage returned.</summary>
+    public SmithyHttpRequest? Request { get; set; }
 
     public SmithyIdentityProperties? IdentityProperties { get; set; }
 
@@ -69,22 +79,43 @@ internal sealed class ClientExecution : IDisposable
             && request.Body is not SmithyHttpBody.Streaming and not SmithyHttpBody.EventStreaming;
     }
 
-    /// <summary>
-    /// Asks the retry strategy about a failed attempt, if the request can be retried.
-    /// </summary>
-    public bool ShouldRetry(
-        int attempt,
-        SmithyHttpClientResponse? response,
-        Exception error,
-        out TimeSpan delay
-    )
+    /// <summary>The 1-based number of the current attempt.</summary>
+    public int Attempt { get; private set; }
+
+    /// <summary>The delay before the next attempt, once <see cref="ShouldRetry"/> says to retry.</summary>
+    public TimeSpan RetryDelay { get; private set; }
+
+    public void StartAttempt()
     {
+        Attempt++;
+        Context?.Set(SmithyContextKeys.Attempt, Attempt);
+        attemptActivity = Telemetry.StartAttempt(Attempt);
+    }
+
+    public void EndAttempt()
+    {
+        attemptActivity?.Dispose();
+        attemptActivity = null;
+    }
+
+    /// <summary>
+    /// Records a failed attempt on its span and asks the retry strategy about it, if the request
+    /// can be retried.
+    /// </summary>
+    public bool ShouldRetry(SmithyHttpClientResponse? response, Exception error)
+    {
+        OperationTelemetry.AttemptFailed(attemptActivity, error);
         var decision = CanRetry
-            ? Session!.Classify(new SmithyRetryOutcome(attempt, response, error, Context!))
+            ? Session!.Classify(new SmithyRetryOutcome(Attempt, response, error, Context!))
             : SmithyRetryDecision.GiveUp;
-        delay = decision.Delay;
+        RetryDelay = decision.Delay;
         return decision.ShouldRetry;
     }
+
+    /// <summary>An exception an <see cref="IClientInterceptor.OnAfterExecution"/> hook threw.</summary>
+    public ExceptionDispatchInfo? CompletionError { get; set; }
+
+    public void ThrowIfCompletionFailed() => CompletionError?.Throw();
 
     /// <summary>True when the deadline, not the caller, cancelled the operation.</summary>
     public bool TimedOut(CancellationToken callerToken) =>
@@ -92,6 +123,7 @@ internal sealed class ClientExecution : IDisposable
 
     public void Dispose()
     {
+        EndAttempt();
         Telemetry.Dispose();
         timeoutSource?.Dispose();
     }

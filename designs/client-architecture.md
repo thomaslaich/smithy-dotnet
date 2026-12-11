@@ -45,18 +45,27 @@ buffers a unary response and classifies an error response
 matches). The retry strategy classifies a failed attempt.
 
 The runtime takes the direct path when nothing needs a wrapper: no
-interceptors, retry strategy, deadline, auth scheme for the operation, dynamic endpoint
-resolver, or telemetry listener. The direct path is the same method with no
-execution: one attempt without hooks. Everything else hangs off a per-call
-`ClientExecution` that the full path creates: the context, the deadline, the
-operation span, tags and duration (`OperationTelemetry`), and the resolved
-endpoint and auth scheme. Attempts run inline rather than through a helper or a
-middleware chain, so the direct path is one async state machine and allocates
-nothing the exchange does not need. `AttemptRequest` resolves the request URI
-against the endpoint and clones a request that later attempts start from again.
+interceptors, retry strategy, deadline, auth scheme for the operation, dynamic
+endpoint resolver, or telemetry listener. The direct path is the same method
+with no execution: one attempt without hooks, whose request is prepared as it
+is serialized. Everything else hangs off a per-call `ClientExecution` that the
+full path creates: the context, the deadline, the operation span, tags and
+duration (`OperationTelemetry`), the resolved endpoint and auth scheme, the
+retry session, and the current attempt with its span and retry delay.
+`AttemptRequest` resolves the request URI against the endpoint and clones a
+request that later attempts start from again.
 
-Response bodies have one owner per operation, `ResponseBodies`, a struct in
-the operation's state machine. It records every body the operation receives,
+Attempts run inline rather than through a helper or a middleware chain, so the
+direct path is one async state machine. When the transport completes
+asynchronously, as a real HTTP call does, that state machine is boxed, and the
+full path's state stays on `ClientExecution` rather than in the box: the
+request hooks hand their result back through the execution so their awaits
+share one awaiter. The direct path's box is 8 bytes larger than a direct path
+written as its own method (`ClientRuntimeAsyncTransportBenchmarks`), which is
+the cost of one attempt implementation.
+
+Response bodies have one owner per operation, `ResponseBodies`, a
+single-field struct in the operation's state machine. It records every body the operation receives,
 including bodies an `OnBeforeDeserializationAsync` hook replaced, and releases
 them once, after `OnAfterExecution`; a retried attempt's body is released once
 the retry strategy has classified it. A streaming output takes over its body.

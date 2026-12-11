@@ -12,12 +12,14 @@ namespace NSmithy.Client;
 /// </summary>
 /// <remarks>
 /// A mutable struct kept in the operation's async state machine, so it allocates nothing until a
-/// hook replaces a pooled body. It must not be copied.
+/// hook replaces a pooled body. It must not be copied. One field holds either the current body or,
+/// once a pooled body is replaced, a list whose last element is the current body; the direct path
+/// keeps one field in its state machine. Bodies are told apart by reference and by the pooled
+/// buffer they own, so two bodies over one buffer return it once.
 /// </remarks>
 internal struct ResponseBodies
 {
-    private SmithyHttpBody? current;
-    private List<SmithyHttpBody>? replaced;
+    private object? owned;
 
     /// <summary>
     /// Records the body the operation reads next: an attempt's response body, or a hook's or the
@@ -25,59 +27,89 @@ internal struct ResponseBodies
     /// </summary>
     public void Receive(SmithyHttpBody body)
     {
-        if (ReferenceEquals(body, current))
+        switch (owned)
         {
-            return;
-        }
-
-        if (current is SmithyHttpBody.Bytes)
-        {
-            (replaced ??= []).Add(current);
-        }
-
-        // A hook may hand back a body it replaced earlier.
-        if (replaced is not null)
-        {
-            for (var i = replaced.Count - 1; i >= 0; i--)
-            {
-                if (ReferenceEquals(replaced[i], body))
+            case null:
+                owned = body;
+                return;
+            case SmithyHttpBody current:
+                if (SameBody(current, body))
                 {
-                    replaced.RemoveAt(i);
+                    owned = body;
+                    return;
                 }
-            }
-        }
 
-        current = body;
+                // A replaced stream belongs to the hook that replaced it, or buffering disposed it.
+                owned =
+                    current is SmithyHttpBody.Bytes
+                        ? new List<SmithyHttpBody> { current, body }
+                        : body;
+                return;
+            case List<SmithyHttpBody> bodies:
+                var last = bodies.Count - 1;
+                if (bodies[last] is not SmithyHttpBody.Bytes)
+                {
+                    bodies.RemoveAt(last);
+                }
+
+                // A hook may hand back a body it replaced earlier.
+                for (var i = bodies.Count - 1; i >= 0; i--)
+                {
+                    if (SameBody(bodies[i], body))
+                    {
+                        bodies.RemoveAt(i);
+                    }
+                }
+
+                bodies.Add(body);
+                return;
+        }
     }
 
     /// <summary>Gives up the current body, which the runtime is about to buffer and dispose.</summary>
-    public void Disown() => current = null;
+    public void Disown()
+    {
+        if (owned is List<SmithyHttpBody> bodies)
+        {
+            bodies.RemoveAt(bodies.Count - 1);
+        }
+        else
+        {
+            owned = null;
+        }
+    }
 
     /// <summary>
     /// Hands every body to a streaming output, which reads the current one, and so possibly the
     /// ones it replaced, after the operation returns.
     /// </summary>
-    public void HandOver()
-    {
-        current = null;
-        replaced = null;
-    }
+    public void HandOver() => owned = null;
 
     /// <summary>Releases every body and forgets them.</summary>
     public ValueTask ReleaseAsync()
     {
-        if (replaced is not null)
+        var released = owned;
+        owned = null;
+        SmithyHttpBody? last;
+        if (released is List<SmithyHttpBody> bodies)
         {
-            foreach (var body in replaced)
+            if (bodies.Count == 0)
             {
-                body.ReturnBuffer();
+                return ValueTask.CompletedTask;
             }
 
-            replaced = null;
+            for (var i = 0; i < bodies.Count - 1; i++)
+            {
+                bodies[i].ReturnBuffer();
+            }
+
+            last = bodies[^1];
+        }
+        else
+        {
+            last = (SmithyHttpBody?)released;
         }
 
-        var last = current;
-        current = null;
         if (last is SmithyHttpBody.Streaming streaming)
         {
             return streaming.Content.DisposeAsync();
@@ -86,4 +118,12 @@ internal struct ResponseBodies
         last?.ReturnBuffer();
         return ValueTask.CompletedTask;
     }
+
+    private static bool SameBody(SmithyHttpBody left, SmithyHttpBody right) =>
+        ReferenceEquals(left, right)
+        || (
+            left is SmithyHttpBody.Bytes { Owner: { } owner }
+            && right is SmithyHttpBody.Bytes { Owner: var other }
+            && ReferenceEquals(owner, other)
+        );
 }
