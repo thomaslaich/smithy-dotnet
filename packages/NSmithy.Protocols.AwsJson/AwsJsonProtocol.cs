@@ -217,11 +217,14 @@ public abstract class AwsJsonProtocol(string contentType) : IProtocol
         ArgumentNullException.ThrowIfNull(response);
 
         var headerValue =
-            TryGetFirstHeaderValue(response.Headers, "X-Amzn-Errortype")
-            ?? TryGetFirstHeaderValue(response.ContentHeaders, "X-Amzn-Errortype");
+            OperationProtocolErrors.TryGetFirstHeaderValue(response.Headers, "X-Amzn-Errortype")
+            ?? OperationProtocolErrors.TryGetFirstHeaderValue(
+                response.ContentHeaders,
+                "X-Amzn-Errortype"
+            );
         if (!string.IsNullOrWhiteSpace(headerValue))
         {
-            return NormalizeErrorType(headerValue);
+            return OperationProtocolErrors.NormalizeErrorType(headerValue);
         }
 
         if (response.Content.Length == 0)
@@ -242,7 +245,7 @@ public abstract class AwsJsonProtocol(string contentType) : IProtocol
                 && dunderType.ValueKind == JsonValueKind.String
             )
             {
-                return NormalizeErrorType(dunderType.GetString());
+                return OperationProtocolErrors.NormalizeErrorType(dunderType.GetString());
             }
 
             if (
@@ -250,7 +253,7 @@ public abstract class AwsJsonProtocol(string contentType) : IProtocol
                 && code.ValueKind == JsonValueKind.String
             )
             {
-                return NormalizeErrorType(code.GetString());
+                return OperationProtocolErrors.NormalizeErrorType(code.GetString());
             }
         }
         catch (JsonException)
@@ -259,47 +262,5 @@ public abstract class AwsJsonProtocol(string contentType) : IProtocol
         }
 
         return null;
-    }
-
-    private static string? TryGetFirstHeaderValue(
-        IReadOnlyDictionary<string, IReadOnlyList<string>> headers,
-        string name
-    )
-    {
-        foreach (var header in headers)
-        {
-            if (
-                string.Equals(header.Key, name, StringComparison.OrdinalIgnoreCase)
-                && header.Value.Count > 0
-            )
-            {
-                return header.Value[0];
-            }
-        }
-
-        return null;
-    }
-
-    private static string NormalizeErrorType(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return string.Empty;
-        }
-
-        var text = value;
-        var colon = text.IndexOf(':', StringComparison.Ordinal);
-        if (colon >= 0)
-        {
-            text = text[..colon];
-        }
-
-        var hash = text.LastIndexOf('#');
-        if (hash >= 0)
-        {
-            text = text[(hash + 1)..];
-        }
-
-        return text;
     }
 }

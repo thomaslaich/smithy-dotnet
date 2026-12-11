@@ -13,6 +13,9 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Added
 
+- **`OperationProtocolErrors.NormalizeErrorType` and `TryGetFirstHeaderValue`.** The error-type
+  helpers that restJson1, simpleRestJson, and AWS JSON each carried a private copy of are public,
+  for protocol authors who read an error discriminator from a header or body.
 - **Host adapters outside NSmithy.** `NSmithy.Server` no longer grants `NSmithy.Server.AspNetCore`
   and `NSmithy.Server.Mcp` access to its internals, so a host such as AWS Lambda or a test host can
   do everything they do with its public API. `ServerOperationBinding.DescribeRequest` and
@@ -54,6 +57,9 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   `OnBeforeDeserializationAsync` hook returns a streaming body for a non-streaming operation, the
   client runtime buffers it before deserialization; REST, AWS JSON and AWS Query previously read
   such a body as empty.
+- **`NSmithy.Protocols.RestXml` no longer depends on `NSmithy.Protocols.RestJson`.** It never used
+  it. A project that relied on getting `NSmithy.Protocols.RestJson` or `NSmithy.Codecs.Json`
+  through RestXml must reference them itself.
 
 - **Buffered bodies are pooled.** `HttpClientTransport` and the ASP.NET Core host read a
   buffered body into an `ArrayPool<byte>` buffer instead of a body-sized array. The client

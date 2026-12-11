@@ -93,6 +93,13 @@ exactly as in the Smithy model:
 - Lists have a single element member.
 - Maps have a key member and a value member.
 
+The schema types live in `NSmithy.Core.Serde`, one file per concern:
+`Schema.cs` (the `Schema` bases and `LazySchema<T>`), `PrimitiveSchemas.cs`,
+`MemberSchema.cs`, `StructSchema.cs` (with `UnitSchema` and `StructProjection`),
+`NullableSchema.cs`, `CollectionSchemas.cs` (lists and maps), `UnionSchema.cs`,
+`EnumSchemas.cs`, `EventStreamSchema.cs`, `OperationSchemas.cs`,
+`ServiceSchema.cs`, and `Schemas.cs` (the prelude factory).
+
 ```csharp
 public abstract class Schema
 {
@@ -693,7 +700,12 @@ protocol implements `DeserializeErrorAsync` by passing its discrimination rules
 to the shared `OperationProtocolErrors.DeserializeModeledError` resolver: the
 discriminator extractor, whether a discriminator is required (rpc-style
 protocols always carry one), and whether the HTTP status may resolve an error
-the discriminator did not.
+the discriminator did not. `OperationProtocolErrors` also holds the helpers
+discriminator extractors share: `TryGetFirstHeaderValue` reads a header
+case-insensitively, and `NormalizeErrorType` strips a `ns#` prefix and a `:`
+suffix. restJson1 and simpleRestJson read the error type through one JSON
+reader in `NSmithy.Protocols.RestJson`, which differs between them only in the
+header it reads and in whether it falls back to the body's `code` member.
 
 ### HTTP bindings
 

@@ -100,19 +100,60 @@ public static class OperationProtocolErrors
             return null;
         }
 
-        if (string.IsNullOrWhiteSpace(errorType))
+        return string.IsNullOrWhiteSpace(errorType) ? null : NormalizeErrorType(errorType);
+    }
+
+    /// <summary>
+    /// <paramref name="value"/> without a namespace (<c>ns#Name</c>) or a trailing <c>:</c>
+    /// suffix. Empty when <paramref name="value"/> is null or whitespace.
+    /// </summary>
+    public static string NormalizeErrorType(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
         {
-            return null;
+            return string.Empty;
         }
 
-        var colon = errorType.IndexOf(':', StringComparison.Ordinal);
+        var text = value;
+        var colon = text.IndexOf(':', StringComparison.Ordinal);
         if (colon >= 0)
         {
-            errorType = errorType[..colon];
+            text = text[..colon];
         }
 
-        var hash = errorType.LastIndexOf('#');
-        return hash >= 0 ? errorType[(hash + 1)..] : errorType;
+        var hash = text.LastIndexOf('#');
+        if (hash >= 0)
+        {
+            text = text[(hash + 1)..];
+        }
+
+        return text;
+    }
+
+    /// <summary>
+    /// The first value of the header <paramref name="name"/>, matched case-insensitively, or null
+    /// when <paramref name="headers"/> has no value for it.
+    /// </summary>
+    public static string? TryGetFirstHeaderValue(
+        IReadOnlyDictionary<string, IReadOnlyList<string>> headers,
+        string name
+    )
+    {
+        ArgumentNullException.ThrowIfNull(headers);
+        ArgumentNullException.ThrowIfNull(name);
+
+        foreach (var header in headers)
+        {
+            if (
+                string.Equals(header.Key, name, StringComparison.OrdinalIgnoreCase)
+                && header.Value.Count > 0
+            )
+            {
+                return header.Value[0];
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -123,20 +164,14 @@ public static class OperationProtocolErrors
     public static string? ReadQueryErrorCode(SmithyHttpClientResponse response)
     {
         ArgumentNullException.ThrowIfNull(response);
-        foreach (var header in response.Headers)
+        var value = TryGetFirstHeaderValue(response.Headers, "x-amzn-query-error");
+        if (value is null)
         {
-            if (
-                string.Equals(header.Key, "x-amzn-query-error", StringComparison.OrdinalIgnoreCase)
-                && header.Value.Count > 0
-            )
-            {
-                var value = header.Value[0];
-                var semicolon = value.IndexOf(';', StringComparison.Ordinal);
-                var code = (semicolon >= 0 ? value[..semicolon] : value).Trim();
-                return code.Length == 0 ? null : code;
-            }
+            return null;
         }
 
-        return null;
+        var semicolon = value.IndexOf(';', StringComparison.Ordinal);
+        var code = (semicolon >= 0 ? value[..semicolon] : value).Trim();
+        return code.Length == 0 ? null : code;
     }
 }
