@@ -11,6 +11,7 @@ timed. `FINDINGS.md` lists what is open.
 | codec | Typed object to bytes and back. Also a modeled error against a success on the same operation. | None |
 | client | Request building and response parsing. | Stub `HttpMessageHandler` replaying responses captured from the reference server |
 | server | HTTP bytes in, bytes out. | In-memory `TestServer` |
+| construction | Constructing a client and binding a server for a 60-operation service, per protocol. | None |
 
 No sockets anywhere. Throughput and tail latency under load are not measured.
 
@@ -44,6 +45,13 @@ generated from and the `.proto` Grpc.Net uses are both emitted from it.
 Constraint traits are enforced in every stack. The hand-written baselines
 validate by hand so they do the same work.
 
+`contract/large/large.smithy` is the construction suite's model: a synthetic
+AWS-sized service, 12 resources with five operations each over shared tags,
+settings, a recursive attribute value, and service-wide errors. It serves
+restJson1, rpcv2Cbor, restXml and gRPC. `ConstructionBenchmarks` measures steady
+state, a process that has built the same client before;
+`--first-construction` runs each first construction in a fresh process.
+
 ## Rules
 
 1. **Identical bytes.** `just bench-parity` checks every server against the
@@ -71,6 +79,7 @@ just bench-codec     # or bench-codec-json | cbor | xml | proto
 just bench-client    # or bench-client-rest-json | grpc
 just bench-server    # or bench-server-rest-json | grpc
 just bench-grpc
+just bench-construction
 just bench           # everything
 ```
 

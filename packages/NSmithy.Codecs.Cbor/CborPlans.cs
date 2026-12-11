@@ -48,35 +48,54 @@ internal sealed class CborShapePlan(ShapeKind kind, bool sparse)
 
     public int IndexOf(string name) => indexes.TryGetValue(name, out var index) ? index : -1;
 
-    /// <summary>A copy that excludes every member <paramref name="include"/> rejects.</summary>
-    public CborShapePlan Project(Func<string, bool> include)
-    {
-        var projected = new CborShapePlan(Kind, Sparse)
+    /// <summary>
+    /// A copy that excludes every member <paramref name="include"/> rejects. It shares this plan's
+    /// members and their index; only the exclusion mask is its own.
+    /// </summary>
+    public CborShapePlan Project(Func<string, bool> include) =>
+        new(Kind, Sparse)
         {
+            Members = Members,
+            indexes = indexes,
             Excluded = [.. Members.Select(member => !include(member.Name))],
         };
-        projected.SetMembers(Members);
-        return projected;
-    }
 }
 
-/// <summary>Builds and memoizes plans for one codec.</summary>
+/// <summary>
+/// Builds and memoizes plans. Every codec of the factory shares one instance, so a shape is
+/// planned once however many codecs reach it.
+/// </summary>
 internal sealed class CborPlans
 {
     private static readonly ShapeId SparseTrait = new("smithy.api", "sparse");
 
-    private readonly Dictionary<Schema, CborShapePlan> plans = new(
-        ReferenceEqualityComparer.Instance
-    );
+    // Codecs are compiled concurrently, each build inside the cache's lock.
+    private readonly SchemaPlanCache<CborShapePlan> plans = new();
 
     /// <summary>The plan for a top-level value, which is no member of anything.</summary>
     public CborMemberPlan ForRoot(
         Schema schema,
         KeyValuePair<string, string>? discriminator = null
-    ) => new(schema.Id.Name, isRequired: true, schema, this) { Discriminator = discriminator };
+    ) =>
+        plans.Build(() =>
+            new CborMemberPlan(schema.Id.Name, isRequired: true, schema, this)
+            {
+                Discriminator = discriminator,
+            }
+        );
 
-    /// <summary>The plan for a member's target, or null when the target is a simple shape.</summary>
-    public CborShapePlan? ForTarget(Schema target)
+    /// <summary>
+    /// The plan for a structure that excludes every member <paramref name="include"/> rejects. Only
+    /// the source plan is built under the cache's lock; the projection's mask is computed after.
+    /// </summary>
+    public CborShapePlan ForProjection(Schema source, Func<string, bool> include) =>
+        plans.Build(() => ForTarget(source)!).Project(include);
+
+    /// <summary>
+    /// The plan for a member's target, or null when the target is a simple shape. Called inside a
+    /// build.
+    /// </summary>
+    internal CborShapePlan? ForTarget(Schema target)
     {
         var resolved = target.Resolved;
         if (resolved is INullableSchema nullable)
@@ -99,7 +118,7 @@ internal sealed class CborPlans
             return null;
         }
 
-        if (plans.TryGetValue(resolved, out var existing))
+        if (plans.TryGet(resolved, out var existing))
         {
             return existing;
         }

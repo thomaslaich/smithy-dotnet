@@ -34,6 +34,7 @@
     <ProjectReference Include="../stacks/GrpcNet/Bench.Stack.GrpcNet.csproj" />
     <ProjectReference Include="../stacks/NSmithy/Bench.Stack.NSmithy.csproj" />
     <ProjectReference Include="../stacks/NSmithyGrpc/Bench.Stack.NSmithyGrpc.csproj" />
+    <ProjectReference Include="../stacks/NSmithyLarge/Bench.Stack.NSmithyLarge.csproj" />
     <ProjectReference Include="../../packages/NSmithy.Codecs.Cbor/NSmithy.Codecs.Cbor.csproj" />
     <ProjectReference Include="../../packages/NSmithy.Codecs.Json/NSmithy.Codecs.Json.csproj" />
     <ProjectReference Include="../../packages/NSmithy.Codecs.Proto/NSmithy.Codecs.Proto.csproj" />

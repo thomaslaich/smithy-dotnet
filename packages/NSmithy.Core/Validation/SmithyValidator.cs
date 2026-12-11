@@ -40,7 +40,7 @@ public static class SmithyValidator
     public static ISmithyValidator<T>? FromSchema<T>(Schema<T> schema)
     {
         ArgumentNullException.ThrowIfNull(schema);
-        var root = new ValidatorPlans().ForRoot(schema);
+        var root = ValidatorPlans.Shared.ForRoot(schema);
         return root.Needs ? new SchemaValidator<T>(schema, root) : null;
     }
 }

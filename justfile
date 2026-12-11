@@ -182,11 +182,19 @@ bench-client-grpc:
 
 bench-client: bench-client-rest-json bench-client-grpc
 
+# Construction: binding a 60-operation service, client and server, per protocol.
+bench-construction:
+    dotnet run --project benchmarks/Benchmarks.Micro --configuration Release -- \
+        --filter '*ConstructionBenchmarks*' \
+        --inProcess \
+        --artifacts benchmarks/results/construction
+    dotnet run --project benchmarks/Benchmarks.Micro --configuration Release -- --first-construction
+
 # Unary gRPC client, server and Proto codec attribution against Grpc.Net.
 bench-grpc: bench-codec-proto bench-client-grpc bench-server-grpc
 
 # The whole micro suite. Slow.
-bench: bench-parity bench-codec bench-client bench-server
+bench: bench-parity bench-codec bench-client bench-server bench-construction
 
 docs:
     cd website && npm install && npm run dev
