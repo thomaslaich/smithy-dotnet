@@ -54,9 +54,10 @@ public interface IClientInterceptor
     /// Runs per attempt, after <see cref="OnAfterTransmit"/> and before error classification
     /// and deserialization, and may replace the response. A hook that replaces a streaming body
     /// owns the original: it must wrap or dispose it. A replaced buffered body may still be read
-    /// from: the runtime returns the pooled buffers of every replaced body with the final one's. A streaming body
-    /// returned for a non-streaming operation is buffered before deserialization. A failure here is
-    /// not retried. A buffered body must not be read once the operation completes.
+    /// from: the runtime returns the pooled buffer of every body the operation received, replaced
+    /// or not, once the operation completes, after <see cref="OnAfterExecution"/>, or when the
+    /// attempt that received it is retried. A streaming body returned for a non-streaming
+    /// operation is buffered before deserialization. A failure here is not retried.
     /// </summary>
     ValueTask<SmithyHttpClientResponse> OnBeforeDeserializationAsync(
         SmithyContext context,
@@ -67,7 +68,8 @@ public interface IClientInterceptor
     void OnAfterDeserialization(SmithyContext context, object? output) { }
 
     /// <summary>
-    /// Runs once per execution, after success or failure. <paramref name="exception"/> is null
+    /// Runs once per execution, after success or failure, and is the last hook to run: a buffered
+    /// response body a hook kept may be read here and no later. <paramref name="exception"/> is null
     /// when the operation succeeded; otherwise it is the exception that will propagate to the
     /// caller (a modeled error, a <see cref="SmithyClientException"/>, or a transport failure).
     /// </summary>

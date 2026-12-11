@@ -181,16 +181,18 @@ body outlives it.
   pooled body. The first read goes into a small buffer, and only once bytes
   have arrived does a declared `Content-Length` size it, so a `HEAD` response
   that declares a large body rents nothing large; a length no array can hold
-  counts as unknown. The runtime returns the buffer once the operation is done
-  with it: after
-  the output is deserialized, after an error is read and the retry strategy has
-  seen the response, or when deserialization or an interceptor fails. If an
-  `OnBeforeDeserializationAsync` hook replaced the body, the runtime returns
-  the buffer of every body replaced along the way with the final one's, at the
-  same point, since the final body may read from them. A streaming output owns its body,
-  so the runtime returns nothing for one. Code that holds on to a response, an
-  interceptor or a retry strategy, must not read its body after the operation
-  completes.
+  counts as unknown. Each operation owns the bodies it receives, the
+  transport's and any an `OnBeforeDeserializationAsync` hook replaced, and
+  releases them in one place: when it completes, after `OnAfterExecution`,
+  whether it succeeded or failed. An interceptor that kept the response may
+  read its body in `OnAfterDeserialization` and `OnAfterExecution`. A replaced
+  body stays valid until then because the final body may read from it. The
+  one earlier release is a failed attempt that is retried: its body is released
+  once the retry strategy has classified it. A streaming output takes over its
+  body, and any body it replaced, so the runtime returns nothing for one; a
+  replaced stream belongs to the hook that replaced it. Code that holds on to a
+  response, an interceptor or a retry strategy, must not read its body after
+  the operation completes.
 - **Server request.** The ASP.NET Core host reads a buffered request body into
   a pooled buffer and returns it when the request completes
   (`HttpResponse.RegisterForDispose`). The body is cached on the `HttpContext`,

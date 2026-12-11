@@ -7,7 +7,8 @@ using NSmithy.Http;
 namespace NSmithy.Tests.Client;
 
 /// <summary>
-/// A transport's pooled body is returned once the operation has read it, on every path.
+/// A transport's pooled body is returned once the operation is done with it, after its last
+/// interceptor hook, on every path.
 /// </summary>
 public sealed class SmithyClientRuntimePooledBodyTests
 {
@@ -168,6 +169,58 @@ public sealed class SmithyClientRuntimePooledBodyTests
         Assert.True(IsReturned(buffer));
     }
 
+    [Fact]
+    public async Task AnInterceptorReadsTheBodyAfterDeserializationAndExecution()
+    {
+        var (response, buffer) = Pooled(HttpStatusCode.OK, "body");
+        var reader = new ReadingInterceptor(() => IsReturned(buffer));
+        var runtime = new SmithyClientRuntime(new SequenceTransport(response), [reader]);
+
+        await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
+
+        Assert.Equal(["after deserialization: body", "after execution: body"], reader.Reads);
+        Assert.True(IsReturned(buffer));
+    }
+
+    [Fact]
+    public async Task AnInterceptorReadsAnErrorBodyAfterExecution()
+    {
+        var (response, buffer) = Pooled(HttpStatusCode.BadRequest, "bad city");
+        var reader = new ReadingInterceptor(() => IsReturned(buffer));
+        var runtime = new SmithyClientRuntime(new SequenceTransport(response), [reader]);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            runtime.InvokeAsync(Binding(new BodyProtocol()), "input")
+        );
+
+        Assert.Equal(["after execution: bad city"], reader.Reads);
+        Assert.True(IsReturned(buffer));
+    }
+
+    [Fact]
+    public async Task AnInterceptorReadsAReplacedBodyAfterExecution()
+    {
+        var (response, original) = Pooled(HttpStatusCode.OK, "original");
+        var replacement = Buffer("replacement");
+        var reader = new ReadingInterceptor(() => IsReturned(original) || IsReturned(replacement));
+        // Response hooks run in reverse order: the reader sees the original, then the replacing
+        // interceptor replaces it.
+        var runtime = new SmithyClientRuntime(
+            new SequenceTransport(response),
+            [new ReplacingInterceptor(new SmithyHttpBody.Bytes(replacement)), reader]
+        );
+
+        var output = await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
+
+        Assert.Equal("replacement", output);
+        Assert.Equal(
+            ["after deserialization: original", "after execution: original"],
+            reader.Reads
+        );
+        Assert.True(IsReturned(original));
+        Assert.True(IsReturned(replacement));
+    }
+
     [Theory]
     [MemberData(nameof(Paths))]
     public async Task LeavesTheBufferOfAStreamingOutputToTheOutput(bool interceptors)
@@ -322,6 +375,29 @@ public sealed class SmithyClientRuntimePooledBodyTests
         {
             response.Body.ReturnBuffer();
             return ValueTask.FromResult(response);
+        }
+    }
+
+    // Keeps the response it is given and reads its body in the completion hooks.
+    private sealed class ReadingInterceptor(Func<bool> isReturned) : IClientInterceptor
+    {
+        private SmithyHttpClientResponse? response;
+
+        public List<string> Reads { get; } = [];
+
+        public void OnAfterTransmit(SmithyContext context, SmithyHttpClientResponse response) =>
+            this.response = response;
+
+        public void OnAfterDeserialization(SmithyContext context, object? output) =>
+            Read("after deserialization");
+
+        public void OnAfterExecution(SmithyContext context, Exception? exception) =>
+            Read("after execution");
+
+        private void Read(string stage)
+        {
+            Assert.False(isReturned(), $"The buffer was returned before {stage}.");
+            Reads.Add($"{stage}: {response!.ContentText}");
         }
     }
 
