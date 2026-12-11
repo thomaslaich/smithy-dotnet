@@ -1,5 +1,6 @@
 package io.github.thomaslaich.nsmithy.csharp.codegen.generators;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -129,7 +130,7 @@ final class ClientGeneratorTest {
             "private readonly"
                 + " SmithyOperationBinding<global::Example.Example.Streaming.WatchInput,"
                 + " global::Example.Example.Streaming.WatchOutput> WatchBinding;"));
-    assertTrue(generated.contains("runtime.InvokeAsync(WatchBinding"), generated);
+    assertTrue(generated.contains("environment.Runtime.InvokeAsync(WatchBinding"), generated);
     assertFalse(generated.contains("SmithyEventStreamOperationInvoker"), generated);
   }
 
@@ -138,9 +139,10 @@ final class ClientGeneratorTest {
     String generated = renderClient();
 
     assertTrue(
-        generated.contains("return runtime.InvokeAsync(WatchBinding, input, cancellationToken);"),
+        generated.contains(
+            "return environment.Runtime.InvokeAsync(WatchBinding, input, cancellationToken);"),
         generated);
-    assertFalse(generated.contains("return await runtime.InvokeAsync"), generated);
+    assertFalse(generated.contains("return await environment.Runtime.InvokeAsync"), generated);
   }
 
   private static final String REST_PROTOCOL_TRAITS =
@@ -330,9 +332,10 @@ final class ClientGeneratorTest {
         generated);
     assertTrue(
         generated.contains(
-            "serviceProtocol.ForClientOperation(global::Example.Example.Reststreaming.Schemas.WatchSchema.Schema)"),
+            "this.WatchBinding ="
+                + " environment.Bind(global::Example.Example.Reststreaming.Schemas.WatchSchema.Schema"),
         generated);
-    assertTrue(generated.contains("runtime.InvokeAsync(WatchBinding"), generated);
+    assertTrue(generated.contains("environment.Runtime.InvokeAsync(WatchBinding"), generated);
     assertFalse(generated.contains("Event-stream operations are not supported"), generated);
   }
 
@@ -419,17 +422,15 @@ final class ClientGeneratorTest {
     assertTrue(
         containsIgnoringWhitespace(
             generated,
-            "serviceProtocol.ForClientOperation(global::Example.Example.Auth.Schemas.ReadThingSchema.Schema),"
-                + " new string[] { \"smithy.api#httpBearerAuth\" }, null,"
-                + " global::Example.Example.Auth.Schemas.ReadThingSchema.Schema);"),
+            "environment.Bind(global::Example.Example.Auth.Schemas.ReadThingSchema.Schema,"
+                + " new string[] { \"smithy.api#httpBearerAuth\" });"),
         generated);
     // AdminThing's @auth trait overrides the service default.
     assertTrue(
         containsIgnoringWhitespace(
             generated,
-            "serviceProtocol.ForClientOperation(global::Example.Example.Auth.Schemas.AdminThingSchema.Schema),"
-                + " new string[] { \"smithy.api#httpApiKeyAuth\" }, null,"
-                + " global::Example.Example.Auth.Schemas.AdminThingSchema.Schema);"),
+            "environment.Bind(global::Example.Example.Auth.Schemas.AdminThingSchema.Schema,"
+                + " new string[] { \"smithy.api#httpApiKeyAuth\" });"),
         generated);
   }
 
@@ -608,6 +609,24 @@ final class ClientGeneratorTest {
             "public StreamingServiceClientConfig(StreamingServiceClientConfig source) :"
                 + " base(source) { }"),
         generated);
+  }
+
+  @Test
+  void publicConstructorsDelegateToOnePrivateBindingConstructor() throws Exception {
+    String generated = renderClient();
+
+    // Operations are bound once, in the private constructor; the public ones only create the
+    // environment.
+    int bindings = generated.split("Binding;", -1).length - 1;
+    assertTrue(bindings > 0, generated);
+    assertEquals(bindings, generated.split("= environment\\.Bind\\(", -1).length - 1, generated);
+    assertEquals(1, generated.split("environment\\.Dispose\\(\\);\\s*throw;", -1).length - 1);
+    assertTrue(
+        generated.contains(
+            "private StreamingServiceClient(SmithyHttpClientEnvironment environment)"),
+        generated);
+    assertTrue(generated.contains(": this(CreateEnvironment(config, null))"), generated);
+    assertFalse(generated.contains("SmithyClientRuntime runtime;"), generated);
   }
 
   private static boolean containsIgnoringWhitespace(String actual, String expected) {

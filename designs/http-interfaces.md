@@ -72,7 +72,7 @@ configuration model. It currently carries `Endpoint`, `Protocol`, `AuthSchemes`,
 `Interceptors`, `RetryStrategy`, and `IdempotencyTokenProvider`; service-specific
 and future runtime options can be added as properties without changing
 constructor signatures. The endpoint constructor shallow-copies config, writes
-the positional endpoint into that copy, and delegates to a private constructor. The positional
+the positional endpoint into that copy, and delegates to the config constructor. The positional
 endpoint wins over any `config.Endpoint` value.
 
 When the caller supplies no `HttpClient`, the client creates one using the
@@ -81,9 +81,14 @@ policy. Native gRPC defaults to exact HTTP/2.
 
 `SmithyHttpClientEnvironment` binds the service protocol, resolves configured
 auth schemes, wraps the HTTP client in `HttpClientTransport`, and constructs
-`SmithyClientRuntime`. Generated code supplies service defaults and operation
-bindings. The environment disposes only the HTTP client it created, including
-when construction fails; supplied clients and runtimes remain caller-owned.
+`SmithyClientRuntime`. Generated code supplies service defaults. Each public
+constructor only creates the environment and delegates to one private
+constructor, which binds every operation with `environment.Bind(operationSchema,
+authSchemeIds, hostPrefix)` and keeps the environment as the client's only
+execution field. If a bind fails, the private constructor disposes the
+environment before rethrowing. The environment disposes only the HTTP client it
+created, including when its own construction fails; supplied clients and
+runtimes remain caller-owned.
 
 The protocol owns serialization and wire rules. The runtime owns endpoint
 resolution, authentication, retries, interceptors, and transport invocation. It

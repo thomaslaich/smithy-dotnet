@@ -113,7 +113,6 @@ public static class KitchenClientExtensions
 /// </summary>
 public sealed class KitchenClient : IKitchenClient
 {
-    private readonly SmithyClientRuntime runtime;
     private readonly SmithyHttpClientEnvironment environment;
     private readonly Func<string> idempotencyTokenProvider;
     private readonly SmithyOperationBinding<GetOrderInput, GetOrderOutput> GetOrderBinding;
@@ -125,59 +124,42 @@ public sealed class KitchenClient : IKitchenClient
         : this(WithEndpoint(endpoint, config)) { }
 
     public KitchenClient(KitchenClientConfig config)
+        : this(CreateEnvironment(config, null), config) { }
+
+    public KitchenClient(HttpClient httpClient, KitchenClientConfig? config = null)
+        : this(
+            CreateEnvironment(
+                config ??= new KitchenClientConfig(),
+                httpClient ?? throw new ArgumentNullException(nameof(httpClient))
+            ),
+            config
+        ) { }
+
+    public KitchenClient(SmithyClientRuntime runtime, KitchenClientConfig? config = null)
+        : this(
+            SmithyHttpClientEnvironment.FromRuntime(
+                global::Example.Kitchen.Schemas.KitchenSchema.Schema,
+                runtime,
+                config ??= new KitchenClientConfig(),
+                static () => new RestJson1Protocol()
+            ),
+            config
+        ) { }
+
+    private KitchenClient(SmithyHttpClientEnvironment environment, KitchenClientConfig config)
     {
-        ArgumentNullException.ThrowIfNull(config);
-        this.environment = SmithyHttpClientEnvironment.Create(
-            global::Example.Kitchen.Schemas.KitchenSchema.Schema,
-            config,
-            static () => new RestJson1Protocol(),
-            ModeledAuthSchemes,
-            null,
-            null
-        );
-        this.runtime = environment.Runtime;
-        var serviceProtocol = environment.ServiceProtocol;
+        this.environment = environment;
         this.idempotencyTokenProvider = config.IdempotencyTokenProvider ?? DefaultIdempotencyToken;
         try
         {
-            this.GetOrderBinding = new SmithyOperationBinding<GetOrderInput, GetOrderOutput>(
-                global::Example.Kitchen.Schemas.KitchenSchema.Schema.Id,
-                global::Example.Kitchen.Schemas.GetOrderSchema.Schema.Id,
-                serviceProtocol.ForClientOperation(
-                    global::Example.Kitchen.Schemas.GetOrderSchema.Schema
-                ),
-                Array.Empty<string>(),
-                null,
+            this.GetOrderBinding = environment.Bind(
                 global::Example.Kitchen.Schemas.GetOrderSchema.Schema
             );
-            this.ListOrdersBinding = new SmithyOperationBinding<ListOrdersInput, ListOrdersOutput>(
-                global::Example.Kitchen.Schemas.KitchenSchema.Schema.Id,
-                global::Example.Kitchen.Schemas.ListOrdersSchema.Schema.Id,
-                serviceProtocol.ForClientOperation(
-                    global::Example.Kitchen.Schemas.ListOrdersSchema.Schema
-                ),
-                Array.Empty<string>(),
-                null,
+            this.ListOrdersBinding = environment.Bind(
                 global::Example.Kitchen.Schemas.ListOrdersSchema.Schema
             );
-            this.PingBinding = new SmithyOperationBinding<PingInput, PingOutput>(
-                global::Example.Kitchen.Schemas.KitchenSchema.Schema.Id,
-                global::Example.Kitchen.Schemas.PingSchema.Schema.Id,
-                serviceProtocol.ForClientOperation(
-                    global::Example.Kitchen.Schemas.PingSchema.Schema
-                ),
-                Array.Empty<string>(),
-                null,
-                global::Example.Kitchen.Schemas.PingSchema.Schema
-            );
-            this.PlaceOrderBinding = new SmithyOperationBinding<PlaceOrderInput, PlaceOrderOutput>(
-                global::Example.Kitchen.Schemas.KitchenSchema.Schema.Id,
-                global::Example.Kitchen.Schemas.PlaceOrderSchema.Schema.Id,
-                serviceProtocol.ForClientOperation(
-                    global::Example.Kitchen.Schemas.PlaceOrderSchema.Schema
-                ),
-                Array.Empty<string>(),
-                null,
+            this.PingBinding = environment.Bind(global::Example.Kitchen.Schemas.PingSchema.Schema);
+            this.PlaceOrderBinding = environment.Bind(
                 global::Example.Kitchen.Schemas.PlaceOrderSchema.Schema
             );
         }
@@ -188,11 +170,13 @@ public sealed class KitchenClient : IKitchenClient
         }
     }
 
-    public KitchenClient(HttpClient httpClient, KitchenClientConfig? config = null)
+    private static SmithyHttpClientEnvironment CreateEnvironment(
+        KitchenClientConfig config,
+        HttpClient? httpClient
+    )
     {
-        ArgumentNullException.ThrowIfNull(httpClient);
-        config ??= new KitchenClientConfig();
-        this.environment = SmithyHttpClientEnvironment.Create(
+        ArgumentNullException.ThrowIfNull(config);
+        return SmithyHttpClientEnvironment.Create(
             global::Example.Kitchen.Schemas.KitchenSchema.Schema,
             config,
             static () => new RestJson1Protocol(),
@@ -200,119 +184,6 @@ public sealed class KitchenClient : IKitchenClient
             null,
             httpClient
         );
-        this.runtime = environment.Runtime;
-        var serviceProtocol = environment.ServiceProtocol;
-        this.idempotencyTokenProvider = config.IdempotencyTokenProvider ?? DefaultIdempotencyToken;
-        try
-        {
-            this.GetOrderBinding = new SmithyOperationBinding<GetOrderInput, GetOrderOutput>(
-                global::Example.Kitchen.Schemas.KitchenSchema.Schema.Id,
-                global::Example.Kitchen.Schemas.GetOrderSchema.Schema.Id,
-                serviceProtocol.ForClientOperation(
-                    global::Example.Kitchen.Schemas.GetOrderSchema.Schema
-                ),
-                Array.Empty<string>(),
-                null,
-                global::Example.Kitchen.Schemas.GetOrderSchema.Schema
-            );
-            this.ListOrdersBinding = new SmithyOperationBinding<ListOrdersInput, ListOrdersOutput>(
-                global::Example.Kitchen.Schemas.KitchenSchema.Schema.Id,
-                global::Example.Kitchen.Schemas.ListOrdersSchema.Schema.Id,
-                serviceProtocol.ForClientOperation(
-                    global::Example.Kitchen.Schemas.ListOrdersSchema.Schema
-                ),
-                Array.Empty<string>(),
-                null,
-                global::Example.Kitchen.Schemas.ListOrdersSchema.Schema
-            );
-            this.PingBinding = new SmithyOperationBinding<PingInput, PingOutput>(
-                global::Example.Kitchen.Schemas.KitchenSchema.Schema.Id,
-                global::Example.Kitchen.Schemas.PingSchema.Schema.Id,
-                serviceProtocol.ForClientOperation(
-                    global::Example.Kitchen.Schemas.PingSchema.Schema
-                ),
-                Array.Empty<string>(),
-                null,
-                global::Example.Kitchen.Schemas.PingSchema.Schema
-            );
-            this.PlaceOrderBinding = new SmithyOperationBinding<PlaceOrderInput, PlaceOrderOutput>(
-                global::Example.Kitchen.Schemas.KitchenSchema.Schema.Id,
-                global::Example.Kitchen.Schemas.PlaceOrderSchema.Schema.Id,
-                serviceProtocol.ForClientOperation(
-                    global::Example.Kitchen.Schemas.PlaceOrderSchema.Schema
-                ),
-                Array.Empty<string>(),
-                null,
-                global::Example.Kitchen.Schemas.PlaceOrderSchema.Schema
-            );
-        }
-        catch
-        {
-            environment.Dispose();
-            throw;
-        }
-    }
-
-    public KitchenClient(SmithyClientRuntime runtime, KitchenClientConfig? config = null)
-    {
-        config ??= new KitchenClientConfig();
-        this.environment = SmithyHttpClientEnvironment.FromRuntime(
-            global::Example.Kitchen.Schemas.KitchenSchema.Schema,
-            runtime,
-            config,
-            static () => new RestJson1Protocol()
-        );
-        this.runtime = environment.Runtime;
-        var serviceProtocol = environment.ServiceProtocol;
-        this.idempotencyTokenProvider = config.IdempotencyTokenProvider ?? DefaultIdempotencyToken;
-        try
-        {
-            this.GetOrderBinding = new SmithyOperationBinding<GetOrderInput, GetOrderOutput>(
-                global::Example.Kitchen.Schemas.KitchenSchema.Schema.Id,
-                global::Example.Kitchen.Schemas.GetOrderSchema.Schema.Id,
-                serviceProtocol.ForClientOperation(
-                    global::Example.Kitchen.Schemas.GetOrderSchema.Schema
-                ),
-                Array.Empty<string>(),
-                null,
-                global::Example.Kitchen.Schemas.GetOrderSchema.Schema
-            );
-            this.ListOrdersBinding = new SmithyOperationBinding<ListOrdersInput, ListOrdersOutput>(
-                global::Example.Kitchen.Schemas.KitchenSchema.Schema.Id,
-                global::Example.Kitchen.Schemas.ListOrdersSchema.Schema.Id,
-                serviceProtocol.ForClientOperation(
-                    global::Example.Kitchen.Schemas.ListOrdersSchema.Schema
-                ),
-                Array.Empty<string>(),
-                null,
-                global::Example.Kitchen.Schemas.ListOrdersSchema.Schema
-            );
-            this.PingBinding = new SmithyOperationBinding<PingInput, PingOutput>(
-                global::Example.Kitchen.Schemas.KitchenSchema.Schema.Id,
-                global::Example.Kitchen.Schemas.PingSchema.Schema.Id,
-                serviceProtocol.ForClientOperation(
-                    global::Example.Kitchen.Schemas.PingSchema.Schema
-                ),
-                Array.Empty<string>(),
-                null,
-                global::Example.Kitchen.Schemas.PingSchema.Schema
-            );
-            this.PlaceOrderBinding = new SmithyOperationBinding<PlaceOrderInput, PlaceOrderOutput>(
-                global::Example.Kitchen.Schemas.KitchenSchema.Schema.Id,
-                global::Example.Kitchen.Schemas.PlaceOrderSchema.Schema.Id,
-                serviceProtocol.ForClientOperation(
-                    global::Example.Kitchen.Schemas.PlaceOrderSchema.Schema
-                ),
-                Array.Empty<string>(),
-                null,
-                global::Example.Kitchen.Schemas.PlaceOrderSchema.Schema
-            );
-        }
-        catch
-        {
-            environment.Dispose();
-            throw;
-        }
     }
 
     private static KitchenClientConfig WithEndpoint(Uri endpoint, KitchenClientConfig? config)
@@ -335,7 +206,7 @@ public sealed class KitchenClient : IKitchenClient
     )
     {
         ArgumentNullException.ThrowIfNull(input);
-        return runtime.InvokeAsync(GetOrderBinding, input, cancellationToken);
+        return environment.Runtime.InvokeAsync(GetOrderBinding, input, cancellationToken);
     }
 
     /// <summary>
@@ -347,7 +218,7 @@ public sealed class KitchenClient : IKitchenClient
     )
     {
         ArgumentNullException.ThrowIfNull(input);
-        return runtime.InvokeAsync(ListOrdersBinding, input, cancellationToken);
+        return environment.Runtime.InvokeAsync(ListOrdersBinding, input, cancellationToken);
     }
 
     /// <summary>
@@ -401,7 +272,7 @@ public sealed class KitchenClient : IKitchenClient
     )
     {
         ArgumentNullException.ThrowIfNull(input);
-        return runtime.InvokeAsync(PingBinding, input, cancellationToken);
+        return environment.Runtime.InvokeAsync(PingBinding, input, cancellationToken);
     }
 
     /// <summary>
@@ -414,7 +285,7 @@ public sealed class KitchenClient : IKitchenClient
     {
         ArgumentNullException.ThrowIfNull(input);
         input = input with { Token = input.Token ?? this.idempotencyTokenProvider() };
-        return runtime.InvokeAsync(PlaceOrderBinding, input, cancellationToken);
+        return environment.Runtime.InvokeAsync(PlaceOrderBinding, input, cancellationToken);
     }
 }
 
