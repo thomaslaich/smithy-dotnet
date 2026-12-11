@@ -16,7 +16,7 @@ internal sealed class CompiledXmlCodec<T>(
     string? defaultNamespacePrefix = null
 ) : IXmlCodec<T>
 {
-    private readonly XmlMemberPlan root = new XmlPlans().ForRoot(schema, memberTraits);
+    private readonly XmlMemberPlan root = XmlPlans.Shared.ForRoot(schema, memberTraits);
 
     public byte[] Serialize(T value)
     {
@@ -67,9 +67,10 @@ internal sealed class CompiledXmlProjectionCodec<T, TBuilder>(
     string? defaultNamespacePrefix
 ) : IXmlProjectionCodec<T, TBuilder>
 {
-    private readonly XmlShapePlan plan = new XmlPlans()
-        .ForTarget((Schema)projection.Source)!
-        .Project(name => projection.GetMember(name) is not null);
+    private readonly XmlShapePlan plan = XmlPlans.Shared.ForProjection(
+        (Schema)projection.Source,
+        name => projection.GetMember(name) is not null
+    );
 
     public byte[] Serialize(T value)
     {

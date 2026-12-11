@@ -17,7 +17,20 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   the payload or an `XElement` tree: about twice as fast, with a third to a quarter of the
   allocations. The query protocols and restXml read result and error elements in place.
 
+### Changed
+
+- **Codecs and validators share plans across operations.** Each codec factory, and the
+  validator, plans a shape once and every codec it creates reuses the plan, so a client or server
+  no longer plans a shared shape once per operation. Constructing another client of a 60-operation
+  service allocates 1.8 MB instead of 3.5 MB on restJson1 and 0.7 MB instead of 3.0 MB on gRPC, and
+  is 2 to 6 times faster. The new public `SchemaPlanCache<TPlan>` is the thread-safe cache behind it, for
+  custom codecs.
+
 ### Fixed
+
+- **The validator checks constraints reached only through recursion.** A shape with no
+  constraints of its own that recursed back into a constrained shape was skipped, so a violation
+  nested below it went unreported.
 
 - **`NSmithy.Codecs.Cbor` depends on `System.Formats.Cbor` 10.0.16**, which fixes a denial-of-service
   vulnerability in 10.0.15 and earlier

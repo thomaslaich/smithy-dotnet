@@ -23,6 +23,13 @@ public sealed class JsonCodecFactory(
 {
     public static JsonCodecFactory Default { get; } = new();
 
+    // Shared by every codec this factory creates: a shape is planned once per configuration.
+    private readonly JsonPlans plans = new(
+        honorJsonNameTrait,
+        honorTimestampFormatTrait,
+        bigNumbersAsStrings
+    );
+
     public ICodec<T> FromSchema<T>(Schema<T> schema, CodecFactoryOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(schema);
@@ -31,7 +38,7 @@ public sealed class JsonCodecFactory(
             schema,
             resolved.MaterializeTopLevelDefaults,
             resolved.ReadMode ?? WireReadMode.Strict,
-            CreatePlans(),
+            plans,
             discriminator: resolved.Discriminator
         );
     }
@@ -48,7 +55,7 @@ public sealed class JsonCodecFactory(
             target,
             resolved.MaterializeTopLevelDefaults,
             resolved.ReadMode ?? WireReadMode.Strict,
-            CreatePlans(),
+            plans,
             memberTraits
         );
     }
@@ -64,10 +71,7 @@ public sealed class JsonCodecFactory(
             projection,
             resolved.MaterializeTopLevelDefaults,
             resolved.ReadMode ?? WireReadMode.Strict,
-            CreatePlans()
+            plans
         );
     }
-
-    internal JsonPlans CreatePlans() =>
-        new(honorJsonNameTrait, honorTimestampFormatTrait, bigNumbersAsStrings);
 }

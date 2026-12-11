@@ -99,6 +99,27 @@ public sealed class SmithyValidatorTests
     }
 
     [Fact]
+    public void FromSchemaValidatesThroughAShapeOnlyRecursionConstrains()
+    {
+        // Section has no constraints of its own; it needs validation only for the Outline it holds,
+        // which is still being planned when Section is reached from either side.
+        var nested = new Outline(Section: new Section(new Outline(Title: "too long!")));
+
+        foreach (
+            var errors in new[]
+            {
+                SmithyValidator.FromSchema(OutlineSchema.Schema)!.GetErrors(nested),
+                SmithyValidator.FromSchema(SectionSchema.Schema)!.GetErrors(nested.Section!),
+            }
+        )
+        {
+            var error = Assert.Single(errors);
+            Assert.EndsWith("/Outline/Title", error.Path, StringComparison.Ordinal);
+            Assert.Equal(LengthTrait, error.ConstraintId);
+        }
+    }
+
+    [Fact]
     public void ValidateAppliesCollectionMemberTraits()
     {
         var validator = SmithyValidator.FromSchema(CodesSchema.Schema)!;

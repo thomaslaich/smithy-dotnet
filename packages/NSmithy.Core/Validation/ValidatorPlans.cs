@@ -42,15 +42,57 @@ internal sealed class ValidatorShapePlan(ShapeKind kind)
     public bool Needs { get; set; }
 }
 
-/// <summary>Builds and memoizes validator plans.</summary>
+/// <summary>
+/// Builds and memoizes validator plans. Every validator shares <see cref="Shared"/>, so a shape is
+/// planned once however many operations reach it.
+/// </summary>
 internal sealed class ValidatorPlans
 {
-    private readonly Dictionary<Schema, ValidatorShapePlan> plans = new(
-        ReferenceEqualityComparer.Instance
-    );
+    public static ValidatorPlans Shared { get; } = new();
 
-    public ValidatorMemberPlan ForRoot(Schema schema) =>
-        Edge(schema.Id.Name, isRequired: false, schema, memberConstraints: null);
+    // Validators are compiled concurrently, each build inside the cache's lock.
+    private readonly SchemaPlanCache<ValidatorShapePlan> plans = new(Settle);
+
+    public ValidatorMemberPlan ForRoot(Schema schema)
+    {
+        var root = plans.Build(() =>
+            Edge(schema.Id.Name, isRequired: false, schema, memberConstraints: null)
+        );
+        root.Needs |= root.Shape?.Needs == true;
+        return root;
+    }
+
+    /// <summary>
+    /// Settles <see cref="ValidatorShapePlan.Needs"/> across the plans a build added. An edge that
+    /// closes a cycle reads a plan still being built, whose members are not all known yet, so the
+    /// edge's answer can be stale; it only ever turns from false to true, so this repeats until
+    /// nothing changes. Plans from earlier builds are already settled.
+    /// </summary>
+    private static void Settle(IReadOnlyList<ValidatorShapePlan> built)
+    {
+        bool changed;
+        do
+        {
+            changed = false;
+            foreach (var plan in built)
+            {
+                foreach (var member in plan.Members)
+                {
+                    if (!member.Needs && member.Shape is { Needs: true })
+                    {
+                        member.Needs = true;
+                        changed = true;
+                    }
+                }
+
+                if (!plan.Needs && plan.Members.Any(member => member.Needs))
+                {
+                    plan.Needs = true;
+                    changed = true;
+                }
+            }
+        } while (changed);
+    }
 
     private ValidatorMemberPlan Edge(
         string name,
@@ -103,10 +145,10 @@ internal sealed class ValidatorPlans
             return null;
         }
 
-        if (plans.TryGetValue(resolved, out var existing))
+        if (plans.TryGet(resolved, out var existing))
         {
             // A shape reached again through recursion is validated by the plan already being built;
-            // whether it needs anything is settled by that plan's own members.
+            // whether it needs anything is settled once the build completes.
             return existing;
         }
 
