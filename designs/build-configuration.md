@@ -41,7 +41,7 @@ code path, and every MSBuild property means the same thing in every project.
 | Contract sources | `SmithySource` items, collected the same way. |
 | Shape manifests | `SmithyShapeManifest` items: the `nsmithy-shapes.json` of every C# or F# project the project references, directly or transitively. See [shape-ownership.md](shape-ownership.md). |
 | Package contracts | `SmithyPackageReference` items with `SmithyKind` `Source`, `BuildFile`, or `Manifest`, declared by the `buildTransitive` props of contracts packages and added to the items above when the project generates code. |
-| Generation properties | `SmithyService`, `SmithyGenerateCode`, `SmithyGenerateClient`, `SmithyGenerateServer`, `SmithyGenerateDocs`, `SmithyOpenApiProtocol`, `SmithyGrpc`, and `SmithyProjection`. |
+| Generation properties | `SmithyService`, `SmithyGenerateCode`, `SmithyGenerateClient`, `SmithyGenerateServer`, `SmithyGenerateMcp`, `SmithyGenerateDocs`, `SmithyOpenApiProtocol`, `SmithyGrpc`, and `SmithyProjection`. |
 | Contract coordinates | `SmithyMavenGroupId`, `SmithyMavenArtifactId`, and `PackageVersion` of a contracts project. |
 
 ## The effective build file
@@ -88,7 +88,7 @@ ways fails the build.
 
 | Plugin | Enabled by | Keys from properties |
 | --- | --- | --- |
-| `csharp-codegen` | `SmithyService`, or own model files and `SmithyGenerateCode` | `service` ← `SmithyService`; `generateClient` ← `SmithyGenerateClient` and `generateServer` ← `SmithyGenerateServer` when `false`; `ownedSources` ← the project build file's `sources` and `imports`; `providedShapes` ← the shape manifests |
+| `csharp-codegen` | `SmithyService`, or own model files and `SmithyGenerateCode` | `service` ← `SmithyService`; `generateClient` ← `SmithyGenerateClient` and `generateServer` ← `SmithyGenerateServer` when `false`; `generateMcp` ← `SmithyGenerateMcp` when `true` and the server is generated, as a default the file can override, also for a service the file names when it configures the plugin in the selected projection only; `ownedSources` ← the project build file's `sources` and `imports`; `providedShapes` ← the shape manifests |
 | `docgen` | `SmithyGenerateDocs` | `service` ← `SmithyService` |
 | `openapi` | `SmithyOpenApiProtocol` | `service` ← `SmithyService`, `protocol` ← `SmithyOpenApiProtocol` |
 | `proto-codegen` | `SmithyGrpc` | `service` ← `SmithyService` |

@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using NSmithy.Core;
 using NSmithy.Core.Serde;
@@ -12,16 +13,16 @@ namespace NSmithy.Server;
 /// </summary>
 public sealed class ServiceOperationCatalog
 {
-    private readonly ReadOnlyDictionary<ShapeId, IServerOperation> operationsById;
+    private readonly ReadOnlyDictionary<ShapeId, ServerOperation> operationsById;
     private readonly Dictionary<ShapeId, ServerOperationIdentity> identities = [];
 
-    public ServiceOperationCatalog(ServiceSchema schema, params IServerOperation[] operations)
+    public ServiceOperationCatalog(ServiceSchema schema, params ServerOperation[] operations)
     {
         Schema = schema ?? throw new ArgumentNullException(nameof(schema));
         ArgumentNullException.ThrowIfNull(operations);
 
         var copied = operations.ToArray();
-        var byId = new Dictionary<ShapeId, IServerOperation>();
+        var byId = new Dictionary<ShapeId, ServerOperation>();
         foreach (var operation in copied)
         {
             ArgumentNullException.ThrowIfNull(operation);
@@ -40,32 +41,32 @@ public sealed class ServiceOperationCatalog
         }
 
         Operations = Array.AsReadOnly(copied);
-        operationsById = new ReadOnlyDictionary<ShapeId, IServerOperation>(byId);
+        operationsById = new ReadOnlyDictionary<ShapeId, ServerOperation>(byId);
     }
 
     public ServiceSchema Schema { get; }
 
-    public IReadOnlyList<IServerOperation> Operations { get; }
+    public IReadOnlyList<ServerOperation> Operations { get; }
 
-    public IServerOperation GetOperation(ShapeId id) =>
+    public ServerOperation GetOperation(ShapeId id) =>
         operationsById.TryGetValue(id, out var operation)
             ? operation
             : throw new KeyNotFoundException(
                 $"Service '{Schema.Id}' does not contain operation '{id}'."
             );
 
-    public bool TryGetOperation(ShapeId id, [NotNullWhen(true)] out IServerOperation? operation) =>
+    public bool TryGetOperation(ShapeId id, [NotNullWhen(true)] out ServerOperation? operation) =>
         operationsById.TryGetValue(id, out operation);
 
     /// <summary>
     /// Binds every operation to <paramref name="protocol"/> for this service, once per mapped
     /// protocol, keyed by operation id.
     /// </summary>
-    public IReadOnlyDictionary<ShapeId, IServerOperationBinding> Bind(IProtocol protocol)
+    public IReadOnlyDictionary<ShapeId, ServerOperationBinding> Bind(IProtocol protocol)
     {
         ArgumentNullException.ThrowIfNull(protocol);
         var serviceProtocol = protocol.ForService(Schema);
-        return new ReadOnlyDictionary<ShapeId, IServerOperationBinding>(
+        return new ReadOnlyDictionary<ShapeId, ServerOperationBinding>(
             Operations.ToDictionary(
                 operation => operation.Schema.Id,
                 operation => operation.Bind(identities[operation.Schema.Id], serviceProtocol)
@@ -89,7 +90,31 @@ public sealed class ServiceOperationCatalog
         GetOperation(operation)
             .InvokeAsync(Identity(operation), runtime, input, services, cancellationToken);
 
-    internal ServerOperationIdentity Identity(ShapeId operation) =>
+    /// <summary>
+    /// Names the call to <paramref name="operation"/> on <paramref name="activity"/>, the span the
+    /// host records for the request, with <c>rpc.system</c>, <c>rpc.service</c> and
+    /// <c>rpc.method</c>.
+    /// </summary>
+    public void DescribeRequest(ShapeId operation, Activity activity)
+    {
+        ArgumentNullException.ThrowIfNull(activity);
+        SmithyServerTelemetry.Describe(activity, Identity(operation));
+    }
+
+    /// <summary>
+    /// Ends a call to <paramref name="operation"/> the host served: sets <c>error.type</c> for
+    /// <paramref name="error"/>, if any, on <paramref name="activity"/>, the request's span, and
+    /// records <c>smithy.server.operation.duration</c> since <paramref name="startTimestamp"/>, a
+    /// <see cref="Stopwatch.GetTimestamp"/> taken before the request was read.
+    /// </summary>
+    public void CompleteRequest(
+        ShapeId operation,
+        Activity? activity,
+        long startTimestamp,
+        Exception? error
+    ) => SmithyServerTelemetry.Complete(Identity(operation), activity, startTimestamp, error);
+
+    private ServerOperationIdentity Identity(ShapeId operation) =>
         identities.TryGetValue(operation, out var identity)
             ? identity
             : throw new KeyNotFoundException(

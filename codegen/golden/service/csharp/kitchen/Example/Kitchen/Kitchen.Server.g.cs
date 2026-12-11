@@ -8,10 +8,12 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using NSmithy.Core;
 using NSmithy.Core.Serde;
 using NSmithy.Protocols.RestJson;
 using NSmithy.Server;
 using NSmithy.Server.AspNetCore;
+using NSmithy.Server.Mcp;
 
 namespace Example.Kitchen;
 
@@ -32,11 +34,9 @@ public enum KitchenServiceProtocols
     All = RestJson1,
 }
 
-public sealed class KitchenServiceDefinition : IServiceDefinition
+public sealed class KitchenServiceDefinition : IServiceDefinition, ISmithyMcpMetadata
 {
     public ServiceSchema Schema => global::Example.Kitchen.Schemas.KitchenSchema.Schema;
-
-    public IReadOnlyList<ServicePromptDefinition> Prompts { get; } = [];
 
     /// <summary>The service's operation table, shared by every host adapter.</summary>
     internal static ServiceOperationCatalog Catalog { get; } =
@@ -49,7 +49,6 @@ public sealed class KitchenServiceDefinition : IServiceDefinition
                         services.GetService<IGetOrderHandler>()
                         ?? services.GetRequiredService<IKitchenServiceHandler>()
                     ).GetOrderAsync,
-                GetOrderJsonSchemas.Value,
                 handlerTypes: [typeof(IGetOrderHandler), typeof(IKitchenServiceHandler)]
             ),
             ServerOperation.Create(
@@ -59,7 +58,6 @@ public sealed class KitchenServiceDefinition : IServiceDefinition
                         services.GetService<IListOrdersHandler>()
                         ?? services.GetRequiredService<IKitchenServiceHandler>()
                     ).ListOrdersAsync,
-                ListOrdersJsonSchemas.Value,
                 handlerTypes: [typeof(IListOrdersHandler), typeof(IKitchenServiceHandler)]
             ),
             ServerOperation.Create(
@@ -69,7 +67,6 @@ public sealed class KitchenServiceDefinition : IServiceDefinition
                         services.GetService<IPingHandler>()
                         ?? services.GetRequiredService<IKitchenServiceHandler>()
                     ).PingAsync,
-                PingJsonSchemas.Value,
                 handlerTypes: [typeof(IPingHandler), typeof(IKitchenServiceHandler)]
             ),
             ServerOperation.Create(
@@ -79,12 +76,29 @@ public sealed class KitchenServiceDefinition : IServiceDefinition
                         services.GetService<IPlaceOrderHandler>()
                         ?? services.GetRequiredService<IKitchenServiceHandler>()
                     ).PlaceOrderAsync,
-                PlaceOrderJsonSchemas.Value,
                 handlerTypes: [typeof(IPlaceOrderHandler), typeof(IKitchenServiceHandler)]
             )
         );
 
     public ServiceOperationCatalog Operations => Catalog;
+
+    public IReadOnlyList<ServicePromptDefinition> Prompts { get; } = [];
+
+    public OperationJsonSchemas? GetJsonSchemas(ShapeId operation) =>
+        operation.Name switch
+        {
+            "GetOrder" when operation == global::Example.Kitchen.Schemas.GetOrderSchema.Schema.Id =>
+                GetOrderJsonSchemas.Value,
+            "ListOrders"
+                when operation == global::Example.Kitchen.Schemas.ListOrdersSchema.Schema.Id =>
+                ListOrdersJsonSchemas.Value,
+            "Ping" when operation == global::Example.Kitchen.Schemas.PingSchema.Schema.Id =>
+                PingJsonSchemas.Value,
+            "PlaceOrder"
+                when operation == global::Example.Kitchen.Schemas.PlaceOrderSchema.Schema.Id =>
+                PlaceOrderJsonSchemas.Value,
+            _ => null,
+        };
 
     private static class GetOrderJsonSchemas
     {

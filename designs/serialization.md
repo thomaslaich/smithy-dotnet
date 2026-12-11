@@ -261,14 +261,15 @@ modeled error descriptors. For each service, it emits a `ServiceSchema` with
 the service shape id, version, service-level traits, and the errors every
 operation of the service can raise.
 
-Server generation additionally binds each unary operation to JSON Schema
-2020-12 input and output documents in its `IServerOperation`. These describe
-NSmithy's canonical JSON document representation (`@jsonName`, epoch-second
-timestamps, base64 blobs, unions, and constraints), not any particular wire
-protocol, and are what MCP tools consume. Prompt metadata from
-`smithy.ai#prompts` becomes transport-neutral `ServicePromptDefinition` values
-on the generated `IServiceDefinition`, rendered into MCP prompts by the MCP
-adapter. Neither concern touches `ServiceSchema` or `OperationSchema`.
+With `generateMcp`, server generation also gives the generated service
+definition the MCP adapter's `ISmithyMcpMetadata`: JSON Schema 2020-12 input
+and output documents for each unary operation, and the `smithy.ai#prompts` of
+the service and its operations as `ServicePromptDefinition` values. The JSON
+Schemas describe NSmithy's canonical JSON document representation
+(`@jsonName`, epoch-second timestamps, base64 blobs, unions, and constraints),
+not any particular wire protocol, and are what MCP tools consume. Neither
+concern touches `ServiceSchema` or `OperationSchema`, and a server generated
+without `generateMcp` carries neither.
 
 ### Members
 

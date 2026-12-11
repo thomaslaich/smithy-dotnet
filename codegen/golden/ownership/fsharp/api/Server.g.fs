@@ -86,27 +86,17 @@ type ShopServiceDefinition() =
                                     (handler.PlaceOrderAsync(input, cancellationToken))
                                     global.Microsoft.FSharp.Core.Operators.id
                                     (fun (error: global.Acme.Shop.PlaceOrderError) -> error.ToException()))),
-                jsonSchemas =
-                    global.NSmithy.Server.OperationJsonSchemas(
-                        "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"total\"],\"properties\":{\"total\":{\"$ref\":\"#/$defs/N61636d652e73686f70_Money\"}},\"additionalProperties\":false,\"$defs\":{\"N61636d652e73686f70_Money\":{\"type\":\"object\",\"required\":[\"amount\",\"currency\"],\"properties\":{\"amount\":{\"type\":\"number\"},\"currency\":{\"type\":\"string\"}},\"additionalProperties\":false}}}",
-                        "{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"required\":[\"orderId\"],\"properties\":{\"orderId\":{\"type\":\"string\"}},\"additionalProperties\":false}",
-                        "Places an order."
-                    ),
                 handlerTypes =
                     [| global.Microsoft.FSharp.Core.Operators.typeof<global.Acme.Shop.IPlaceOrderHandler>
                        global.Microsoft.FSharp.Core.Operators.typeof<IShopServiceHandler> |]
             )
-            :> global.NSmithy.Server.IServerOperation
+            :> global.NSmithy.Server.ServerOperation
         )
-
-    static let prompts: global.System.Collections.Generic.IReadOnlyList<global.NSmithy.Server.ServicePromptDefinition> =
-        global.System.Array.Empty<global.NSmithy.Server.ServicePromptDefinition>()
 
     static member internal Catalog = catalog
 
     interface global.NSmithy.Server.IServiceDefinition with
         member _.Schema = global.Acme.Shop.Schemas.ShopSchema.Schema
-        member _.Prompts = prompts
         member _.Operations = catalog
 
 /// <summary>Registers and maps the service in ASP.NET Core.</summary>

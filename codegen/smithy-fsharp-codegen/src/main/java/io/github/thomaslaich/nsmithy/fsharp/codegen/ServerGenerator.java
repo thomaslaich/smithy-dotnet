@@ -45,6 +45,7 @@ import software.amazon.smithy.utils.SmithyInternalApi;
 final class ServerGenerator {
 
   private static final String SERVER = "global.NSmithy.Server.";
+  private static final String MCP = "global.NSmithy.Server.Mcp.";
   private static final String TASK = "global.System.Threading.Tasks.Task";
   private static final String CANCELLATION_TOKEN = "global.System.Threading.CancellationToken";
 
@@ -163,30 +164,71 @@ final class ServerGenerator {
             static let catalog =
                 global.NSmithy.Server.ServiceOperationCatalog(
                     ${catalog:L|})
-            static let prompts: global.System.Collections.Generic.IReadOnlyList<global.NSmithy.Server.ServicePromptDefinition> = ${prompts:L}
-
+            ${mcpValues:L|}
             static member internal Catalog = catalog
 
             interface global.NSmithy.Server.IServiceDefinition with
                 member _.Schema = ${serviceSchema:L}
-                member _.Prompts = prompts
                 member _.Operations = catalog
+            ${mcpInterface:L|}
         """,
         Map.of(
             "contract",
             contract,
             "catalog",
             String.join(",\n", catalog),
-            "prompts",
-            prompts(operations),
+            "mcpValues",
+            context.settings().generateMcp() ? mcpValues(operations) : "",
+            "mcpInterface",
+            context.settings().generateMcp() ? MCP_INTERFACE : "",
             "serviceSchema",
             serviceSchema));
   }
 
+  private static final String MCP_INTERFACE =
+      """
+
+      interface global.NSmithy.Server.Mcp.ISmithyMcpMetadata with
+          member _.Prompts = prompts
+          member _.GetJsonSchemas(operation) =
+              match jsonSchemas.Value.TryGetValue(operation) with
+              | true, schemas -> schemas
+              | _ -> global.Microsoft.FSharp.Core.Operators.Unchecked.defaultof<_>\
+      """;
+
+  /**
+   * What the MCP adapter needs of the service, for {@code generateMcp}: its prompts, and the JSON
+   * Schemas of its unary operations by operation id, built on first use.
+   */
+  private String mcpValues(List<OperationShape> operations) {
+    String entries =
+        operations.stream()
+            .filter(operation -> !isStreaming(operation))
+            .map(operation ->
+                "("
+                    + FSharpSymbolProvider.render(symbols.schemaSymbol(operation))
+                    + ".Schema.Id, "
+                    + jsonSchemas(operation)
+                    + ")")
+            .collect(Collectors.joining("; ", "[ ", " ]"));
+    return "static let prompts: global.System.Collections.Generic.IReadOnlyList<"
+        + MCP
+        + "ServicePromptDefinition> = "
+        + prompts(operations)
+        + "\nstatic let jsonSchemas ="
+        + "\n    global.System.Lazy<global.System.Collections.Generic.IReadOnlyDictionary<"
+        + "global.NSmithy.Core.ShapeId, "
+        + MCP
+        + "OperationJsonSchemas>>(fun () ->"
+        + "\n        global.Microsoft.FSharp.Core.ExtraTopLevelOperators.readOnlyDict "
+        + (entries.equals("[  ]") ? "[]" : entries)
+        + ")\n";
+  }
+
   /**
    * An operation table entry: the operation's schema, a function that resolves its handler from a
-   * request's services (the operation's own handler if one is registered, else the service's), for
-   * an operation that streams nothing, its JSON Schemas, and its auth schemes.
+   * request's services (the operation's own handler if one is registered, else the service's), and
+   * its auth schemes.
    */
   private String serverOperation(OperationShape operation, String contract) {
     boolean hasInput = !ShapeSupport.isUnit(operation.getInputShape());
@@ -207,10 +249,9 @@ final class ServerGenerator {
                     match global.Microsoft.FSharp.Core.Operators.box (global.Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetService<${handler:L}>(services)) with
                     | :? ${handler:L} as handler -> handler
                     | _ -> global.Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<I${contract:L}Handler>(services) :> ${handler:L}
-                ${delegate:L}(fun ${inputName:L} cancellationToken -> ${body:L}))${?jsonSchemas},
-            jsonSchemas = ${jsonSchemas:L}${/jsonSchemas}${?authSchemes},
+                ${delegate:L}(fun ${inputName:L} cancellationToken -> ${body:L}))${?authSchemes},
             authSchemes = ${authSchemes:L}${/authSchemes},
-            handlerTypes = [| global.Microsoft.FSharp.Core.Operators.typeof<${handler:L}>; global.Microsoft.FSharp.Core.Operators.typeof<I${contract:L}Handler> |]) :> global.NSmithy.Server.IServerOperation\
+            handlerTypes = [| global.Microsoft.FSharp.Core.Operators.typeof<${handler:L}>; global.Microsoft.FSharp.Core.Operators.typeof<I${contract:L}Handler> |]) :> global.NSmithy.Server.ServerOperation\
         """,
         Map.of(
             "input",
@@ -237,8 +278,6 @@ final class ServerGenerator {
             hasInput ? "input" : "_",
             "body",
             body(operation, call),
-            "jsonSchemas",
-            isStreaming(operation) ? "" : jsonSchemas(operation),
             "authSchemes",
             authSchemes(operation).orElse("")));
   }
@@ -276,7 +315,7 @@ final class ServerGenerator {
     operation
         .getTrait(DocumentationTrait.class)
         .ifPresent(trait -> arguments.add(FSharpNaming.stringLiteral(trait.getValue())));
-    return SERVER + "OperationJsonSchemas(" + String.join(", ", arguments) + ")";
+    return MCP + "OperationJsonSchemas(" + String.join(", ", arguments) + ")";
   }
 
   /**
@@ -301,7 +340,7 @@ final class ServerGenerator {
   private String prompts(List<OperationShape> operations) {
     List<ServicePrompts.Prompt> prompts = ServicePrompts.of(model, service, operations);
     if (prompts.isEmpty()) {
-      return "global.System.Array.Empty<" + SERVER + "ServicePromptDefinition>()";
+      return "global.System.Array.Empty<" + MCP + "ServicePromptDefinition>()";
     }
     return prompts.stream()
         .map(prompt -> {
@@ -317,7 +356,7 @@ final class ServerGenerator {
                 "arguments = "
                     + prompt.arguments().stream()
                         .map(argument ->
-                            SERVER
+                            MCP
                                 + "ServicePromptArgumentDefinition("
                                 + FSharpNaming.stringLiteral(argument.name())
                                 + ", "
@@ -329,7 +368,7 @@ final class ServerGenerator {
                                 + ")")
                         .collect(Collectors.joining("; ", "[| ", " |]")));
           }
-          return SERVER + "ServicePromptDefinition(" + String.join(", ", arguments) + ")";
+          return MCP + "ServicePromptDefinition(" + String.join(", ", arguments) + ")";
         })
         .collect(Collectors.joining("; ", "[| ", " |]"));
   }

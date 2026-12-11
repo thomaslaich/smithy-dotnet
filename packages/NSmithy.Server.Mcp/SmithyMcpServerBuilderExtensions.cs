@@ -50,15 +50,20 @@ public static class SmithyMcpServerBuilderExtensions
         );
     }
 
-    /// <summary>Adds the unary operations in <paramref name="catalog"/> as MCP tools.</summary>
+    /// <summary>
+    /// Adds the unary operations in <paramref name="catalog"/> as MCP tools, described by
+    /// <paramref name="metadata"/>.
+    /// </summary>
     public static IMcpServerBuilder WithSmithyTools(
         this IMcpServerBuilder builder,
-        ServiceOperationCatalog catalog
+        ServiceOperationCatalog catalog,
+        ISmithyMcpMetadata metadata
     )
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(catalog);
-        return builder.WithTools(SmithyMcpTools.Create(catalog));
+        ArgumentNullException.ThrowIfNull(metadata);
+        return builder.WithTools(SmithyMcpTools.Create(catalog, metadata));
     }
 
     /// <summary>Adds generated Smithy prompt definitions to an MCP server.</summary>
@@ -103,12 +108,19 @@ public static class SmithyMcpServerBuilderExtensions
                 var tools = options.ToolCollection ?? [];
                 var prompts = options.PromptCollection ?? [];
                 var definition = definitionFactory(services);
-                foreach (var tool in SmithyMcpTools.Create(definition.Operations))
+                var metadata =
+                    definition as ISmithyMcpMetadata
+                    ?? throw new InvalidOperationException(
+                        $"Generated service definition '{definition.GetType().FullName}' carries "
+                            + "no MCP metadata. Generate it with SmithyGenerateMcp set to true, "
+                            + "or generateMcp in smithy-build.json."
+                    );
+                foreach (var tool in SmithyMcpTools.Create(definition.Operations, metadata))
                 {
                     tools.Add(tool);
                 }
 
-                foreach (var prompt in SmithyMcpPrompts.Create(definition.Prompts))
+                foreach (var prompt in SmithyMcpPrompts.Create(metadata.Prompts))
                 {
                     prompts.Add(prompt);
                 }
