@@ -35,7 +35,27 @@ provided by that SDK.
 ```
 
 The package brings in the MCP server hosting APIs and the NSmithy JSON and
-server runtimes.
+server runtimes. It also sets the `SmithyGenerateMcp` MSBuild property, so the
+project's generated service definitions carry the JSON Schemas and prompts the
+adapter reads. A server that does not reference the package carries neither.
+
+The generated service definition implements an interface from
+`NSmithy.Server.Mcp`, so the project that generates the server must reference
+the package itself. When the server is generated in a library that the MCP
+host references, add the package to that library; its props turn on
+`SmithyGenerateMcp` there:
+
+```xml title="Weather.Server.csproj"
+<ItemGroup>
+  <PackageReference Include="NSmithy.Server.Mcp" Version="NSMITHY_VERSION" />
+</ItemGroup>
+```
+
+The property also reaches a service that the project's `smithy-build.json`
+names, unless the file sets `generateMcp` itself. A file that configures
+`csharp-codegen` or `fsharp-codegen` in several projections keeps its own
+settings: set `"generateMcp": true` on the plugin there. Registering a definition generated without it fails with an error
+that names the setting.
 
 ## Register a generated service
 
@@ -141,9 +161,10 @@ errors are returned as MCP tool errors. Successful values are returned both as
 structured content and as JSON text for clients that only consume text content.
 
 JSON Schema generation is part of the code generator, not the MCP adapter.
-Each generated unary server operation binding carries its input and output
-documents in `JsonSchemas`. The shared `OperationSchema` and client-only output
-do not carry this tool metadata. The schemas describe NSmithy's canonical JSON
+The generated service definition implements `ISmithyMcpMetadata`, whose
+`GetJsonSchemas` returns each unary operation's input and output documents. The
+shared `OperationSchema`, client-only output, and servers generated without
+`SmithyGenerateMcp` do not carry this tool metadata. The schemas describe NSmithy's canonical JSON
 document representation; they do not replace protocol-specific descriptions
 such as OpenAPI.
 
@@ -151,8 +172,9 @@ Streaming operations are omitted because an MCP tool call has one JSON argument
 object and one result.
 
 An application that builds its own `ServiceOperationCatalog` can expose only
-that catalog with `WithSmithyTools(catalog)`. This is the low-level escape hatch;
-generated services normally use `WithSmithyService`.
+that catalog with `WithSmithyTools(catalog, metadata)`, where `metadata` is an
+`ISmithyMcpMetadata` that supplies the JSON Schemas. This is the low-level
+escape hatch; generated services normally use `WithSmithyService`.
 
 ## Prompts
 

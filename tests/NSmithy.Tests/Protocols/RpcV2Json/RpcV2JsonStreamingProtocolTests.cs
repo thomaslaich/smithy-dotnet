@@ -356,7 +356,7 @@ public sealed class RpcV2JsonStreamingProtocolTests
         body switch
         {
             SmithyHttpBody.EventStreaming eventStreaming => eventStreaming.Content,
-            SmithyHttpBody.Bytes bytes => ToAsyncBytes([bytes.Content]),
+            SmithyHttpBody.Bytes bytes => ToAsyncBytes([bytes.Content.ToArray()]),
             _ => ToAsyncBytes([]),
         };
 

@@ -134,12 +134,12 @@ public sealed class DebugInterceptor : IClientInterceptor
         }
     }
 
-    private void AppendHexDump(StringBuilder text, byte[] bytes)
+    private void AppendHexDump(StringBuilder text, ReadOnlyMemory<byte> bytes)
     {
         var shown = Math.Min(bytes.Length, Math.Max(0, MaxBodyBytes));
         for (var offset = 0; offset < shown; offset += 16)
         {
-            var line = bytes.AsSpan(offset, Math.Min(16, shown - offset));
+            var line = bytes.Span.Slice(offset, Math.Min(16, shown - offset));
             text.Append(CultureInfo.InvariantCulture, $"    {offset:x8}  ");
             for (var i = 0; i < 16; i++)
             {

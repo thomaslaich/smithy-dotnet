@@ -7,5 +7,17 @@
     <PackageReference Include="ModelContextProtocol" />
     <ProjectReference Include="../NSmithy.Codecs.Json/NSmithy.Codecs.Json.csproj" />
     <ProjectReference Include="../NSmithy.Server/NSmithy.Server.csproj" />
+
+    <!-- Props file sets SmithyGenerateMcp=true by default -->
+    <None
+      Include="Targets/NSmithy.Server.Mcp.props"
+      Pack="true"
+      PackagePath="build/NSmithy.Server.Mcp.props"
+    />
+    <None
+      Include="Targets/NSmithy.Server.Mcp.props"
+      Pack="true"
+      PackagePath="buildTransitive/NSmithy.Server.Mcp.props"
+    />
   </ItemGroup>
 </Project>

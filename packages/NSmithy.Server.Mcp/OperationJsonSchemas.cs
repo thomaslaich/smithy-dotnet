@@ -1,4 +1,4 @@
-namespace NSmithy.Server;
+namespace NSmithy.Server.Mcp;
 
 /// <summary>
 /// Canonical JSON Schema 2020-12 documents and the description generated for an operation's MCP

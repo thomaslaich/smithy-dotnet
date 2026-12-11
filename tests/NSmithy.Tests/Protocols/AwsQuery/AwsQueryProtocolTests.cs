@@ -182,7 +182,7 @@ public sealed class AwsQueryProtocolTests
             .ForClientOperation(SendGreetingSchema.Schema);
 
     private static string BodyText(SmithyHttpRequest request) =>
-        Encoding.UTF8.GetString(Assert.IsType<SmithyHttpBody.Bytes>(request.Body).Content);
+        Encoding.UTF8.GetString(Assert.IsType<SmithyHttpBody.Bytes>(request.Body).Content.Span);
 
     private static SmithyHttpClientResponse Response(HttpStatusCode code, string body) =>
         new(

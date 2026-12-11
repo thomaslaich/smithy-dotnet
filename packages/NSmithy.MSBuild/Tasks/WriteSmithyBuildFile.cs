@@ -52,6 +52,13 @@ public sealed class WriteSmithyBuildFile : MsBuildTask
     /// <summary>SmithyGenerateServer; written as generateServer only when false.</summary>
     public bool GenerateServer { get; set; } = true;
 
+    /// <summary>
+    /// SmithyGenerateMcp; written as generateMcp when true, the server is generated, and the
+    /// project build file does not set it. With a service the build file names, only when the
+    /// build file configures the generator in the selected projection alone.
+    /// </summary>
+    public bool GenerateMcp { get; set; }
+
     /// <summary>SmithyGenerateDocs: adds the docgen plugin.</summary>
     public bool GenerateDocs { get; set; }
 
@@ -112,6 +119,7 @@ public sealed class WriteSmithyBuildFile : MsBuildTask
             // The project's own model files, before the referenced contracts' are added.
             _ownedSources = SmithyBuildFiles.OwnSources(root);
             _configuresPlugin = ConfiguresPlugin(root);
+            _configuresService = ConfiguresService(root);
             var dependencies = new DependencySet();
             var repositories = new List<JsonObject>();
 
@@ -144,6 +152,19 @@ public sealed class WriteSmithyBuildFile : MsBuildTask
     // Where the project build file configures the code generator itself: "none", "projection"
     // (only in the projection that gets the properties' settings), or "elsewhere".
     private string _configuresPlugin = "none";
+
+    // Whether the settings the code generator gets in the selected projection, from the project
+    // build file, name a service and leave its server on.
+    private bool _configuresService;
+
+    private bool ConfiguresService(JsonObject root)
+    {
+        var settings =
+            (root["projections"]?[Projection]?["plugins"]?[Plugin] ?? root["plugins"]?[Plugin])
+            as JsonObject;
+        return settings?["service"] is not null
+            && settings["generateServer"]?.GetValueKind() != JsonValueKind.False;
+    }
 
     private string ConfiguresPlugin(JsonObject root)
     {
@@ -386,6 +407,15 @@ public sealed class WriteSmithyBuildFile : MsBuildTask
                     shapes["generateServer"] = false;
                 yield return new PropertySettings(Plugin, "SmithyGenerateCode", shapes, []);
             }
+            // A service the project build file names gets the MCP opt-in too, unless the file
+            // sets it itself.
+            if (GenerateMcp && _configuresPlugin == "projection" && _configuresService)
+                yield return new PropertySettings(
+                    Plugin,
+                    "SmithyGenerateMcp",
+                    [],
+                    new JsonObject { ["generateMcp"] = true }
+                );
             yield break;
         }
 
@@ -396,7 +426,13 @@ public sealed class WriteSmithyBuildFile : MsBuildTask
             codegen["generateServer"] = false;
         if (GeneratesOwnedShapes)
             AddShapeSettings(codegen);
-        yield return new PropertySettings(Plugin, "SmithyService", codegen, []);
+        // A default: the MCP package turns the property on, and the project build file decides.
+        yield return new PropertySettings(
+            Plugin,
+            "SmithyService",
+            codegen,
+            GenerateServer && GenerateMcp ? new JsonObject { ["generateMcp"] = true } : []
+        );
 
         if (GenerateDocs)
             yield return new PropertySettings(

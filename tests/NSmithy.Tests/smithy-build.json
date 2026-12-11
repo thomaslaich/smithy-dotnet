@@ -125,7 +125,8 @@
       "plugins": {
         "csharp-codegen": {
           "service": "nsmithy.tests.mcp#Fixtures",
-          "baseNamespace": ""
+          "baseNamespace": "",
+          "generateMcp": true
         }
       }
     },

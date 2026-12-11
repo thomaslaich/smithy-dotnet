@@ -17,13 +17,17 @@ namespace NSmithy.Server.Mcp;
 public static class SmithyMcpTools
 {
     /// <summary>
-    /// Creates one tool for each unary operation in <paramref name="catalog"/>. Operations with a
-    /// streaming input or output are omitted because MCP tool calls have unary JSON arguments and
-    /// results.
+    /// Creates one tool for each unary operation in <paramref name="catalog"/>, described by the
+    /// JSON Schemas in <paramref name="metadata"/>. Operations with a streaming input or output are
+    /// omitted because MCP tool calls have unary JSON arguments and results.
     /// </summary>
-    public static IReadOnlyList<McpServerTool> Create(ServiceOperationCatalog catalog)
+    public static IReadOnlyList<McpServerTool> Create(
+        ServiceOperationCatalog catalog,
+        ISmithyMcpMetadata metadata
+    )
     {
         ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(metadata);
         List<McpServerTool> tools = [];
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var operation in catalog.Operations)
@@ -31,7 +35,7 @@ public static class SmithyMcpTools
             SmithyMcpTool tool;
             try
             {
-                tool = new SmithyMcpTool(catalog, operation);
+                tool = new SmithyMcpTool(catalog, operation, metadata);
             }
             catch (McpStreamingNotSupportedException)
             {
@@ -59,16 +63,18 @@ internal sealed class SmithyMcpTool : McpServerTool
     private static readonly ShapeId ReadonlyTrait = ShapeId.Parse("smithy.api#readonly");
 
     private readonly ServiceOperationCatalog catalog;
-    private readonly IServerOperation operation;
-    private readonly ServerOperationIdentity identity;
+    private readonly ServerOperation operation;
     private readonly IBoxedJsonCodec inputCodec;
     private readonly IBoxedJsonCodec outputCodec;
 
-    public SmithyMcpTool(ServiceOperationCatalog catalog, IServerOperation operation)
+    public SmithyMcpTool(
+        ServiceOperationCatalog catalog,
+        ServerOperation operation,
+        ISmithyMcpMetadata metadata
+    )
     {
         this.catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         this.operation = operation ?? throw new ArgumentNullException(nameof(operation));
-        identity = catalog.Identity(operation.Schema.Id);
         var schema = operation.Schema;
         if (schema.IsStreaming)
         {
@@ -76,7 +82,7 @@ internal sealed class SmithyMcpTool : McpServerTool
         }
 
         var jsonSchemas =
-            operation.JsonSchemas
+            metadata.GetJsonSchemas(schema.Id)
             ?? throw new InvalidOperationException(
                 $"Operation '{schema.Id}' does not contain generated JSON Schema metadata."
             );
@@ -130,10 +136,10 @@ internal sealed class SmithyMcpTool : McpServerTool
 
         // The MCP SDK records the request's span; the call is described there, as on ASP.NET Core's.
         var startTimestamp = Stopwatch.GetTimestamp();
-        var activity = SmithyServerTelemetry.ServerSpan(Activity.Current);
+        var activity = ServerSpan(Activity.Current);
         if (activity is not null)
         {
-            SmithyServerTelemetry.Describe(activity, identity);
+            catalog.DescribeRequest(operation.Schema.Id, activity);
         }
 
         Exception? error = null;
@@ -149,8 +155,23 @@ internal sealed class SmithyMcpTool : McpServerTool
         }
         finally
         {
-            SmithyServerTelemetry.Complete(identity, activity, startTimestamp, error);
+            catalog.CompleteRequest(operation.Schema.Id, activity, startTimestamp, error);
         }
+    }
+
+    // The nearest recorded server span from activity up, so a span a filter starts inside the
+    // request does not hide the request's own.
+    private static Activity? ServerSpan(Activity? activity)
+    {
+        for (var current = activity; current is not null; current = current.Parent)
+        {
+            if (current.Kind == ActivityKind.Server)
+            {
+                return current.IsAllDataRequested ? current : null;
+            }
+        }
+
+        return null;
     }
 
     // A failure answered as a tool error, rather than thrown, is reported through failed.

@@ -335,6 +335,100 @@ public sealed class WriteSmithyBuildFileTests : IDisposable
     }
 
     [Fact]
+    public void GenerateMcpTurnsOnTheServersMcpMetadata()
+    {
+        var (withServer, errors) = Write(task =>
+        {
+            task.Service = "example#Service";
+            task.GenerateMcp = true;
+        });
+        var (withoutServer, _) = Write(task =>
+        {
+            task.Service = "example#Service";
+            task.GenerateMcp = true;
+            task.GenerateServer = false;
+        });
+
+        Assert.Empty(errors);
+        Assert.True(
+            Plugin(withServer, "source", "csharp-codegen")["generateMcp"]!.GetValue<bool>()
+        );
+        Assert.Null(Plugin(withoutServer, "source", "csharp-codegen")["generateMcp"]);
+    }
+
+    [Fact]
+    public void GenerateMcpReachesAServiceTheBuildFileNames()
+    {
+        var project = WriteFile(
+            "smithy-build.json",
+            """
+            { "version": "1.0", "plugins": { "csharp-codegen": { "service": "example#Service" } } }
+            """
+        );
+
+        var (file, errors) = Write(task =>
+        {
+            task.ProjectBuildFile = project;
+            task.GenerateMcp = true;
+        });
+
+        Assert.Empty(errors);
+        var csharp = Plugin(file, "source", "csharp-codegen");
+        Assert.Equal("example#Service", csharp["service"]!.GetValue<string>());
+        Assert.True(csharp["generateMcp"]!.GetValue<bool>());
+    }
+
+    [Theory]
+    // The build file's own setting wins, whoever names the service.
+    [InlineData("\"service\": \"example#Service\", \"generateMcp\": false", "")]
+    [InlineData("\"generateMcp\": false", "example#Service")]
+    public void GenerateMcpKeepsTheBuildFilesOwnSetting(string settings, string service)
+    {
+        var project = WriteFile(
+            "smithy-build.json",
+            $$"""
+            { "version": "1.0", "plugins": { "csharp-codegen": { {{settings}} } } }
+            """
+        );
+
+        var (file, errors) = Write(task =>
+        {
+            task.ProjectBuildFile = project;
+            task.Service = service;
+            task.GenerateMcp = true;
+        });
+
+        Assert.Empty(errors);
+        Assert.False(Plugin(file, "source", "csharp-codegen")["generateMcp"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public void GenerateMcpLeavesAServiceWithoutAServerAlone()
+    {
+        var project = WriteFile(
+            "smithy-build.json",
+            """
+            {
+              "version": "1.0",
+              "plugins": {
+                "csharp-codegen": { "service": "example#Service", "generateServer": false }
+              }
+            }
+            """
+        );
+
+        var (file, errors) = Write(task =>
+        {
+            task.ProjectBuildFile = project;
+            task.GenerateMcp = true;
+        });
+
+        Assert.Empty(errors);
+        Assert.Null(file["projections"]?["source"]?["plugins"]?["csharp-codegen"]);
+        Assert.Null(file["plugins"]!["csharp-codegen"]!["generateMcp"]);
+    }
+
+    [Fact]
     public void FSharpProjectGivesTheServiceToFSharpCodegen()
     {
         var (file, errors) = Write(task =>

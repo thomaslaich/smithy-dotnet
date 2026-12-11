@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -58,7 +57,7 @@ public static class SmithyAspNetCoreHost
     /// </summary>
     public static async Task DispatchAsync(
         HttpContext httpContext,
-        IServerOperationBinding operation,
+        ServerOperationBinding operation,
         CancellationToken cancellationToken = default
     )
     {
@@ -82,12 +81,7 @@ public static class SmithyAspNetCoreHost
         }
         catch (Exception exception)
         {
-            SmithyServerTelemetry.Complete(
-                operation.Identity,
-                Describe(httpContext, operation),
-                startTimestamp,
-                exception
-            );
+            operation.CompleteRequest(Describe(httpContext, operation), startTimestamp, exception);
             throw;
         }
 
@@ -106,7 +100,7 @@ public static class SmithyAspNetCoreHost
     // startTimestamp, taken before the request was read, to the response's last byte.
     internal static async Task DispatchBuiltRequestAsync(
         HttpContext httpContext,
-        IServerOperationBinding operation,
+        ServerOperationBinding operation,
         SmithyHttpRequest request,
         long startTimestamp,
         CancellationToken cancellationToken
@@ -138,12 +132,12 @@ public static class SmithyAspNetCoreHost
         }
         finally
         {
-            SmithyServerTelemetry.Complete(operation.Identity, activity, startTimestamp, error);
+            operation.CompleteRequest(activity, startTimestamp, error);
         }
     }
 
     // The request's own span, the one ASP.NET Core records, whatever middleware started inside it.
-    private static Activity? Describe(HttpContext httpContext, IServerOperationBinding operation)
+    private static Activity? Describe(HttpContext httpContext, ServerOperationBinding operation)
     {
         if (
             httpContext.Features.Get<IHttpActivityFeature>()?.Activity
@@ -153,7 +147,7 @@ public static class SmithyAspNetCoreHost
             return null;
         }
 
-        SmithyServerTelemetry.Describe(activity, operation.Identity);
+        operation.DescribeRequest(activity);
         return activity;
     }
 
@@ -191,7 +185,8 @@ public static class SmithyAspNetCoreHost
     /// Builds a neutral <see cref="SmithyHttpRequest"/> from the host request. Public so custom
     /// endpoints can reuse the adapter's conversion; the generated endpoints call it internally via
     /// the <c>Dispatch…</c> methods. Set <paramref name="streamBody"/> to expose the request body as
-    /// a live stream (streaming blob or event-stream input) instead of buffering it.
+    /// a live stream (streaming blob or event-stream input) instead of buffering it. A buffered
+    /// body is a pooled buffer that is returned when the request completes.
     /// </summary>
     public static async Task<SmithyHttpRequest> ToSmithyRequestAsync(
         HttpContext httpContext,
@@ -230,10 +225,8 @@ public static class SmithyAspNetCoreHost
         }
         else
         {
-            var content = await ReadRequestBodyContentAsync(httpContext, cancellationToken)
+            request.Body = await ReadRequestBodyAsync(httpContext, cancellationToken)
                 .ConfigureAwait(false);
-            request.Body =
-                content.Length == 0 ? SmithyHttpBody.Empty : new SmithyHttpBody.Bytes(content);
         }
 
         return request;
@@ -378,7 +371,9 @@ public static class SmithyAspNetCoreHost
         feature?.MinDataRate = null;
     }
 
-    private static async ValueTask<byte[]> ReadRequestBodyContentAsync(
+    // The body is read once per request, into a pooled buffer that is returned when the request
+    // completes, and cached so a second conversion of the same request sees it too.
+    private static async ValueTask<SmithyHttpBody> ReadRequestBodyAsync(
         HttpContext httpContext,
         CancellationToken cancellationToken
     )
@@ -392,63 +387,68 @@ public static class SmithyAspNetCoreHost
             )
         )
         {
-            return [];
+            return SmithyHttpBody.Empty;
         }
 
         if (httpContext.Items.TryGetValue(BufferedRequestBodyItemKey, out var cached))
         {
-            return cached as byte[] ?? [];
+            return cached as SmithyHttpBody ?? SmithyHttpBody.Empty;
         }
 
-        var content = await ReadToEndAsync(
+        var buffer = await ReadToEndAsync(
                 httpContext.Request.Body,
                 httpContext.Request.ContentLength,
                 cancellationToken
             )
             .ConfigureAwait(false);
-        httpContext.Items[BufferedRequestBodyItemKey] = content;
-        return content;
+        SmithyHttpBody body;
+        if (buffer.WrittenCount == 0)
+        {
+            buffer.Dispose();
+            body = SmithyHttpBody.Empty;
+        }
+        else
+        {
+            httpContext.Response.RegisterForDispose(buffer);
+            body = new SmithyHttpBody.Bytes(buffer);
+        }
+
+        httpContext.Items[BufferedRequestBodyItemKey] = body;
+        return body;
     }
 
-    // Reads into a pooled buffer that grows only as bytes arrive, then copies them out once. A
-    // declared Content-Length only sizes the first buffer, up to a cap: it is the client's claim,
-    // and must not make the server allocate before the bytes exist.
-    private static async Task<byte[]> ReadToEndAsync(
+    // Reads into a pooled buffer that grows only as bytes arrive. A declared Content-Length only
+    // sizes the first buffer, up to a cap: it is the client's claim, and must not make the server
+    // allocate before the bytes exist.
+    private static async Task<SmithyPooledBuffer> ReadToEndAsync(
         Stream body,
         long? declaredLength,
         CancellationToken cancellationToken
     )
     {
         const int FirstBufferCap = 64 * 1024;
-        var buffer = ArrayPool<byte>.Shared.Rent(
+        var buffer = new SmithyPooledBuffer(
             declaredLength is { } length ? (int)Math.Min(length + 1, FirstBufferCap) : 4096
         );
-        var count = 0;
         try
         {
-            while (true)
+            int read;
+            while (
+                (
+                    read = await body.ReadAsync(buffer.GetMemory(), cancellationToken)
+                        .ConfigureAwait(false)
+                ) > 0
+            )
             {
-                if (count == buffer.Length)
-                {
-                    var larger = ArrayPool<byte>.Shared.Rent(buffer.Length * 2);
-                    buffer.AsSpan(0, count).CopyTo(larger);
-                    ArrayPool<byte>.Shared.Return(buffer);
-                    buffer = larger;
-                }
-
-                var read = await body.ReadAsync(buffer.AsMemory(count), cancellationToken)
-                    .ConfigureAwait(false);
-                if (read == 0)
-                {
-                    return buffer.AsSpan(0, count).ToArray();
-                }
-
-                count += read;
+                buffer.Advance(read);
             }
+
+            return buffer;
         }
-        finally
+        catch
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            buffer.Dispose();
+            throw;
         }
     }
 }

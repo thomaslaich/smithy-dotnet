@@ -427,6 +427,8 @@
 
   <PropertyGroup>
     <SmithyGenerateServer Condition="'$(SmithyGenerateServer)' == ''">true</SmithyGenerateServer>
+    <!-- Whether service definitions carry MCP metadata. NSmithy.Server.Mcp's props turn it on. -->
+    <SmithyGenerateMcp Condition="'$(SmithyGenerateMcp)' == ''">false</SmithyGenerateMcp>
     <!-- Whether the project generates the shapes in its own model files, also without
          SmithyService. See designs/shape-ownership.md. -->
     <SmithyGenerateCode Condition="'$(SmithyGenerateCode)' == ''">true</SmithyGenerateCode>
@@ -540,6 +542,7 @@
       ShapeManifests="@(SmithyShapeManifest)"
       GenerateClient="$(SmithyGenerateClient)"
       GenerateServer="$(SmithyGenerateServer)"
+      GenerateMcp="$(SmithyGenerateMcp)"
       GenerateDocs="$(SmithyGenerateDocs)"
       OpenApiProtocol="$(SmithyOpenApiProtocol)"
       Grpc="$(SmithyGrpc)"

@@ -25,7 +25,7 @@ public sealed class SmithyRequestModifiersTests
         Assert.Equal(["gzip"], request.ContentHeaders["Content-Encoding"]);
         Assert.Equal(
             "hello world"u8.ToArray(),
-            Gunzip(((SmithyHttpBody.Bytes)request.Body).Content)
+            Gunzip(((SmithyHttpBody.Bytes)request.Body).Content.ToArray())
         );
     }
 
@@ -58,7 +58,11 @@ public sealed class SmithyRequestModifiersTests
 
 #pragma warning disable CA5351
         Assert.Equal(
-            [Convert.ToBase64String(MD5.HashData(((SmithyHttpBody.Bytes)request.Body).Content))],
+            [
+                Convert.ToBase64String(
+                    MD5.HashData(((SmithyHttpBody.Bytes)request.Body).Content.Span)
+                ),
+            ],
             request.ContentHeaders["Content-MD5"]
         );
 #pragma warning restore CA5351
