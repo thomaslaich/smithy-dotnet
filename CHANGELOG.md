@@ -11,6 +11,12 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Performance
+
+- **The XML codec reads forward-only with an `XmlReader` over the payload**, without a string of
+  the payload or an `XElement` tree: about twice as fast, with a third to a quarter of the
+  allocations. The query protocols and restXml read result and error elements in place.
+
 ### Added
 
 - **Host adapters outside NSmithy.** `NSmithy.Server` no longer grants `NSmithy.Server.AspNetCore`
@@ -42,6 +48,11 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   `ServerOperation` and `ServerOperationBinding` replace the interfaces `IServerOperation` and
   `IServerOperationBinding`. Only NSmithy derives from them. Regenerate code built with an earlier
   version.
+- **`IRestBodyCodecFactory.PrepareErrorBody` is replaced by `ReadErrorBody`**, which reads
+  an error's body members into the builder with the factory's codec. `XmlCodecFactory` returns
+  `IXmlCodec<T>` and `IXmlProjectionCodec<T, TBuilder>`, which also read from an `XmlReader`, and
+  `XmlPayload` opens and navigates one. XML payloads are decoded by their byte order mark or
+  declared `encoding` rather than always as UTF-8.
 - **Codecs read from `ReadOnlyMemory<byte>`.** `ICodec<T>.Deserialize` and
   `IProjectionCodec<T, TBuilder>.ReadInto` take `ReadOnlyMemory<byte>`, so a caller can pass a
   slice or a pooled buffer. The `byte[]` overloads are gone: an array converts implicitly, and a
@@ -64,8 +75,7 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
     still compiles; code that needs an array calls `ToArray()`.
   - `SmithyHttpBody.Bytes` is no longer a positional record: it has no `Deconstruct`, and
     `with { Content = ... }` no longer compiles; construct a new `Bytes` instead.
-  - `IRestBodyCodecFactory.PrepareErrorBody` and `RpcV2Protocol.ReadErrorType` take
-    `ReadOnlyMemory<byte>`.
+  - `RpcV2Protocol.ReadErrorType` takes `ReadOnlyMemory<byte>`.
   - A pooled body must not be read after the operation completes, for example by an interceptor
     or retry strategy that kept the response.
 

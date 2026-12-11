@@ -140,7 +140,7 @@ bench-codec-cbor:
 
 bench-codec-xml:
     dotnet run --project benchmarks/Benchmarks.Micro --configuration Release -- \
-        --filter '*XmlSerializationBenchmarks*' \
+        --filter '*XmlSerializationBenchmarks*' '*XmlDeserializationBenchmarks*' \
         --inProcess \
         --artifacts benchmarks/results/codec/xml
 

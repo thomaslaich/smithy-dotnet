@@ -1,3 +1,5 @@
+using System.Text;
+using System.Xml;
 using NSmithy.Codecs.Xml;
 using NSmithy.Core.Serde;
 using Nsmithy.Tests.Xml;
@@ -103,5 +105,145 @@ public sealed class XmlCodecTests
             filling.DeserializeText(xml)
         );
         Assert.Throws<MissingRequiredMemberException>(() => strict.DeserializeText(xml));
+    }
+
+    [Fact]
+    public void ReadsFlattenedItemsSplitByOtherElements()
+    {
+        var codec = XmlCodecFactory.Default.FromSchema(BagSchema.Schema);
+
+        var decoded = codec.DeserializeText(
+            "<Bag xmlns:xsi=\"urn:x\"><item>a</item><other>x</other><unknown><item>no</item></unknown><item>b</item>"
+                + "<item>c</item></Bag>"
+        );
+
+        Assert.Equal(["a", "b", "c"], decoded.Item!);
+        Assert.Equal("x", decoded.Other);
+    }
+
+    [Fact]
+    public void ReadsMapEntriesWithTheValueFirst()
+    {
+        var codec = XmlCodecFactory.Default.FromSchema(BagSchema.Schema);
+
+        var decoded = codec.DeserializeText(
+            "<Bag xmlns:xsi=\"urn:x\"><Entry><value>1</value><key>k1</key></Entry><other>x</other>"
+                + "<Entry><key>k2</key><value>2</value></Entry><Entry><value>3</value></Entry>"
+                + "<map><entry><value>4</value><key>m</key></entry></map></Bag>"
+        );
+
+        Assert.Equal(
+            new Dictionary<string, string> { ["k1"] = "1", ["k2"] = "2" },
+            decoded.Entries
+        );
+        Assert.Equal(new Dictionary<string, string> { ["m"] = "4" }, decoded.Map);
+    }
+
+    [Fact]
+    public void ReadsAttributesUnionsAndSkipsUnknownElements()
+    {
+        var codec = XmlCodecFactory.Default.FromSchema(BagSchema.Schema);
+
+        var decoded = codec.DeserializeText(
+            "<Bag xmlns:xsi=\"urn:x\" id=\"7\" xsi:kind=\"k\"><unknown><other>no</other></unknown>"
+                + "<choice><b>3</b><a>ignored</a></choice><other>x</other><other>later</other></Bag>"
+        );
+
+        Assert.Equal("7", decoded.Id);
+        Assert.Equal("k", decoded.Kind);
+        Assert.Equal(Choice.FromB(3), decoded.Choice);
+        Assert.Equal("x", decoded.Other);
+    }
+
+    [Theory]
+    [InlineData("<Echo>hello</Echo>", "hello")]
+    [InlineData("<Echo><Echo>inner</Echo></Echo>", "inner")]
+    public void ReadsAMemberNamedLikeItsStructureFromTheStructure(string xml, string expected)
+    {
+        var codec = XmlCodecFactory.Default.FromSchema(EchoSchema.Schema);
+
+        Assert.Equal(expected, codec.DeserializeText(xml).Text);
+    }
+
+    [Theory]
+    [InlineData("<Oops><Message>any</Message></Oops>", "any")]
+    [InlineData("<Oops><Message>any</Message><message>exact</message></Oops>", "exact")]
+    [InlineData("<Oops><message>exact</message><Message>any</Message></Oops>", "exact")]
+    public void ErrorMessagePrefersItsExactName(string xml, string expected)
+    {
+        var codec = XmlCodecFactory.Default.FromSchema(OopsSchema.Schema);
+
+        Assert.Equal(expected, codec.DeserializeText(xml).Message);
+    }
+
+    [Fact]
+    public void ReadsAnElementInsideALargerDocument()
+    {
+        var codec = XmlCodecFactory.Default.FromSchema(NoteSchema.Schema);
+        using var reader = XmlPayload.CreateReader(
+            Encoding.UTF8.GetBytes(
+                "<Response><skip><message>no</message></skip><Note><message>hi</message></Note>"
+                    + "<after/></Response>"
+            )
+        );
+        reader.MoveToContent();
+
+        Assert.True(XmlPayload.MoveToChild(reader, "Note"));
+        Assert.Equal("hi", codec.Deserialize(reader).Message);
+        Assert.Equal("after", reader.LocalName);
+    }
+
+    [Fact]
+    public void RejectsMalformedXmlAfterTheValue()
+    {
+        var codec = XmlCodecFactory.Default.FromSchema(NoteSchema.Schema);
+
+        Assert.Throws<XmlException>(() => codec.DeserializeText("<Note></Note><Note>"));
+    }
+
+    [Theory]
+    [InlineData("<Bag xmlns:xsi=\"urn:x\"/>")]
+    [InlineData("<Bag xmlns:xsi=\"urn:x\"></Bag>")]
+    [InlineData("<Bag xmlns:xsi=\"urn:x\"><other>x</other></Bag>")]
+    public void ReadsFlattenedCollectionsWithoutItemsAsEmpty(string xml)
+    {
+        var decoded = XmlCodecFactory.Default.FromSchema(BagSchema.Schema).DeserializeText(xml);
+
+        Assert.Empty(decoded.Item!);
+        Assert.Empty(decoded.Entries!);
+    }
+
+    [Fact]
+    public void RequiredFlattenedListWithoutItemsIsSet()
+    {
+        var decoded = XmlCodecFactory
+            .Default.FromSchema(TallySchema.Schema)
+            .DeserializeText("<Tally/>");
+
+        Assert.Empty(decoded.Count);
+    }
+
+    [Fact]
+    public void WrappedListSkipsOtherChildren()
+    {
+        var decoded = XmlCodecFactory
+            .Default.FromSchema(CatalogSchema.Schema)
+            .DeserializeText(
+                "<Catalog><items><member>a</member><other>x</other><member>b</member></items></Catalog>"
+            );
+
+        Assert.Equal(["a", "b"], decoded.Items!);
+    }
+
+    [Fact]
+    public void RejectsAUnionWhoseFirstElementIsUnknown()
+    {
+        var codec = XmlCodecFactory.Default.FromSchema(BagSchema.Schema);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            codec.DeserializeText(
+                "<Bag xmlns:xsi=\"urn:x\"><choice><c>1</c><a>x</a></choice></Bag>"
+            )
+        );
     }
 }
