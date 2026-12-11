@@ -60,9 +60,10 @@ direct path is one async state machine. When the transport completes
 asynchronously, as a real HTTP call does, that state machine is boxed, and the
 full path's state stays on `ClientExecution` rather than in the box: the
 request hooks hand their result back through the execution so their awaits
-share one awaiter. The direct path's box is 8 bytes larger than a direct path
-written as its own method (`ClientRuntimeAsyncTransportBenchmarks`), which is
-the cost of one attempt implementation.
+share one awaiter. Against a direct path written as its own method, the box is
+8 bytes larger and a call a few nanoseconds slower
+(`ClientRuntimeAsyncTransportBenchmarks`), the cost of one attempt
+implementation.
 
 Response bodies have one owner per operation, `ResponseBodies`, a
 single-field struct in the operation's state machine. It records every body the operation receives,
