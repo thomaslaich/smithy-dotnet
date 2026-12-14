@@ -460,12 +460,14 @@ public sealed class SmithyEndpointResolutionTests
             CancellationToken cancellationToken = default
         ) => ValueTask.FromResult("output");
 
-        public bool IsErrorResponse(SmithyHttpClientResponse response) =>
-            (int)response.StatusCode >= 400;
-
-        public ValueTask<Exception?> DeserializeErrorAsync(
+        public ValueTask<ResponseError?> ReadErrorAsync(
             SmithyHttpClientResponse response,
             CancellationToken cancellationToken = default
-        ) => ValueTask.FromResult<Exception?>(null);
+        ) =>
+            ValueTask.FromResult(
+                ModeledErrorDeserializer.IsHttpError(response)
+                    ? new ResponseError(null, null)
+                    : null
+            );
     }
 }

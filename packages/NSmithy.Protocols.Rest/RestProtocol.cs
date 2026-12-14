@@ -348,14 +348,20 @@ public static class RestProtocol
         return bound.Schema.Build(builder);
     }
 
-    internal static HttpOperationError[] CompileErrorDeserializers(
+    internal static ModeledErrorDeserializer CompileErrorDeserializer(
         IReadOnlyList<IOperationErrorSchema> errors,
         IRestBodyCodecFactory codecFactory,
-        bool rawStringPayloads
+        bool rawStringPayloads,
+        Func<SmithyHttpClientResponse, string?> errorDiscriminator
     )
     {
         ArgumentNullException.ThrowIfNull(codecFactory);
-        return HttpOperationError.Compile(errors, new ErrorReader(codecFactory, rawStringPayloads));
+        return ModeledErrorDeserializer.Compile(
+            errors,
+            new ErrorReader(codecFactory, rawStringPayloads),
+            errorDiscriminator,
+            ModeledErrorPolicy.DiscriminatorOrHttpStatus
+        );
     }
 
     /// <summary>

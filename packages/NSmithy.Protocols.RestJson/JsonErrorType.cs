@@ -15,11 +15,11 @@ internal static class JsonErrorType
         ArgumentNullException.ThrowIfNull(response);
 
         var headerValue =
-            OperationProtocolErrors.TryGetFirstHeaderValue(response.Headers, headerName)
-            ?? OperationProtocolErrors.TryGetFirstHeaderValue(response.ContentHeaders, headerName);
+            ModeledErrorDeserializer.TryGetFirstHeaderValue(response.Headers, headerName)
+            ?? ModeledErrorDeserializer.TryGetFirstHeaderValue(response.ContentHeaders, headerName);
         if (!string.IsNullOrWhiteSpace(headerValue))
         {
-            return OperationProtocolErrors.NormalizeErrorType(headerValue);
+            return ModeledErrorDeserializer.NormalizeErrorType(headerValue);
         }
 
         if (response.Content.Length == 0)
@@ -40,7 +40,7 @@ internal static class JsonErrorType
                 && dunderType.ValueKind == JsonValueKind.String
             )
             {
-                return OperationProtocolErrors.NormalizeErrorType(dunderType.GetString());
+                return ModeledErrorDeserializer.NormalizeErrorType(dunderType.GetString());
             }
 
             if (
@@ -49,7 +49,7 @@ internal static class JsonErrorType
                 && code.ValueKind == JsonValueKind.String
             )
             {
-                return OperationProtocolErrors.NormalizeErrorType(code.GetString());
+                return ModeledErrorDeserializer.NormalizeErrorType(code.GetString());
             }
         }
         catch (JsonException)

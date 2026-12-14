@@ -147,7 +147,7 @@ public sealed class ServiceErrorProtocolTests
         var error = await protocol
             .ForService(WithError)
             .ForClientOperation(CreateUserSchema.Schema)
-            .DeserializeErrorAsync(Response(header, headerValue, body));
+            .ReadModeledErrorAsync(Response(header, headerValue, body));
 
         Assert.IsType<BadRequest>(error);
     }

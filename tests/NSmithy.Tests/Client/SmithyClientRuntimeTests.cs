@@ -956,13 +956,17 @@ public sealed class SmithyClientRuntimeTests
             CancellationToken cancellationToken = default
         ) => ValueTask.FromResult("output");
 
-        public bool IsErrorResponse(SmithyHttpClientResponse response) =>
-            (int)response.StatusCode >= 400;
-
-        public virtual ValueTask<Exception?> DeserializeErrorAsync(
+        public ValueTask<ResponseError?> ReadErrorAsync(
             SmithyHttpClientResponse response,
             CancellationToken cancellationToken = default
-        ) => ValueTask.FromResult<Exception?>(null);
+        ) =>
+            ValueTask.FromResult(
+                ModeledErrorDeserializer.IsHttpError(response)
+                    ? new ResponseError(ModeledError(response), null)
+                    : null
+            );
+
+        protected virtual Exception? ModeledError(SmithyHttpClientResponse response) => null;
     }
 
     private sealed class OutputStreamProtocol : TextProtocol
@@ -988,10 +992,8 @@ public sealed class SmithyClientRuntimeTests
 
     private sealed class ContentTextErrorProtocol : TextProtocol
     {
-        public override ValueTask<Exception?> DeserializeErrorAsync(
-            SmithyHttpClientResponse response,
-            CancellationToken cancellationToken = default
-        ) => ValueTask.FromResult<Exception?>(new InvalidOperationException(response.ContentText));
+        protected override Exception? ModeledError(SmithyHttpClientResponse response) =>
+            new InvalidOperationException(response.ContentText);
     }
 
     private sealed class StreamingRequestProtocol : TextProtocol

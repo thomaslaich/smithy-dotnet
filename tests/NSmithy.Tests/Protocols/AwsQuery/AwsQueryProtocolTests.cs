@@ -95,13 +95,13 @@ public sealed class AwsQueryProtocolTests
         var awsProtocol = Bind<AwsQueryProtocol>();
         var ec2Protocol = Bind<Ec2QueryProtocol>();
 
-        var awsError = await awsProtocol.DeserializeErrorAsync(
+        var awsError = await awsProtocol.ReadModeledErrorAsync(
             Response(
                 HttpStatusCode.BadRequest,
                 "<ErrorResponse><Error><Code>GreetingError</Code><Message>bad</Message><Detail>aws</Detail></Error></ErrorResponse>"
             )
         );
-        var ec2Error = await ec2Protocol.DeserializeErrorAsync(
+        var ec2Error = await ec2Protocol.ReadModeledErrorAsync(
             Response(
                 HttpStatusCode.BadRequest,
                 "<Response><Errors><Error><Code>GreetingError</Code><Message>bad</Message><Detail>ec2</Detail></Error></Errors></Response>"
@@ -116,7 +116,7 @@ public sealed class AwsQueryProtocolTests
     public async Task AwsQueryErrorReadsMessageRegardlessOfCase()
     {
         var error = await Bind<AwsQueryProtocol>()
-            .DeserializeErrorAsync(
+            .ReadModeledErrorAsync(
                 Response(
                     HttpStatusCode.NotFound,
                     "<ErrorResponse xmlns=\"https://iam.amazonaws.com/doc/2010-05-08/\"><Error><Code>NoSuchEntity</Code><Message>The user with name fake-user cannot be found.</Message><Type>Sender</Type></Error><RequestId>1</RequestId></ErrorResponse>"
@@ -133,7 +133,7 @@ public sealed class AwsQueryProtocolTests
     public async Task Ec2QueryErrorReadsMessageRegardlessOfCase()
     {
         var error = await Bind<Ec2QueryProtocol>()
-            .DeserializeErrorAsync(
+            .ReadModeledErrorAsync(
                 Response(
                     HttpStatusCode.NotFound,
                     "<Response><Errors><Error><Code>NoSuchEntity</Code><Message>missing</Message></Error></Errors><RequestID>1</RequestID></Response>"
@@ -149,7 +149,7 @@ public sealed class AwsQueryProtocolTests
     public async Task ErrorMessageHonorsXmlName(string element)
     {
         var error = await Bind<AwsQueryProtocol>()
-            .DeserializeErrorAsync(
+            .ReadModeledErrorAsync(
                 Response(
                     HttpStatusCode.BadRequest,
                     $"<ErrorResponse><Error><Code>RenamedMessageError</Code><Message>wrong</Message><{element}>right</{element}></Error></ErrorResponse>"
@@ -163,7 +163,7 @@ public sealed class AwsQueryProtocolTests
     public async Task ErrorMessageSkipsElementsOfOtherMembers()
     {
         var error = await Bind<AwsQueryProtocol>()
-            .DeserializeErrorAsync(
+            .ReadModeledErrorAsync(
                 Response(
                     HttpStatusCode.BadRequest,
                     "<ErrorResponse><Error><Code>RenamedMessageError</Code><ERRORTEXT>diagnostic only</ERRORTEXT><errortext>actual message</errortext></Error></ErrorResponse>"

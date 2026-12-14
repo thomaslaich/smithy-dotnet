@@ -232,7 +232,10 @@ public sealed class SmithyClientRuntime(
                     bodies.Receive(response.Body);
                 }
 
-                if (!binding.Protocol.IsErrorResponse(response))
+                var responseError = await binding
+                    .Protocol.ReadErrorAsync(response, execution?.CancellationToken ?? callerToken)
+                    .ConfigureAwait(false);
+                if (responseError is null)
                 {
                     execution?.Session?.RecordSuccess();
                     execution?.EndAttempt();
@@ -240,16 +243,11 @@ public sealed class SmithyClientRuntime(
                 }
 
                 var error =
-                    await binding
-                        .Protocol.DeserializeErrorAsync(
-                            response,
-                            execution?.CancellationToken ?? callerToken
-                        )
-                        .ConfigureAwait(false)
+                    responseError.ModeledError
                     ?? new SmithyClientException(
                         response.StatusCode,
                         response.ReasonPhrase,
-                        binding.Protocol.ReadErrorCode(response)
+                        responseError.ErrorCode
                     );
                 if (execution is null || !execution.ShouldRetry(response, error))
                 {

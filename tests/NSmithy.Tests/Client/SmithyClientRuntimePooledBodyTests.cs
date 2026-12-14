@@ -376,15 +376,17 @@ public sealed class SmithyClientRuntimePooledBodyTests
                 ? throw new FormatException("malformed body")
                 : ValueTask.FromResult(response.ContentText);
 
-        public bool IsErrorResponse(SmithyHttpClientResponse response) =>
-            (int)response.StatusCode >= 400;
-
-        public ValueTask<Exception?> DeserializeErrorAsync(
+        public ValueTask<ResponseError?> ReadErrorAsync(
             SmithyHttpClientResponse response,
             CancellationToken cancellationToken = default
         ) =>
-            ValueTask.FromResult<Exception?>(
-                modelsErrors ? new InvalidOperationException(response.ContentText) : null
+            ValueTask.FromResult(
+                ModeledErrorDeserializer.IsHttpError(response)
+                    ? new ResponseError(
+                        modelsErrors ? new InvalidOperationException(response.ContentText) : null,
+                        null
+                    )
+                    : null
             );
     }
 
@@ -401,12 +403,10 @@ public sealed class SmithyClientRuntimePooledBodyTests
             CancellationToken cancellationToken = default
         ) => ValueTask.FromResult("output");
 
-        public bool IsErrorResponse(SmithyHttpClientResponse response) => false;
-
-        public ValueTask<Exception?> DeserializeErrorAsync(
+        public ValueTask<ResponseError?> ReadErrorAsync(
             SmithyHttpClientResponse response,
             CancellationToken cancellationToken = default
-        ) => ValueTask.FromResult<Exception?>(null);
+        ) => ValueTask.FromResult<ResponseError?>(null);
     }
 
     private sealed class PassThroughInterceptor : IClientInterceptor;

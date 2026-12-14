@@ -36,32 +36,18 @@ public interface IClientOperationProtocol<TInput, TOutput>
     );
 
     /// <summary>
-    /// Decides whether a response represents an error, by the protocol's own rules — HTTP status
-    /// for REST/rpcv2Cbor, the <c>grpc-status</c> trailer for gRPC. The client runtime uses this
-    /// instead of assuming "4xx means error" so the transport stays protocol-agnostic.
+    /// Reads a response as an error by the protocol's own rules: null when the response is not an
+    /// error (an HTTP status below 400 for most protocols, a zero <c>grpc-status</c> for gRPC),
+    /// else the modeled exception it resolves to, if any, and the error code it carries. Deciding
+    /// and resolving in one call keeps the two from disagreeing. The client runtime throws
+    /// <see cref="ResponseError.ModeledError"/>, or for an error that is not modeled a
+    /// <c>SmithyClientException</c> carrying <see cref="ResponseError.ErrorCode"/>. Implementations
+    /// typically delegate to a <see cref="ModeledErrorDeserializer"/>.
     /// </summary>
-    bool IsErrorResponse(SmithyHttpClientResponse response);
-
-    /// <summary>
-    /// Attempts to deserialize the response into one of the operation's modeled exceptions.
-    /// Returns null when the protocol cannot resolve a modeled error from the response.
-    /// The client runtime disposes a streaming response body after this returns (the error path
-    /// abandons the response), so the returned exception must not retain the live stream.
-    /// Implementations typically compose <see cref="OperationProtocolErrors"/> with their own
-    /// discrimination rules.
-    /// </summary>
-    ValueTask<Exception?> DeserializeErrorAsync(
+    ValueTask<ResponseError?> ReadErrorAsync(
         SmithyHttpClientResponse response,
         CancellationToken cancellationToken = default
     );
-
-    /// <summary>
-    /// The error code an error response carries, by the protocol's own rules (a <c>__type</c>
-    /// member, an <c>X-Amzn-Errortype</c> header, a query <c>Code</c> element), as the error's
-    /// name without a namespace. Null when the response names no error. The client runtime puts
-    /// it on the <c>SmithyClientException</c> it throws for an error that is not modeled.
-    /// </summary>
-    string? ReadErrorCode(SmithyHttpClientResponse response) => null;
 }
 
 /// <summary>

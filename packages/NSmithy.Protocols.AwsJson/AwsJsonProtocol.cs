@@ -93,14 +93,19 @@ public abstract class AwsJsonProtocol(string contentType) : IProtocol
             requestCodec = CodecFactory.FromSchema(operation.Input, ClientWrite);
             responseCodec = CodecFactory.FromSchema(operation.Output, ClientRead);
             requestTransform = SmithyRequestModifiers.Compile(operation);
-            HttpErrors = HttpOperationError.Compile(
-                service.ErrorsOf(operation),
-                ErrorReader.Instance
-            );
             queryCompatible = service.HasTrait(AwsQueryCompatibleTrait);
+            // AWS JSON errors carry a __type/code discriminator in the body, but a response
+            // without one can still resolve via the HTTP status code. An @awsQueryCompatible
+            // service also names an error by its awsQuery code in a header.
+            clientErrors = ModeledErrorDeserializer.Compile(
+                service.ErrorsOf(operation),
+                ErrorReader.Instance,
+                DeserializeErrorType,
+                ModeledErrorPolicy.DiscriminatorOrHttpStatus.WithQueryErrorCode(queryCompatible)
+            );
         }
 
-        public IReadOnlyList<HttpOperationError> HttpErrors { get; }
+        private readonly ModeledErrorDeserializer clientErrors;
 
         public SmithyHttpRequest SerializeRequest(
             TInput input,
@@ -153,30 +158,10 @@ public abstract class AwsJsonProtocol(string contentType) : IProtocol
             return ValueTask.FromResult(output is null ? CreateEmptyOutput(outputSchema) : output);
         }
 
-        public bool IsErrorResponse(SmithyHttpClientResponse response) =>
-            (int)response.StatusCode >= 400;
-
-        // AWS JSON errors carry a __type/code discriminator in the body, but a response without
-        // one can still resolve via the HTTP status code.
-        public ValueTask<Exception?> DeserializeErrorAsync(
+        public ValueTask<ResponseError?> ReadErrorAsync(
             SmithyHttpClientResponse response,
             CancellationToken cancellationToken = default
-        ) =>
-            ValueTask.FromResult(
-                OperationProtocolErrors.DeserializeModeledError(
-                    HttpErrors,
-                    response,
-                    DeserializeErrorType,
-                    requiresErrorDiscriminator: false,
-                    supportsHttpStatusErrorFallback: true
-                )
-            );
-
-        // An @awsQueryCompatible service names an error by its awsQuery code in a header, which a
-        // caller of a service that moved off awsQuery may still rely on.
-        public string? ReadErrorCode(SmithyHttpClientResponse response) =>
-            (queryCompatible ? OperationProtocolErrors.ReadQueryErrorCode(response) : null)
-            ?? OperationProtocolErrors.ReadErrorName(response, DeserializeErrorType);
+        ) => ValueTask.FromResult(clientErrors.ReadHttpError(response));
 
         private static TOutput CreateEmptyOutput(Schema<TOutput> schema) =>
             schema.Resolved is IStructSchema<TOutput> structSchema
@@ -217,14 +202,14 @@ public abstract class AwsJsonProtocol(string contentType) : IProtocol
         ArgumentNullException.ThrowIfNull(response);
 
         var headerValue =
-            OperationProtocolErrors.TryGetFirstHeaderValue(response.Headers, "X-Amzn-Errortype")
-            ?? OperationProtocolErrors.TryGetFirstHeaderValue(
+            ModeledErrorDeserializer.TryGetFirstHeaderValue(response.Headers, "X-Amzn-Errortype")
+            ?? ModeledErrorDeserializer.TryGetFirstHeaderValue(
                 response.ContentHeaders,
                 "X-Amzn-Errortype"
             );
         if (!string.IsNullOrWhiteSpace(headerValue))
         {
-            return OperationProtocolErrors.NormalizeErrorType(headerValue);
+            return ModeledErrorDeserializer.NormalizeErrorType(headerValue);
         }
 
         if (response.Content.Length == 0)
@@ -245,7 +230,7 @@ public abstract class AwsJsonProtocol(string contentType) : IProtocol
                 && dunderType.ValueKind == JsonValueKind.String
             )
             {
-                return OperationProtocolErrors.NormalizeErrorType(dunderType.GetString());
+                return ModeledErrorDeserializer.NormalizeErrorType(dunderType.GetString());
             }
 
             if (
@@ -253,7 +238,7 @@ public abstract class AwsJsonProtocol(string contentType) : IProtocol
                 && code.ValueKind == JsonValueKind.String
             )
             {
-                return OperationProtocolErrors.NormalizeErrorType(code.GetString());
+                return ModeledErrorDeserializer.NormalizeErrorType(code.GetString());
             }
         }
         catch (JsonException)

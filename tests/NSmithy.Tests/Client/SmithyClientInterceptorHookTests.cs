@@ -556,16 +556,14 @@ public sealed class SmithyClientInterceptorHookTests
             return response.ContentText;
         }
 
-        public bool IsErrorResponse(SmithyHttpClientResponse response) =>
-            (int)response.StatusCode >= 400;
-
-        public ValueTask<Exception?> DeserializeErrorAsync(
+        public ValueTask<ResponseError?> ReadErrorAsync(
             SmithyHttpClientResponse response,
             CancellationToken cancellationToken = default
         ) =>
-            throwOnError
-                ? throw new FormatException("malformed error")
-                : ValueTask.FromResult<Exception?>(null);
+            !ModeledErrorDeserializer.IsHttpError(response)
+                ? ValueTask.FromResult<ResponseError?>(null)
+            : throwOnError ? throw new FormatException("malformed error")
+            : ValueTask.FromResult<ResponseError?>(new ResponseError(null, null));
     }
 
     private sealed class UppercaseStream(Stream inner) : MemoryStream(ReadUpper(inner))

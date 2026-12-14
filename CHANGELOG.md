@@ -13,7 +13,7 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Added
 
-- **`OperationProtocolErrors.NormalizeErrorType` and `TryGetFirstHeaderValue`.** The error-type
+- **`ModeledErrorDeserializer.NormalizeErrorType` and `TryGetFirstHeaderValue`.** The error-type
   helpers that restJson1, simpleRestJson, and AWS JSON each carried a private copy of are public,
   for protocol authors who read an error discriminator from a header or body.
 - **Host adapters outside NSmithy.** `NSmithy.Server` no longer grants `NSmithy.Server.AspNetCore`
@@ -27,6 +27,17 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **Client error model compiled per operation, like the server's.** `ModeledErrorDeserializer`,
+  the client counterpart of `ModeledErrorSerializer`, is compiled once per operation from its
+  errors, an `IErrorReaderCompiler`, the protocol's discriminator and a `ModeledErrorPolicy`
+  (`DiscriminatorOrHttpStatus` or `DiscriminatorRequired`, optionally `WithQueryErrorCode()`), and
+  every protocol uses it. Clients throw the same exceptions as before. **Breaking:**
+  - `IClientOperationProtocol.IsErrorResponse`, `DeserializeErrorAsync` and `ReadErrorCode` are
+    replaced by `ReadErrorAsync`, which returns null for a response that is not an error, else a
+    `ResponseError` with the modeled exception (`ModeledError`) and the error code (`ErrorCode`).
+    `ModeledErrorDeserializer.ReadHttpError` and `IsHttpError` apply the HTTP-status rule.
+  - `HttpOperationError` and `OperationProtocolErrors` are removed. `DeserializeModeledError`,
+    `ReadErrorName` and `ReadQueryErrorCode` live on in `ModeledErrorDeserializer.Read`.
 - **Codecs and validators share plans across operations.** Each codec factory, and the
   validator, plans a shape once and every codec it creates reuses the plan, so a client or server
   no longer plans a shared shape once per operation. Constructing another client of a 60-operation

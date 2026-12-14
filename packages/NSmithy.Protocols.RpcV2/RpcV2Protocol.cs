@@ -394,8 +394,16 @@ public abstract class RpcV2Protocol : IProtocol
             new ErrorWriter(protocol, service.HasTrait(AwsQueryCompatibleTrait))
         );
 
-        public IReadOnlyList<HttpOperationError> HttpErrors { get; } =
-            HttpOperationError.Compile(service.ErrorsOf(operation), protocol.errorReader);
+        // An @awsQueryCompatible service names an error by its awsQuery code in a header, which a
+        // caller of a service that moved off awsQuery may still rely on.
+        private readonly ModeledErrorDeserializer clientErrors = ModeledErrorDeserializer.Compile(
+            service.ErrorsOf(operation),
+            protocol.errorReader,
+            r => protocol.IsProtocolResponse(r) ? protocol.ReadErrorType(r.Content) : null,
+            ModeledErrorPolicy.DiscriminatorRequired.WithQueryErrorCode(
+                service.HasTrait(AwsQueryCompatibleTrait)
+            )
+        );
 
         public ISmithyValidator<TInput>? InputValidator { get; } = inputValidator;
 
@@ -464,31 +472,10 @@ public abstract class RpcV2Protocol : IProtocol
             return response.Read(message, cancellationToken);
         }
 
-        public bool IsErrorResponse(SmithyHttpClientResponse message) =>
-            (int)message.StatusCode >= 400;
-
-        public ValueTask<Exception?> DeserializeErrorAsync(
+        public ValueTask<ResponseError?> ReadErrorAsync(
             SmithyHttpClientResponse message,
             CancellationToken cancellationToken = default
-        ) =>
-            ValueTask.FromResult(
-                OperationProtocolErrors.DeserializeModeledError(
-                    HttpErrors,
-                    message,
-                    r => protocol.IsProtocolResponse(r) ? protocol.ReadErrorType(r.Content) : null,
-                    requiresErrorDiscriminator: true,
-                    supportsHttpStatusErrorFallback: false
-                )
-            );
-
-        // An @awsQueryCompatible service names an error by its awsQuery code in a header, which a
-        // caller of a service that moved off awsQuery may still rely on.
-        public string? ReadErrorCode(SmithyHttpClientResponse message) =>
-            (queryCompatible ? OperationProtocolErrors.ReadQueryErrorCode(message) : null)
-            ?? OperationProtocolErrors.ReadErrorName(
-                message,
-                r => protocol.IsProtocolResponse(r) ? protocol.ReadErrorType(r.Content) : null
-            );
+        ) => ValueTask.FromResult(clientErrors.ReadHttpError(message));
 
         public bool TrySerializeError(Exception exception, out SmithyHttpServerResponse message) =>
             serverErrors.TrySerialize(exception, out message);

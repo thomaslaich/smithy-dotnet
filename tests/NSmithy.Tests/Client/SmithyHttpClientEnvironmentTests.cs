@@ -133,11 +133,9 @@ public sealed class SmithyHttpClientEnvironmentTests
             CancellationToken cancellationToken = default
         ) => ValueTask.FromResult("output");
 
-        public bool IsErrorResponse(SmithyHttpClientResponse response) => false;
-
-        public ValueTask<Exception?> DeserializeErrorAsync(
+        public ValueTask<ResponseError?> ReadErrorAsync(
             SmithyHttpClientResponse response,
             CancellationToken cancellationToken = default
-        ) => ValueTask.FromResult<Exception?>(null);
+        ) => ValueTask.FromResult<ResponseError?>(null);
     }
 }
