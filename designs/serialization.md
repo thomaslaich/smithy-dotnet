@@ -654,9 +654,7 @@ public interface IClientOperationProtocol<TInput, TOutput>
         SmithyHttpClientResponse response,
         CancellationToken cancellationToken = default);
 
-    bool IsErrorResponse(SmithyHttpClientResponse response);
-
-    ValueTask<Exception?> DeserializeErrorAsync(
+    ValueTask<ResponseError?> ReadErrorAsync(
         SmithyHttpClientResponse response,
         CancellationToken cancellationToken = default);
 }
@@ -685,27 +683,48 @@ generated clients and servers have no protocol-specific branches:
   the shape names. gRPC uses `/{package}.{Service}/{Method}`.
 - **Body codec.** restJson1 uses JSON, restXml XML, rpcv2Cbor CBOR, and gRPC
   Protobuf.
-- **Error discrimination.** `IsErrorResponse` decides whether a response is an
-  error at all: the HTTP status for REST and rpcv2Cbor, the `grpc-status`
-  trailer for gRPC. REST then reads `X-Amzn-Errortype`, `__type`, or `code`;
-  rpcv2Cbor reads `__type` from the CBOR body; gRPC reads a shape-id trailer.
+- **Error discrimination.** `ReadErrorAsync` decides whether a response is an
+  error and which error it is in one call, so the two cannot disagree. It
+  returns null for a response that is not an error: an HTTP status below 400
+  for every protocol but gRPC, a zero `grpc-status` trailer for gRPC. Otherwise
+  it returns a `ResponseError` holding the modeled exception, if any, and the
+  error code. REST reads `X-Amzn-Errortype`, `__type`, or `code`; rpcv2Cbor
+  reads `__type` from the CBOR body; awsQuery reads the `Code` element; gRPC
+  reads a shape-id trailer.
 
-Modeled-error handling is compiled with the operation. A protocol supplies an
-`IErrorReaderCompiler` and an `IErrorWriterCompiler`, each a single generic
-method that compiles one error with its CLR type in scope;
-`HttpOperationError.Compile` and `ModeledErrorSerializer.Compile` apply them to
-every modeled error of the operation. `CodecErrorReader` covers protocols whose
-error payload is the whole error structure in the body codec's format. Each
-protocol implements `DeserializeErrorAsync` by passing its discrimination rules
-to the shared `OperationProtocolErrors.DeserializeModeledError` resolver: the
-discriminator extractor, whether a discriminator is required (rpc-style
-protocols always carry one), and whether the HTTP status may resolve an error
-the discriminator did not. `OperationProtocolErrors` also holds the helpers
-discriminator extractors share: `TryGetFirstHeaderValue` reads a header
-case-insensitively, and `NormalizeErrorType` strips a `ns#` prefix and a `:`
-suffix. restJson1 and simpleRestJson read the error type through one JSON
-reader in `NSmithy.Protocols.RestJson`, which differs between them only in the
-header it reads and in whether it falls back to the body's `code` member.
+Modeled-error handling is compiled with the operation, symmetrically on both
+sides. A protocol supplies an `IErrorReaderCompiler` and an
+`IErrorWriterCompiler`, each a single generic method that compiles one error
+with its CLR type in scope. `ModeledErrorSerializer.Compile` applies the writer
+to every modeled error of the operation, and `TrySerialize` answers which error
+an exception is. `ModeledErrorDeserializer.Compile` applies the reader, with the
+protocol's discriminator and a `ModeledErrorPolicy`, and `Read` answers which
+modeled error a response is and what code it carries. `CodecErrorReader` covers
+protocols whose error payload is the whole error structure in the body codec's
+format.
+
+The policy names how a response resolves when its discriminator names no error:
+
+- `DiscriminatorOrHttpStatus` (REST, AWS JSON, AWS Query): the error whose HTTP
+  status the response has, else the first modeled error unless the body is
+  empty.
+- `DiscriminatorRequired` (rpcv2Cbor, rpcv2Json, gRPC): no modeled error.
+
+A discriminator that names an error the operation does not model resolves to
+none, whatever the status. `WithQueryErrorCode()` reads the error code from an
+`x-amzn-query-error` header first, for an `@awsQueryCompatible` service. An
+optional wire-code function matches an error by a code other than its shape
+name, which AWS Query takes from `awsQueryError`; AWS Query also passes error
+schemas whose status `awsQueryError` overrides. `ReadHttpError` applies the
+HTTP-status rule and `Read` resolves a response already known to be an error,
+which gRPC uses after checking `grpc-status`.
+
+`ModeledErrorDeserializer` also holds the helpers discriminators share:
+`TryGetFirstHeaderValue` reads a header case-insensitively, and
+`NormalizeErrorType` strips a `ns#` prefix and a `:` suffix. restJson1 and
+simpleRestJson read the error type through one JSON reader in
+`NSmithy.Protocols.RestJson`, which differs between them only in the header it
+reads and in whether it falls back to the body's `code` member.
 
 ### HTTP bindings
 

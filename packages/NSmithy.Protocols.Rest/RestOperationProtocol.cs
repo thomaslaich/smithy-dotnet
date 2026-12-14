@@ -250,8 +250,14 @@ public sealed class RestOperationProtocol<TInput, TOutput, TInputBuilder, TOutpu
     public bool StreamsRequestBody { get; } =
         binding.Input.Payload?.PayloadKind is PayloadKind.StreamingBlob or PayloadKind.EventStream;
 
-    private readonly IReadOnlyList<HttpOperationError> httpErrors =
-        RestProtocol.CompileErrorDeserializers(modeledErrors, codecFactory, rawStringPayloads);
+    // REST errors may carry a discriminator header, but a response without one can still resolve
+    // via the HTTP status code.
+    private readonly ModeledErrorDeserializer clientErrors = RestProtocol.CompileErrorDeserializer(
+        modeledErrors,
+        codecFactory,
+        rawStringPayloads,
+        errorDiscriminator
+    );
 
     // restXml has no error discriminator header and does not serialize modeled errors server-side;
     // with no compiled errors, such exceptions propagate (surfaced as a 500 by the host).
@@ -310,27 +316,10 @@ public sealed class RestOperationProtocol<TInput, TOutput, TInputBuilder, TOutpu
         CancellationToken cancellationToken = default
     ) => RestProtocol.SerializeResponse(binding, output);
 
-    public bool IsErrorResponse(SmithyHttpClientResponse response) =>
-        (int)response.StatusCode >= 400;
-
-    // REST errors may carry a discriminator header, but a response without one can still resolve
-    // via the HTTP status code.
-    public ValueTask<Exception?> DeserializeErrorAsync(
+    public ValueTask<ResponseError?> ReadErrorAsync(
         SmithyHttpClientResponse response,
         CancellationToken cancellationToken = default
-    ) =>
-        ValueTask.FromResult(
-            OperationProtocolErrors.DeserializeModeledError(
-                httpErrors,
-                response,
-                errorDiscriminator,
-                requiresErrorDiscriminator: false,
-                supportsHttpStatusErrorFallback: true
-            )
-        );
-
-    public string? ReadErrorCode(SmithyHttpClientResponse response) =>
-        OperationProtocolErrors.ReadErrorName(response, errorDiscriminator);
+    ) => ValueTask.FromResult(clientErrors.ReadHttpError(response));
 
     // One shape serves every malformed-request kind, differing only in shape id and status code, so
     // a single compiled writer covers them all. Compiled eagerly with the rest of the operation:

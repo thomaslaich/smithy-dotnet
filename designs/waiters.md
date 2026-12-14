@@ -243,10 +243,10 @@ its protocol read: `SmithyClientException.ErrorCode`, the error's name without
 a namespace or `:` suffix.
 
 Each client protocol reads that code to select a modeled error (`__type`,
-`X-Amzn-Errortype`, a query `Code` element) and reports it through
-`IClientOperationProtocol.ReadErrorCode`. A response whose code names no
-modeled error is unmodeled, whatever its status; the status selects a modeled
-error only for a response that carries no code.
+`X-Amzn-Errortype`, a query `Code` element) and reports it as
+`ResponseError.ErrorCode` from `IClientOperationProtocol.ReadErrorAsync`. A
+response whose code names no modeled error is unmodeled, whatever its status;
+the status selects a modeled error only for a response that carries no code.
 
 ## Expressions
 

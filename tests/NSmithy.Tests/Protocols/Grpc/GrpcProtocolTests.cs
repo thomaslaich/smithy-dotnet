@@ -92,7 +92,7 @@ public sealed class GrpcProtocolTests
 
         // client side
         var response = await ToClientResponseAsync(serverResponse);
-        Assert.False(protocol.IsErrorResponse(response));
+        Assert.Null(await protocol.ReadErrorAsync(response));
         var clientOutput = protocol.DeserializeResponse(response);
         Assert.Equal(new SayHelloOutput("pong"), clientOutput);
     }
@@ -112,8 +112,10 @@ public sealed class GrpcProtocolTests
         );
 
         var response = await ToClientResponseAsync(serverResponse);
-        Assert.True(protocol.IsErrorResponse(response));
-        var error = Assert.IsType<ThrottlingError>(await protocol.DeserializeErrorAsync(response));
+        var responseError = await protocol.ReadErrorAsync(response);
+        Assert.NotNull(responseError);
+        Assert.Equal("ThrottlingError", responseError.ErrorCode);
+        var error = Assert.IsType<ThrottlingError>(responseError.ModeledError);
         Assert.Equal("slow down", error.Message);
     }
 
@@ -444,7 +446,7 @@ public sealed class GrpcProtocolTests
         Assert.Equal(
             "",
             Assert
-                .IsType<ThrottlingError>(await protocol.DeserializeErrorAsync(errorResponse))
+                .IsType<ThrottlingError>(await protocol.ReadModeledErrorAsync(errorResponse))
                 .Message
         );
     }

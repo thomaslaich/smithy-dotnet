@@ -18,7 +18,7 @@ public sealed class RestXmlProtocolTests
             .ForService(FixturesSchema.Schema)
             .ForClientOperation(GetHostedZoneSchema.Schema);
 
-        var error = await protocol.DeserializeErrorAsync(
+        var error = await protocol.ReadModeledErrorAsync(
             new SmithyHttpClientResponse(
                 HttpStatusCode.NotFound,
                 null,

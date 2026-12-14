@@ -77,7 +77,7 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
         private readonly bool outputIsUnit;
         private readonly QueryProtocolKind kind;
         private readonly Action<SmithyHttpRequest>? requestTransform;
-        private readonly QueryError[] errors;
+        private readonly ModeledErrorDeserializer errors;
 
         public OperationProtocol(
             ServiceSchema service,
@@ -98,7 +98,20 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
             outputIsUnit = outputIsSmithyUnit || Schemas.IsSyntheticUnit(operation.Output);
             this.kind = kind;
             requestTransform = SmithyRequestModifiers.Compile(operation);
-            errors = CompileErrors(service.ErrorsOf(operation));
+            errors = ModeledErrorDeserializer.Compile(
+                [
+                    .. service
+                        .ErrorsOf(operation)
+                        .Select(error => error.Accept(QueryStatus.Instance)),
+                ],
+                new ErrorReader(kind),
+                response =>
+                    response.Content.Length == 0
+                        ? null
+                        : Child(ExtractErrorElement(response.Content, kind), "Code")?.Value,
+                ModeledErrorPolicy.DiscriminatorOrHttpStatus,
+                error => QueryErrorCode(QueryErrorTrait(error.UntypedSchema))
+            );
         }
 
         public SmithyHttpRequest SerializeRequest(
@@ -139,72 +152,45 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
             return ValueTask.FromResult(responseCodec.Deserialize(payload));
         }
 
-        public bool IsErrorResponse(SmithyHttpClientResponse response) =>
-            (int)response.StatusCode >= 400;
-
-        public ValueTask<Exception?> DeserializeErrorAsync(
+        // A query error without a body names no error and resolves to none, whatever its status.
+        public ValueTask<ResponseError?> ReadErrorAsync(
             SmithyHttpClientResponse response,
             CancellationToken cancellationToken = default
         )
         {
             ArgumentNullException.ThrowIfNull(response);
-            if (errors.Length == 0 || response.Content.Length == 0)
-            {
-                return ValueTask.FromResult<Exception?>(null);
-            }
-
-            var errorElement = ExtractErrorElement(response.Content, kind);
-            var code = Child(errorElement, "Code")?.Value;
-            var error = code is null
-                ? null
-                : errors.FirstOrDefault(candidate =>
-                    string.Equals(candidate.Code, code, StringComparison.Ordinal)
-                    || string.Equals(candidate.Id.Name, code, StringComparison.Ordinal)
-                    || string.Equals(candidate.Id.ToString(), code, StringComparison.Ordinal)
-                );
-            if (code is not null && error is null)
-            {
-                // The response names an error the operation does not model.
-                return ValueTask.FromResult<Exception?>(null);
-            }
-            error ??= errors.FirstOrDefault(candidate =>
-                candidate.HttpStatusCode == (int)response.StatusCode
+            return ValueTask.FromResult(
+                !ModeledErrorDeserializer.IsHttpError(response) ? null
+                : response.Content.Length == 0 ? new ResponseError(null, null)
+                : errors.Read(response)
             );
-            error ??= errors[0];
-            return ValueTask.FromResult<Exception?>(error.Deserialize(errorElement));
         }
 
-        public string? ReadErrorCode(SmithyHttpClientResponse response) =>
-            OperationProtocolErrors.ReadErrorName(
-                response,
-                r =>
-                    r.Content.Length == 0
-                        ? null
-                        : Child(ExtractErrorElement(r.Content, kind), "Code")?.Value
-            );
-
-        private static QueryError[] CompileErrors(IReadOnlyList<IOperationErrorSchema> schemas) =>
-            schemas.Select(error => error.Accept(QueryErrorCompiler.Instance)).ToArray();
-
-        private sealed class QueryErrorCompiler : IOperationErrorSchemaVisitor<QueryError>
+        /// <summary>An error's status code, as its <c>awsQueryError</c> trait overrides it.</summary>
+        private sealed class QueryStatus : IOperationErrorSchemaVisitor<IOperationErrorSchema>
         {
-            public static QueryErrorCompiler Instance { get; } = new();
+            public static QueryStatus Instance { get; } = new();
 
-            public QueryError Visit<TError>(OperationErrorSchema<TError> error)
-                where TError : Exception => CompileError(error);
+            public IOperationErrorSchema Visit<TError>(OperationErrorSchema<TError> error)
+                where TError : Exception =>
+                QueryErrorStatusCode(QueryErrorTrait(error.Schema)) is { } status
+                && status != error.HttpStatusCode
+                    ? new OperationErrorSchema<TError>(error.Id, error.Schema, status)
+                    : error;
         }
 
-        private static QueryError CompileError<TError>(OperationErrorSchema<TError> error)
-            where TError : Exception
+        /// <summary>Reads a modeled error from the response's query error element.</summary>
+        private sealed class ErrorReader(QueryProtocolKind kind) : IErrorReaderCompiler
         {
-            var codec = CodecFactory.FromSchema(error.Schema, ClientRead);
-            var queryError = QueryErrorTrait(error.Schema);
-            return new QueryError(
-                error.Id,
-                QueryErrorCode(queryError) ?? error.Id.Name,
-                QueryErrorStatusCode(queryError) ?? error.HttpStatusCode,
-                element => codec.Deserialize(ElementBytes(element))
-            );
+            public Func<SmithyHttpClientResponse, TError> Compile<TError>(
+                OperationErrorSchema<TError> schema
+            )
+                where TError : Exception
+            {
+                var codec = CodecFactory.FromSchema(schema.Schema, ClientRead);
+                return response =>
+                    codec.Deserialize(ElementBytes(ExtractErrorElement(response.Content, kind)));
+            }
         }
 
         private static IReadOnlyDictionary<string, Document>? QueryErrorTrait(Schema schema) =>
@@ -226,13 +212,6 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
                 ? (int)status.AsNumber()
                 : null;
     }
-
-    private sealed record QueryError(
-        ShapeId Id,
-        string Code,
-        int HttpStatusCode,
-        Func<XElement, Exception> Deserialize
-    );
 
     private static byte[] ExtractResultPayload(
         ReadOnlyMemory<byte> content,

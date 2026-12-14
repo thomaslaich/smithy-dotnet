@@ -25,7 +25,7 @@ public sealed class AwsJsonProtocolTests
             new Dictionary<string, IReadOnlyList<string>>()
         );
 
-        var error = await protocol.DeserializeErrorAsync(response);
+        var error = await protocol.ReadModeledErrorAsync(response);
 
         var throttled = Assert.IsType<ThrottledError>(error);
         Assert.Null(throttled.Reason);

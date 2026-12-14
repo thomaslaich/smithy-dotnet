@@ -41,8 +41,8 @@ above: resolve endpoint and auth, serialize, the attempt loop, deserialize. An
 attempt prepares the request (endpoint URI and headers, User-Agent), runs the
 signing and transmit hooks and the signer, sends it, runs the response hooks,
 buffers a unary response and classifies an error response
-(`DeserializeErrorAsync`, or a `SmithyClientException` when no modeled error
-matches). The retry strategy classifies a failed attempt.
+(`ReadErrorAsync`, then the modeled error or a `SmithyClientException` when no
+modeled error matches). The retry strategy classifies a failed attempt.
 
 The runtime takes the direct path when nothing needs a wrapper: no
 interceptors, retry strategy, deadline, auth scheme for the operation, dynamic
@@ -301,8 +301,8 @@ concurrent calls unless explicitly documented otherwise.
   failure and is not retried.
 
 The runtime owns a streamed response body until it hands the response to the
-protocol. When `OnAfterTransmit`, `OnBeforeDeserializationAsync`,
-`IsErrorResponse`, or `DeserializeErrorAsync` throws, or a response hook returns
+protocol. When `OnAfterTransmit`, `OnBeforeDeserializationAsync`, or
+`ReadErrorAsync` throws, or a response hook returns
 null, the runtime disposes the streamed body of the latest response once the
 operation completes, after `OnAfterExecution`. A hook that
 replaces a streamed body owns the original and wraps or disposes it.
@@ -507,6 +507,15 @@ deserialization and applies request-mutating traits (`@requestCompression`,
 and its meaning differs by protocol (HTTP `Content-Encoding` vs gRPC
 message-level compression). The operation method hot path then passes the
 binding and typed input into the runtime.
+
+The client half of a protocol has one error member, `ReadErrorAsync`. It
+returns null when the response is not an error by the protocol's rules, else a
+`ResponseError` with the modeled exception, if any, and the error code. The
+runtime throws the modeled exception, or a `SmithyClientException` carrying the
+code, and hands the same exception to the retry strategy. Protocols build the
+answer from a `ModeledErrorDeserializer` compiled once per operation, the
+counterpart of the server's `ModeledErrorSerializer`; see
+[serialization.md](serialization.md#protocol-model).
 
 ## Observability
 

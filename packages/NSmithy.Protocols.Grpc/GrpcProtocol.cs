@@ -285,8 +285,12 @@ public sealed class GrpcProtocol : IProtocol
             ErrorWriter.Instance
         );
 
-        public IReadOnlyList<HttpOperationError> HttpErrors { get; } =
-            HttpOperationError.Compile(service.ErrorsOf(operation), ErrorReader);
+        private readonly ModeledErrorDeserializer clientErrors = ModeledErrorDeserializer.Compile(
+            service.ErrorsOf(operation),
+            ErrorReader,
+            ErrorDiscriminator,
+            ModeledErrorPolicy.DiscriminatorRequired
+        );
 
         public ISmithyValidator<TInput>? InputValidator { get; } = inputValidator;
 
@@ -329,34 +333,18 @@ public sealed class GrpcProtocol : IProtocol
             return response.Read(message, cancellationToken);
         }
 
-        public bool IsErrorResponse(SmithyHttpClientResponse message) =>
-            GrpcProtocol.IsErrorResponse(message);
-
-        public ValueTask<Exception?> DeserializeErrorAsync(
+        // A gRPC error is named by its grpc-status trailer, not the HTTP status.
+        public ValueTask<ResponseError?> ReadErrorAsync(
             SmithyHttpClientResponse message,
             CancellationToken cancellationToken = default
-        ) => DeserializeModeledErrorAsync(HttpErrors, message);
-
-        public string? ReadErrorCode(SmithyHttpClientResponse message) =>
-            OperationProtocolErrors.ReadErrorName(message, ErrorDiscriminator);
+        ) =>
+            ValueTask.FromResult(
+                IsErrorResponse(message) ? clientErrors.Read(message) : (ResponseError?)null
+            );
 
         public bool TrySerializeError(Exception exception, out SmithyHttpServerResponse message) =>
             serverErrors.TrySerialize(exception, out message);
     }
-
-    private static ValueTask<Exception?> DeserializeModeledErrorAsync(
-        IReadOnlyList<HttpOperationError> httpErrors,
-        SmithyHttpClientResponse response
-    ) =>
-        ValueTask.FromResult(
-            OperationProtocolErrors.DeserializeModeledError(
-                httpErrors,
-                response,
-                ErrorDiscriminator,
-                requiresErrorDiscriminator: true,
-                supportsHttpStatusErrorFallback: false
-            )
-        );
 
     private static string? ErrorDiscriminator(SmithyHttpClientResponse response)
     {

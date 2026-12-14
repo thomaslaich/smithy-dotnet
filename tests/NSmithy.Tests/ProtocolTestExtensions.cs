@@ -13,6 +13,12 @@ internal static class ProtocolTestExtensions
         SmithyHttpClientResponse response
     ) => protocol.DeserializeResponseAsync(response).AsTask().GetAwaiter().GetResult();
 
+    /// <summary>The modeled error a response resolves to, or null.</summary>
+    public static async Task<Exception?> ReadModeledErrorAsync<TInput, TOutput>(
+        this IClientOperationProtocol<TInput, TOutput> protocol,
+        SmithyHttpClientResponse response
+    ) => (await protocol.ReadErrorAsync(response))?.ModeledError;
+
     public static TInput DeserializeRequest<TInput, TOutput>(
         this IServerOperationProtocol<TInput, TOutput> protocol,
         SmithyHttpRequest request
