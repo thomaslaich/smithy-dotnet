@@ -123,6 +123,7 @@ internal sealed class HttpMemberPlan
 
     public PayloadKind PayloadKind { get; init; }
 
+    /// <summary>Media type of a payload or of each event's body. Set for every payload plan.</summary>
     public string? ContentType { get; init; }
 
     public bool RequiresLength { get; init; }

@@ -743,7 +743,7 @@ internal readonly struct HttpBindingSerializer(HttpMemberPlan[] plans, HttpMessa
                 events,
                 plan.EventTypeOf(eventSchema),
                 plan.EventCodecFor(eventSchema).Serialize,
-                plan.CodecFactory.ContentType
+                plan.ContentType!
             )
         );
     }
@@ -880,7 +880,7 @@ internal readonly struct HttpPayloadDeserializer(
         EventStreamPayloadReader.ReadAsync(
             stream ?? throw Unsupported(),
             plan.EventCodecFor(eventSchema),
-            plan.CodecFactory.ContentType
+            plan.ContentType!
         );
 
     public TValue ReadStruct<TValue, TBuilder>(StructSchema<TValue, TBuilder> schema) =>
