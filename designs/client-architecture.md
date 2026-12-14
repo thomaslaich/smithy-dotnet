@@ -34,6 +34,44 @@ interceptors so every hook observes the effective endpoint in the context.
 Retries wrap the attempt portion of the lifecycle. Telemetry observes both the
 overall execution and individual attempts.
 
+### Runtime structure
+
+`SmithyClientRuntime` implements the lifecycle in one method, in the order
+above: resolve endpoint and auth, serialize, the attempt loop, deserialize. An
+attempt prepares the request (endpoint URI and headers, User-Agent), runs the
+signing and transmit hooks and the signer, sends it, runs the response hooks,
+buffers a unary response and classifies an error response
+(`DeserializeErrorAsync`, or a `SmithyClientException` when no modeled error
+matches). The retry strategy classifies a failed attempt.
+
+The runtime takes the direct path when nothing needs a wrapper: no
+interceptors, retry strategy, deadline, auth scheme for the operation, dynamic
+endpoint resolver, or telemetry listener. The direct path is the same method
+with no execution: one attempt without hooks, whose request is prepared as it
+is serialized. Everything else hangs off a per-call `ClientExecution` that the
+full path creates: the context, the deadline, the operation span, tags and
+duration (`OperationTelemetry`), the resolved endpoint and auth scheme, the
+retry session, and the current attempt with its span and retry delay.
+`AttemptRequest` resolves the request URI against the endpoint and clones a
+request that later attempts start from again.
+
+Attempts run inline rather than through a helper or a middleware chain, so the
+direct path is one async state machine. When the transport completes
+asynchronously, as a real HTTP call does, that state machine is boxed, and the
+full path's state stays on `ClientExecution` rather than in the box: the
+request hooks hand their result back through the execution so their awaits
+share one awaiter. Against a direct path written as its own method, the box is
+8 bytes larger and a call a few nanoseconds slower
+(`ClientRuntimeAsyncTransportBenchmarks`), the cost of one attempt
+implementation.
+
+Response bodies have one owner per operation, `ResponseBodies`, a
+single-field struct in the operation's state machine. It records every body the operation receives,
+including bodies an `OnBeforeDeserializationAsync` hook replaced, and releases
+them once, after `OnAfterExecution`; a retried attempt's body is released once
+the retry strategy has classified it. A streaming output takes over its body.
+See [streaming.md](streaming.md#buffered-bodies).
+
 ## Generated Client Surface
 
 Each generated service has one interface and one concrete client:
@@ -209,7 +247,8 @@ concurrent calls unless explicitly documented otherwise.
 The runtime owns a streamed response body until it hands the response to the
 protocol. When `OnAfterTransmit`, `OnBeforeDeserializationAsync`,
 `IsErrorResponse`, or `DeserializeErrorAsync` throws, or a response hook returns
-null, the runtime disposes the streamed body of the latest response. A hook that
+null, the runtime disposes the streamed body of the latest response once the
+operation completes, after `OnAfterExecution`. A hook that
 replaces a streamed body owns the original and wraps or disposes it.
 
 Streaming and event-stream operations go through the same path as unary ones,

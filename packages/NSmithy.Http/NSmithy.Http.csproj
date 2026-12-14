@@ -7,6 +7,7 @@
     <ProjectReference Include="../NSmithy.Core/NSmithy.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="NSmithy.Client" />
     <InternalsVisibleTo Include="NSmithy.Tests" />
   </ItemGroup>
 </Project>
