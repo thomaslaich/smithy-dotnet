@@ -25,7 +25,6 @@ public interface IShopClient : IDisposable
 
 public sealed class ShopClient : IShopClient
 {
-    private readonly SmithyClientRuntime runtime;
     private readonly SmithyHttpClientEnvironment environment;
     private readonly SmithyOperationBinding<PlaceOrderInput, PlaceOrderOutput> PlaceOrderBinding;
 
@@ -33,28 +32,32 @@ public sealed class ShopClient : IShopClient
         : this(WithEndpoint(endpoint, config)) { }
 
     public ShopClient(ShopClientConfig config)
+        : this(CreateEnvironment(config, null)) { }
+
+    public ShopClient(HttpClient httpClient, ShopClientConfig? config = null)
+        : this(
+            CreateEnvironment(
+                config ??= new ShopClientConfig(),
+                httpClient ?? throw new ArgumentNullException(nameof(httpClient))
+            )
+        ) { }
+
+    public ShopClient(SmithyClientRuntime runtime, ShopClientConfig? config = null)
+        : this(
+            SmithyHttpClientEnvironment.FromRuntime(
+                global::Acme.Shop.Schemas.ShopSchema.Schema,
+                runtime,
+                config ??= new ShopClientConfig(),
+                static () => new RestJson1Protocol()
+            )
+        ) { }
+
+    private ShopClient(SmithyHttpClientEnvironment environment)
     {
-        ArgumentNullException.ThrowIfNull(config);
-        this.environment = SmithyHttpClientEnvironment.Create(
-            global::Acme.Shop.Schemas.ShopSchema.Schema,
-            config,
-            static () => new RestJson1Protocol(),
-            ModeledAuthSchemes,
-            null,
-            null
-        );
-        this.runtime = environment.Runtime;
-        var serviceProtocol = environment.ServiceProtocol;
+        this.environment = environment;
         try
         {
-            this.PlaceOrderBinding = new SmithyOperationBinding<PlaceOrderInput, PlaceOrderOutput>(
-                global::Acme.Shop.Schemas.ShopSchema.Schema.Id,
-                global::Acme.Shop.Schemas.PlaceOrderSchema.Schema.Id,
-                serviceProtocol.ForClientOperation(
-                    global::Acme.Shop.Schemas.PlaceOrderSchema.Schema
-                ),
-                Array.Empty<string>(),
-                null,
+            this.PlaceOrderBinding = environment.Bind(
                 global::Acme.Shop.Schemas.PlaceOrderSchema.Schema
             );
         }
@@ -65,11 +68,13 @@ public sealed class ShopClient : IShopClient
         }
     }
 
-    public ShopClient(HttpClient httpClient, ShopClientConfig? config = null)
+    private static SmithyHttpClientEnvironment CreateEnvironment(
+        ShopClientConfig config,
+        HttpClient? httpClient
+    )
     {
-        ArgumentNullException.ThrowIfNull(httpClient);
-        config ??= new ShopClientConfig();
-        this.environment = SmithyHttpClientEnvironment.Create(
+        ArgumentNullException.ThrowIfNull(config);
+        return SmithyHttpClientEnvironment.Create(
             global::Acme.Shop.Schemas.ShopSchema.Schema,
             config,
             static () => new RestJson1Protocol(),
@@ -77,57 +82,6 @@ public sealed class ShopClient : IShopClient
             null,
             httpClient
         );
-        this.runtime = environment.Runtime;
-        var serviceProtocol = environment.ServiceProtocol;
-        try
-        {
-            this.PlaceOrderBinding = new SmithyOperationBinding<PlaceOrderInput, PlaceOrderOutput>(
-                global::Acme.Shop.Schemas.ShopSchema.Schema.Id,
-                global::Acme.Shop.Schemas.PlaceOrderSchema.Schema.Id,
-                serviceProtocol.ForClientOperation(
-                    global::Acme.Shop.Schemas.PlaceOrderSchema.Schema
-                ),
-                Array.Empty<string>(),
-                null,
-                global::Acme.Shop.Schemas.PlaceOrderSchema.Schema
-            );
-        }
-        catch
-        {
-            environment.Dispose();
-            throw;
-        }
-    }
-
-    public ShopClient(SmithyClientRuntime runtime, ShopClientConfig? config = null)
-    {
-        config ??= new ShopClientConfig();
-        this.environment = SmithyHttpClientEnvironment.FromRuntime(
-            global::Acme.Shop.Schemas.ShopSchema.Schema,
-            runtime,
-            config,
-            static () => new RestJson1Protocol()
-        );
-        this.runtime = environment.Runtime;
-        var serviceProtocol = environment.ServiceProtocol;
-        try
-        {
-            this.PlaceOrderBinding = new SmithyOperationBinding<PlaceOrderInput, PlaceOrderOutput>(
-                global::Acme.Shop.Schemas.ShopSchema.Schema.Id,
-                global::Acme.Shop.Schemas.PlaceOrderSchema.Schema.Id,
-                serviceProtocol.ForClientOperation(
-                    global::Acme.Shop.Schemas.PlaceOrderSchema.Schema
-                ),
-                Array.Empty<string>(),
-                null,
-                global::Acme.Shop.Schemas.PlaceOrderSchema.Schema
-            );
-        }
-        catch
-        {
-            environment.Dispose();
-            throw;
-        }
     }
 
     private static ShopClientConfig WithEndpoint(Uri endpoint, ShopClientConfig? config)
@@ -151,7 +105,7 @@ public sealed class ShopClient : IShopClient
     )
     {
         ArgumentNullException.ThrowIfNull(input);
-        return runtime.InvokeAsync(PlaceOrderBinding, input, cancellationToken);
+        return environment.Runtime.InvokeAsync(PlaceOrderBinding, input, cancellationToken);
     }
 }
 

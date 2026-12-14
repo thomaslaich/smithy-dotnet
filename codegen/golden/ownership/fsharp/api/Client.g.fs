@@ -29,22 +29,10 @@ type ShopClient
         global.System.Array.Empty<string>()
 
     let environment, config = parts
-    let runtime = environment.Runtime
-    let serviceProtocol = environment.ServiceProtocol
 
     let bindings =
         try
-            {| PlaceOrder =
-                global.NSmithy.Client.SmithyOperationBinding<
-                    global.Acme.Shop.PlaceOrderInput,
-                    global.Acme.Shop.PlaceOrderOutput
-                 >(
-                    global.Acme.Shop.Schemas.ShopSchema.Schema.Id,
-                    global.Acme.Shop.Schemas.PlaceOrderSchema.Schema.Id,
-                    serviceProtocol.ForClientOperation(global.Acme.Shop.Schemas.PlaceOrderSchema.Schema),
-                    authSchemeIds = global.System.Array.Empty<string>(),
-                    operation = global.Acme.Shop.Schemas.PlaceOrderSchema.Schema
-                ) |}
+            {| PlaceOrder = environment.Bind(global.Acme.Shop.Schemas.PlaceOrderSchema.Schema) |}
         with _ ->
             environment.Dispose()
             reraise ()
@@ -138,7 +126,7 @@ type ShopClient
         task {
             try
                 let! output =
-                    runtime.InvokeAsync(
+                    environment.Runtime.InvokeAsync(
                         bindings.PlaceOrder,
                         input,
                         global.Microsoft.FSharp.Core.Operators.defaultArg

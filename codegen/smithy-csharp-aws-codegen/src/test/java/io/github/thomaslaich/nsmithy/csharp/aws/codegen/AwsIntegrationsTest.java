@@ -100,8 +100,8 @@ class AwsIntegrationsTest {
                 "interceptors.Add( new AwsHttpChecksumInterceptor("
                     + " config.RequestChecksumCalculation, config.ResponseChecksumValidation ) );"),
         client);
-    // Both client constructors that build a runtime pass the service's interceptors.
-    assertEquals(2, countOf(client, "serviceInterceptors: ServiceInterceptors(config)"), client);
+    // The one helper that creates the environment passes the service's interceptors.
+    assertEquals(1, countOf(client, "serviceInterceptors: ServiceInterceptors(config)"), client);
     assertTrue(
         client.contains(
             "RequestChecksumCalculation ="

@@ -110,6 +110,51 @@ public sealed class SmithyHttpClientEnvironmentTests
         );
     }
 
+    [Fact]
+    public async Task BindTakesIdsFromTheServiceAndOperationSchemas()
+    {
+        using var http = new HttpClient(new OkHandler());
+        var operation = Schemas.Operation(
+            new ShapeId("example", "Read"),
+            Schemas.String,
+            Schemas.String
+        );
+        Func<string, string> hostPrefix = static input => input;
+        using var environment = SmithyHttpClientEnvironment.FromRuntime(
+            Service,
+            new SmithyClientRuntime(
+                new HttpClientTransport(http),
+                endpoint: new Uri("https://example.test")
+            ),
+            new() { Protocol = new EmptyProtocolFactory() },
+            static () => new RestJson1Protocol()
+        );
+
+        var binding = environment.Bind(operation, ["smithy.api#httpBearerAuth"], hostPrefix);
+
+        Assert.Equal(Service.Id, binding.ServiceId);
+        Assert.Equal(operation.Id, binding.OperationId);
+        Assert.Same(operation, binding.Operation);
+        Assert.IsType<EmptyProtocol>(binding.Protocol);
+        Assert.Equal(["smithy.api#httpBearerAuth"], binding.AuthSchemeIds);
+        Assert.Same(hostPrefix, binding.HostPrefix);
+        Assert.Empty(environment.Bind(operation).AuthSchemeIds);
+        Assert.Equal("output", await environment.Runtime.InvokeAsync(binding, "input"));
+    }
+
+    private sealed class EmptyProtocolFactory : IProtocol, IServiceProtocol
+    {
+        public IServiceProtocol ForService(ServiceSchema service) => this;
+
+        public IClientOperationProtocol<TInput, TOutput> ForClientOperation<TInput, TOutput>(
+            OperationSchema<TInput, TOutput> operation
+        ) => (IClientOperationProtocol<TInput, TOutput>)(object)new EmptyProtocol();
+
+        public IServerOperationProtocol<TInput, TOutput> ForServerOperation<TInput, TOutput>(
+            OperationSchema<TInput, TOutput> operation
+        ) => throw new NotSupportedException();
+    }
+
     private sealed class OkHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(
