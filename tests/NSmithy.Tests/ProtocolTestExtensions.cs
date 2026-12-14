@@ -1,4 +1,5 @@
 using NSmithy.Core.Serde;
+using NSmithy.Core.Validation;
 using NSmithy.Http;
 
 internal static class ProtocolTestExtensions
@@ -30,15 +31,59 @@ internal static class ProtocolTestExtensions
     ) => protocol.SerializeResponse(output);
 
     /// <summary>
-    /// Both halves from one instance. Production code takes one side or the other from
+    /// Both halves as one object. Production code takes one side or the other from
     /// <see cref="IServiceProtocol"/> so neither compiles the other's work, but a round-trip test
-    /// wants a single object — and every implementation does answer both. Built as the server so
-    /// the input validator is present.
+    /// wants a single object. A protocol whose server operation answers both sides is used as is
+    /// (built as the server so the input validator is present); otherwise each half comes from its
+    /// own side, as REST's do.
     /// </summary>
     public static IOperationProtocol<TInput, TOutput> ForOperation<TInput, TOutput>(
         this IServiceProtocol protocol,
         OperationSchema<TInput, TOutput> operation
-    ) => (IOperationProtocol<TInput, TOutput>)protocol.ForServerOperation(operation);
+    )
+    {
+        var server = protocol.ForServerOperation(operation);
+        return server as IOperationProtocol<TInput, TOutput>
+            ?? new BothSides<TInput, TOutput>(protocol.ForClientOperation(operation), server);
+    }
+
+    private sealed class BothSides<TInput, TOutput>(
+        IClientOperationProtocol<TInput, TOutput> client,
+        IServerOperationProtocol<TInput, TOutput> server
+    ) : IOperationProtocol<TInput, TOutput>
+    {
+        public ISmithyValidator<TInput>? InputValidator => server.InputValidator;
+
+        public bool StreamsRequestBody => server.StreamsRequestBody;
+
+        public SmithyHttpRequest SerializeRequest(
+            TInput input,
+            CancellationToken cancellationToken = default
+        ) => client.SerializeRequest(input, cancellationToken);
+
+        public ValueTask<TOutput> DeserializeResponseAsync(
+            SmithyHttpClientResponse response,
+            CancellationToken cancellationToken = default
+        ) => client.DeserializeResponseAsync(response, cancellationToken);
+
+        public ValueTask<ResponseError?> ReadErrorAsync(
+            SmithyHttpClientResponse response,
+            CancellationToken cancellationToken = default
+        ) => client.ReadErrorAsync(response, cancellationToken);
+
+        public ValueTask<TInput> DeserializeRequestAsync(
+            SmithyHttpRequest request,
+            CancellationToken cancellationToken = default
+        ) => server.DeserializeRequestAsync(request, cancellationToken);
+
+        public SmithyHttpServerResponse SerializeResponse(
+            TOutput output,
+            CancellationToken cancellationToken = default
+        ) => server.SerializeResponse(output, cancellationToken);
+
+        public bool TrySerializeError(Exception exception, out SmithyHttpServerResponse response) =>
+            server.TrySerializeError(exception, out response);
+    }
 
     public static IOperationProtocol<TInput, TOutput> ForOutputEventStreamOperation<
         TInput,

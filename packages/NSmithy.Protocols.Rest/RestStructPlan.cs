@@ -18,7 +18,7 @@ internal enum HttpBindingSide
 /// or payload has a plan, and the members left over are the body projection. Serves operation inputs
 /// and outputs and error shapes alike.
 /// </summary>
-internal sealed class RestStructBinding<T, TBuilder>
+internal sealed class RestStructPlan<T, TBuilder>
 {
     private static readonly ShapeId DefaultTrait = new("smithy.api", "default");
 
@@ -201,11 +201,11 @@ internal sealed class RestStructBinding<T, TBuilder>
         || name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase);
 
     /// <param name="uriTemplate">The operation's <c>@http(uri)</c>, which decides greedy labels.</param>
-    internal static RestStructBinding<T, TBuilder> Compile(
+    internal static RestStructPlan<T, TBuilder> Compile(
         StructSchema<T, TBuilder> schema,
         HttpBindingSide side,
         IRestBodyCodecFactory codecFactory,
-        bool rawStringPayloads,
+        bool stringPayloadsAsText,
         bool emptyStructOnNullPayload,
         string uriTemplate = ""
     )
@@ -223,7 +223,7 @@ internal sealed class RestStructBinding<T, TBuilder>
                 side,
                 uriTemplate,
                 codecFactory,
-                rawStringPayloads,
+                stringPayloadsAsText,
                 emptyStructOnNullPayload
             );
             plans[index] = plan;
@@ -238,7 +238,7 @@ internal sealed class RestStructBinding<T, TBuilder>
             }
         }
 
-        return new RestStructBinding<T, TBuilder>
+        return new RestStructPlan<T, TBuilder>
         {
             Schema = schema,
             Plans = plans,
@@ -260,7 +260,7 @@ internal sealed class RestStructBinding<T, TBuilder>
         HttpBindingSide side,
         string uriTemplate,
         IRestBodyCodecFactory codecFactory,
-        bool rawStringPayloads,
+        bool stringPayloadsAsText,
         bool emptyStructOnNullPayload
     )
     {
@@ -355,7 +355,7 @@ internal sealed class RestStructBinding<T, TBuilder>
                 member,
                 target,
                 codecFactory,
-                rawStringPayloads,
+                stringPayloadsAsText,
                 emptyStructOnNullPayload
             );
         }
@@ -381,7 +381,7 @@ internal sealed class RestStructBinding<T, TBuilder>
             );
 
     /// <summary>
-    /// Decides once, at binding construction, how an <c>@httpPayload</c> member becomes the body:
+    /// Decides once, when the plan is compiled, how an <c>@httpPayload</c> member becomes the body:
     /// as raw bytes or text, through the body codec, or as an event stream.
     /// </summary>
     private static HttpMemberPlan PayloadPlan(
@@ -389,12 +389,12 @@ internal sealed class RestStructBinding<T, TBuilder>
         MemberSchema member,
         Schema target,
         IRestBodyCodecFactory codecFactory,
-        bool rawStringPayloads,
+        bool stringPayloadsAsText,
         bool emptyStructOnNullPayload
     )
     {
         var traits = member.MemberTraits;
-        var mediaType = RestProtocol.GetMediaType(member.Target, traits);
+        var mediaType = PayloadMediaType.Declared(member.Target, traits);
         var kind = target.Kind;
         var (payloadKind, contentType) =
             member.Target.Resolved is IEventStreamSchema
@@ -405,7 +405,7 @@ internal sealed class RestStructBinding<T, TBuilder>
             : kind is ShapeKind.String or ShapeKind.Enum
             && (
                 mediaType is not null
-                || !RestProtocol.UseBodyCodecForPayload(member.Target, traits, rawStringPayloads)
+                || !PayloadMediaType.UsesBodyCodec(member.Target, traits, stringPayloadsAsText)
             )
                 ? (PayloadKind.Text, mediaType ?? "text/plain")
             : (PayloadKind.Codec, codecFactory.ContentType);
@@ -423,7 +423,7 @@ internal sealed class RestStructBinding<T, TBuilder>
                 ? defaultTrait.Value
                 : null,
             // The empty value for a null request payload is only built if a null actually
-            // arrives, so binding construction never materializes a struct with required members.
+            // arrives, so compiling the plan never materializes a struct with required members.
             EmptyStructOnNull =
                 emptyStructOnNullPayload
                 && payloadKind == PayloadKind.Codec
@@ -751,7 +751,7 @@ internal readonly struct HttpBindingSerializer(HttpMemberPlan[] plans, HttpMessa
 
         parts.Payload = new RestBody(
             [],
-            RestProtocol.EventStreamContentType,
+            PayloadMediaType.EventStream,
             EventStreamingContent: EventStreamEvents.EncodeAsync(
                 events,
                 plan.EventTypeOf(eventSchema),
@@ -890,7 +890,7 @@ internal readonly struct HttpPayloadDeserializer(
     public Stream ReadStream() => stream ?? throw Unsupported();
 
     public IAsyncEnumerable<TEvent> ReadEventStream<TEvent>(Schema<TEvent> eventSchema) =>
-        RestProtocol.ReadEventsAsync(
+        EventStreamPayloadReader.ReadAsync(
             stream ?? throw Unsupported(),
             plan.EventCodecFor(eventSchema),
             plan.CodecFactory.ContentType

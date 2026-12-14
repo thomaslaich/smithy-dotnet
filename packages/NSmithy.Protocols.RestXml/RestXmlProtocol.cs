@@ -8,23 +8,27 @@ using NSmithy.Protocols.Rest;
 
 namespace NSmithy.Protocols.RestXml;
 
+/// <summary>
+/// The restXml protocol: XML bodies, string/enum payloads as raw text, and errors encoded in the
+/// XML body. Its server writes no modeled errors, so it names no error type header.
+/// </summary>
 public sealed class RestXmlProtocol : IProtocol
 {
+    private static readonly RestDialect Dialect = new()
+    {
+        BodyFormat = (service, readMode) => new XmlRestBodyCodecFactory(service, readMode),
+        ReadErrorType = DeserializeErrorType,
+        WritesStringPayloadsAsText = true,
+        ErrorTypeHeader = null,
+    };
+
     /// <summary>
     /// Binds the protocol to a service, yielding per-operation protocols. REST derives each
-    /// operation's binding from its <c>@http</c> trait, so the service schema is accepted for a
-    /// uniform factory signature but not otherwise consulted. restXml uses raw string payloads and
-    /// encodes errors in the XML body (no error-type header); server-side error serialization isn't
-    /// wired up yet, so no error-type header is supplied.
+    /// operation's plan from its <c>@http</c> trait; the service contributes its errors and its
+    /// <c>@xmlNamespace</c>.
     /// </summary>
     public IServiceProtocol ForService(ServiceSchema service) =>
-        new RestServiceProtocol(
-            service,
-            readMode => new XmlRestBodyCodecFactory(service, readMode),
-            DeserializeErrorType,
-            rawStringPayloads: true,
-            errorTypeHeader: null
-        );
+        new RestServiceProtocol(service, Dialect);
 
     public static string? DeserializeErrorType(SmithyHttpClientResponse response)
     {

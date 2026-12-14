@@ -675,6 +675,11 @@ public interface IServerOperationProtocol<TInput, TOutput>
 }
 ```
 
+`IServiceProtocol` hands out each side on its own. A protocol implements both
+in one class through `IOperationProtocol<TInput, TOutput>` (rpcv2Cbor, gRPC),
+or in two, a client operation and a server operation that each compile only
+what their side uses (REST).
+
 Every protocol-specific wire decision lives behind these interfaces, so
 generated clients and servers have no protocol-specific branches:
 
@@ -728,22 +733,40 @@ reads and in whether it falls back to the body's `code` member.
 
 ### HTTP bindings
 
-`NSmithy.Protocols.Rest` holds the REST wire format, shared by restJson1 and
-restXml, which differ only in the `IRestBodyCodecFactory` they supply.
+`NSmithy.Protocols.Rest` holds the REST wire format, shared by restJson1,
+simpleRestJson, and restXml. They differ only in their `RestDialect`: the
+`IRestBodyCodecFactory` they supply, how they read the error discriminator,
+whether a string or enum payload is raw text, the header a server names a
+modeled error in, and whether a server requires a declared `Content-Type`.
 
-The REST protocol serializes an operation's input or output through an *HTTP
-binding serializer*. Its plan maps each member to its binding, and each write
-goes there: a label into the URI template, a header or query parameter through
-the HTTP binding value rules below, a status code onto the response, a
-`@httpPayload` member through the body codec on its own, and every other member
-into the body codec's serializer for the body projection. Deserialization
-mirrors it: the HTTP binding deserializer reads labels, headers, and query
-parameters into the builder through the generated `DeserializeMember`, and the
-body codec reads the body into the same builder.
+In Smithy, an HTTP binding is where a member goes: a label, a query parameter,
+a header, the status code, the payload, or the body. `RestStructPlan` compiles
+one structure's bindings into an `HttpMemberPlan` per member. The REST protocol
+serializes an input or output through an *HTTP binding serializer*, which looks
+up each member's plan and writes there: a label into the URI template, a header
+or query parameter through the HTTP binding value rules below, a status code
+onto the response, a `@httpPayload` member through the body codec on its own,
+and every other member into the body codec's serializer for the body
+projection. Deserialization mirrors it: the HTTP binding deserializer reads
+labels, headers, and query parameters into the builder through the generated
+`DeserializeMember`, and the body codec reads the body into the same builder.
 
-`RestOperationProtocol` holds the compiled binding plans and error handling for
-one operation and delegates to `RestProtocol`, the stateless engine for URI
-templating, HTTP binding values, payloads, and error parsing.
+`RestOperationPlan` is one operation's compiled layout: method, URI template,
+success status, media types, and the input and output struct plans with their
+body codecs. `RestServiceProtocol` compiles one plan per operation and side,
+and hands it to a client operation or a server operation:
+
+- The client operation writes the request and reads the response and modeled
+  errors, with codecs that read leniently.
+- The server operation reads the request, rejecting a media type the operation
+  cannot read or answer in, validates it, and writes the response or a modeled
+  error, with codecs that read strictly.
+
+Helpers both sides or the error paths share are named for what they do:
+`RestResponseReader` and `RestResponseWriter` for a response read or written
+by a struct plan, `RestErrorReader` and `RestErrorWriter` for modeled errors,
+`PayloadMediaType` for a payload's media type, and `EventStreamPayloadReader`
+for an event-stream payload.
 
 ### HTTP binding values
 

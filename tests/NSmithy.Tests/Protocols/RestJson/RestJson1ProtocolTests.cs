@@ -20,6 +20,22 @@ public sealed class RestJson1ProtocolTests
         OperationSchema<TIn, TOut> operation
     ) => RestService.ForOperation(operation);
 
+    // Each side compiles only its own half: a client operation writes no server responses, and a
+    // server operation reads no client responses.
+    [Fact]
+    public void RestJson1ProtocolBuildsSeparateClientAndServerOperations() =>
+        AssertSeparateSides(CountSchema.Schema);
+
+    private static void AssertSeparateSides<TIn, TOut>(OperationSchema<TIn, TOut> operation)
+    {
+        var client = RestService.ForClientOperation(operation);
+        var server = RestService.ForServerOperation(operation);
+
+        Assert.False(client is IServerOperationProtocol<TIn, TOut>);
+        Assert.False(server is IClientOperationProtocol<TIn, TOut>);
+        Assert.NotNull(server.InputValidator);
+    }
+
     // A required member bound to a header or query string never reaches the body codec, and a
     // required value-type member has already defaulted by the time the validator runs, so this is
     // the only layer that can tell the caller they left one out.
