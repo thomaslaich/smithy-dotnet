@@ -17,8 +17,7 @@ internal static class PayloadMediaType
     public static string Of(
         Schema target,
         IReadOnlyDictionary<ShapeId, Trait> traits,
-        IRestBodyCodecFactory codecFactory,
-        bool stringPayloadsAsText
+        RestBodyFormat format
     )
     {
         if (Declared(target, traits) is { } mediaType)
@@ -29,11 +28,11 @@ internal static class PayloadMediaType
         return HttpBindingPlans.UnwrapNullable(target).Kind switch
         {
             _ when target.Resolved is IEventStreamSchema => EventStream,
-            ShapeKind.Blob => codecFactory.BlobContentType,
+            ShapeKind.Blob => format.Codecs.BlobContentType,
             ShapeKind.String
-            or ShapeKind.Enum when !UsesBodyCodec(target, traits, stringPayloadsAsText) =>
+            or ShapeKind.Enum when !UsesBodyCodec(target, traits, format.StringPayloadsAsText) =>
                 "text/plain",
-            _ => codecFactory.ContentType,
+            _ => format.Codecs.ContentType,
         };
     }
 

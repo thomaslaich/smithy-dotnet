@@ -12,36 +12,51 @@ namespace NSmithy.Protocols.Rest;
 /// <c>@http</c> data on the operation schema, so the service schema only contributes its errors and
 /// what the body format reads from it.
 /// </summary>
-public sealed class RestServiceProtocol(ServiceSchema service, RestDialect dialect)
-    : IServiceProtocol
+public sealed class RestServiceProtocol : IServiceProtocol
 {
-    private readonly IRestBodyCodecFactory clientCodecs = dialect.BodyFormat(
-        service,
-        WireReadMode.Lenient
-    );
+    private readonly ServiceSchema service;
+    private readonly RestDialect dialect;
 
-    private readonly IRestBodyCodecFactory serverCodecs = dialect.BodyFormat(
-        service,
-        WireReadMode.Strict
-    );
+    // Each side's format is built by its first operation and shared by the rest, so a client never
+    // builds the server's codecs, nor a server the client's. A race only builds one twice.
+    private RestBodyFormat? clientFormat;
+    private RestBodyFormat? serverFormat;
+
+    public RestServiceProtocol(ServiceSchema service, RestDialect dialect)
+    {
+        ArgumentNullException.ThrowIfNull(service);
+        ArgumentNullException.ThrowIfNull(dialect);
+        this.service = service;
+        this.dialect = dialect;
+    }
+
+    private RestBodyFormat ClientFormat =>
+        clientFormat ??= new(dialect, dialect.BodyFormat(service, WireReadMode.Lenient));
+
+    private RestBodyFormat ServerFormat =>
+        serverFormat ??= new(dialect, dialect.BodyFormat(service, WireReadMode.Strict));
 
     public IClientOperationProtocol<TInput, TOutput> ForClientOperation<TInput, TOutput>(
         OperationSchema<TInput, TOutput> operation
-    ) =>
-        RestOperationPlan.Compile(
+    )
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+
+        var format = ClientFormat;
+        return RestOperationPlan.Compile(
             operation,
-            clientCodecs,
-            dialect.WritesStringPayloadsAsText,
+            format,
             new ClientSide<TInput, TOutput>(
                 ModeledErrorDeserializer.Compile(
                     service.ErrorsOf(operation),
-                    new RestErrorReader(clientCodecs, dialect.WritesStringPayloadsAsText),
+                    new RestErrorReader(format),
                     dialect.ReadErrorType,
                     ModeledErrorPolicy.DiscriminatorOrHttpStatus
                 ),
                 SmithyRequestModifiers.Compile(operation)
             )
         );
+    }
 
     public IServerOperationProtocol<TInput, TOutput> ForServerOperation<TInput, TOutput>(
         OperationSchema<TInput, TOutput> operation
@@ -51,14 +66,15 @@ public sealed class RestServiceProtocol(ServiceSchema service, RestDialect diale
 
         // A dialect with no error type header writes no modeled errors; with none compiled, such
         // exceptions propagate (surfaced as a 500 by the host).
+        var format = ServerFormat;
         var errorWriter = dialect.ErrorTypeHeader is { } errorTypeHeader
-            ? new RestErrorWriter(serverCodecs, dialect.WritesStringPayloadsAsText, errorTypeHeader)
+            ? new RestErrorWriter(format, errorTypeHeader)
             : null;
         return RestOperationPlan.Compile(
             operation,
-            serverCodecs,
-            dialect.WritesStringPayloadsAsText,
+            format,
             new ServerSide<TInput, TOutput>(
+                format,
                 errorWriter is null
                     ? ModeledErrorSerializer.None
                     : ModeledErrorSerializer.Compile(service.ErrorsOf(operation), errorWriter),
@@ -67,8 +83,7 @@ public sealed class RestServiceProtocol(ServiceSchema service, RestDialect diale
                 // the rest of the operation: this is the validation-failure path, which for many
                 // services is ordinary traffic.
                 errorWriter?.CompileSerializer(MalformedRequestSchema.Schema),
-                SmithyValidator.FromSchema(operation.Input),
-                dialect.RequiresRequestContentType
+                SmithyValidator.FromSchema(operation.Input)
             )
         );
     }
@@ -125,10 +140,10 @@ public sealed class RestServiceProtocol(ServiceSchema service, RestDialect diale
     }
 
     private sealed class ServerSide<TInput, TOutput>(
+        RestBodyFormat format,
         ModeledErrorSerializer errors,
         RestErrorSerializer<MalformedRequestException>? malformedRequestSerializer,
-        ISmithyValidator<TInput>? inputValidator,
-        bool requiresRequestContentType
+        ISmithyValidator<TInput>? inputValidator
     ) : IRestOperationPlanVisitor<TInput, TOutput, IServerOperationProtocol<TInput, TOutput>>
     {
         public IServerOperationProtocol<TInput, TOutput> Visit<TInputBuilder, TOutputBuilder>(
@@ -136,10 +151,10 @@ public sealed class RestServiceProtocol(ServiceSchema service, RestDialect diale
         ) =>
             new RestServerOperation<TInput, TOutput, TInputBuilder, TOutputBuilder>(
                 plan,
+                format,
                 errors,
                 malformedRequestSerializer,
-                inputValidator,
-                requiresRequestContentType
+                inputValidator
             );
     }
 }

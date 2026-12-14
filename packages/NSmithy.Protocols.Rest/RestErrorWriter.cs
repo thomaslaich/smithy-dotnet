@@ -17,11 +17,8 @@ internal delegate SmithyHttpServerResponse RestErrorSerializer<in TError>(
 /// Writes a modeled error the way a response is written, naming the error in the dialect's error
 /// type header.
 /// </summary>
-internal sealed class RestErrorWriter(
-    IRestBodyCodecFactory codecFactory,
-    bool stringPayloadsAsText,
-    string errorTypeHeader
-) : IErrorWriterCompiler
+internal sealed class RestErrorWriter(RestBodyFormat format, string errorTypeHeader)
+    : IErrorWriterCompiler
 {
     public Func<TError, SmithyHttpServerResponse> Compile<TError>(
         OperationErrorSchema<TError> schema
@@ -71,8 +68,7 @@ internal sealed class RestErrorWriter(
         var bound = RestStructPlan<TError, TBuilder>.Compile(
             schema,
             HttpBindingSide.Response,
-            codecFactory,
-            stringPayloadsAsText,
+            format,
             emptyStructOnNullPayload: false
         );
 
@@ -80,11 +76,11 @@ internal sealed class RestErrorWriter(
         // whole codec recompiled for every error served.
         var codec = bound.Payload is null
             ? bound.CompileBodyCodec(
-                codecFactory,
+                format.Codecs,
                 new CodecFactoryOptions { MaterializeTopLevelDefaults = true }
             )
             : null;
-        var contentType = codecFactory.ContentType;
+        var contentType = format.Codecs.ContentType;
 
         return (value, errorShapeId, statusCode) =>
         {

@@ -53,14 +53,13 @@ internal sealed class RestOperationPlan<TInput, TOutput, TInputBuilder, TOutputB
         OperationSchema<TInput, TOutput> operation,
         StructSchema<TInput, TInputBuilder> inputSchema,
         StructSchema<TOutput, TOutputBuilder> outputSchema,
-        IRestBodyCodecFactory codecFactory,
-        bool stringPayloadsAsText
+        RestBodyFormat format
     )
     {
         ArgumentNullException.ThrowIfNull(operation);
         ArgumentNullException.ThrowIfNull(inputSchema);
         ArgumentNullException.ThrowIfNull(outputSchema);
-        ArgumentNullException.ThrowIfNull(codecFactory);
+        ArgumentNullException.ThrowIfNull(format);
 
         var httpTrait =
             operation.GetTrait(RestTraits.Http)
@@ -87,16 +86,14 @@ internal sealed class RestOperationPlan<TInput, TOutput, TInputBuilder, TOutputB
         var input = RestStructPlan<TInput, TInputBuilder>.Compile(
             inputSchema,
             HttpBindingSide.Request,
-            codecFactory,
-            stringPayloadsAsText,
+            format,
             emptyStructOnNullPayload: true,
             uriTemplate
         );
         var output = RestStructPlan<TOutput, TOutputBuilder>.Compile(
             outputSchema,
             HttpBindingSide.Response,
-            codecFactory,
-            stringPayloadsAsText,
+            format,
             emptyStructOnNullPayload: false
         );
 
@@ -112,7 +109,7 @@ internal sealed class RestOperationPlan<TInput, TOutput, TInputBuilder, TOutputB
         if (input.PayloadMember is null && input.BodyMemberNames.Count > 0)
         {
             input.BodyCodec = input.CompileBodyCodec(
-                codecFactory,
+                format.Codecs,
                 new CodecFactoryOptions
                 {
                     MaterializeTopLevelDefaults = false,
@@ -129,7 +126,7 @@ internal sealed class RestOperationPlan<TInput, TOutput, TInputBuilder, TOutputB
         if (output.PayloadMember is null && !outputIsUnit)
         {
             output.BodyCodec = output.CompileBodyCodec(
-                codecFactory,
+                format.Codecs,
                 new CodecFactoryOptions
                 {
                     MaterializeTopLevelDefaults = true,
@@ -148,24 +145,14 @@ internal sealed class RestOperationPlan<TInput, TOutput, TInputBuilder, TOutputB
             UriTemplate = uriTemplate,
             SuccessStatusCode = successStatusCode,
             OutputIsUnit = outputIsUnit,
-            BodyContentType = codecFactory.ContentType,
+            BodyContentType = format.Codecs.ContentType,
             AcceptType = outputPayload is null
-                ? codecFactory.ContentType
-                : PayloadMediaType.Of(
-                    outputPayload.Target,
-                    outputPayload.MemberTraits,
-                    codecFactory,
-                    stringPayloadsAsText
-                ),
+                ? format.Codecs.ContentType
+                : PayloadMediaType.Of(outputPayload.Target, outputPayload.MemberTraits, format),
             RequestContentType =
                 inputPayload is not null
-                    ? PayloadMediaType.Of(
-                        inputPayload.Target,
-                        inputPayload.MemberTraits,
-                        codecFactory,
-                        stringPayloadsAsText
-                    )
-                : inputHasBody ? codecFactory.ContentType
+                    ? PayloadMediaType.Of(inputPayload.Target, inputPayload.MemberTraits, format)
+                : inputHasBody ? format.Codecs.ContentType
                 : null,
             RequestMediaTypeIsOpaque =
                 inputPayload is not null
@@ -218,8 +205,7 @@ internal static class RestOperationPlan
     /// </summary>
     public static TResult Compile<TInput, TOutput, TResult>(
         OperationSchema<TInput, TOutput> operation,
-        IRestBodyCodecFactory codecFactory,
-        bool stringPayloadsAsText,
+        RestBodyFormat format,
         IRestOperationPlanVisitor<TInput, TOutput, TResult> visitor
     )
     {
@@ -235,21 +221,14 @@ internal static class RestOperationPlan
                 $"Operation '{operation.Id}' output must be a structure schema."
             );
         return inputSchema.Accept(
-            new InputCompiler<TInput, TOutput, TResult>(
-                operation,
-                outputSchema,
-                codecFactory,
-                stringPayloadsAsText,
-                visitor
-            )
+            new InputCompiler<TInput, TOutput, TResult>(operation, outputSchema, format, visitor)
         );
     }
 
     private sealed class InputCompiler<TInput, TOutput, TResult>(
         OperationSchema<TInput, TOutput> operation,
         IStructSchema<TOutput> outputSchema,
-        IRestBodyCodecFactory codecFactory,
-        bool stringPayloadsAsText,
+        RestBodyFormat format,
         IRestOperationPlanVisitor<TInput, TOutput, TResult> visitor
     ) : IStructSchemaVisitor<TInput, TResult>
     {
@@ -258,8 +237,7 @@ internal static class RestOperationPlan
                 new OutputCompiler<TInput, TOutput, TInputBuilder, TResult>(
                     operation,
                     inputSchema,
-                    codecFactory,
-                    stringPayloadsAsText,
+                    format,
                     visitor
                 )
             );
@@ -268,8 +246,7 @@ internal static class RestOperationPlan
     private sealed class OutputCompiler<TInput, TOutput, TInputBuilder, TResult>(
         OperationSchema<TInput, TOutput> operation,
         StructSchema<TInput, TInputBuilder> inputSchema,
-        IRestBodyCodecFactory codecFactory,
-        bool stringPayloadsAsText,
+        RestBodyFormat format,
         IRestOperationPlanVisitor<TInput, TOutput, TResult> visitor
     ) : IStructSchemaVisitor<TOutput, TResult>
     {
@@ -279,8 +256,7 @@ internal static class RestOperationPlan
                     operation,
                     inputSchema,
                     outputSchema,
-                    codecFactory,
-                    stringPayloadsAsText
+                    format
                 )
             );
     }

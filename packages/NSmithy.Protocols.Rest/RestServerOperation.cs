@@ -11,12 +11,15 @@ namespace NSmithy.Protocols.Rest;
 /// </summary>
 internal sealed class RestServerOperation<TInput, TOutput, TInputBuilder, TOutputBuilder>(
     RestOperationPlan<TInput, TOutput, TInputBuilder, TOutputBuilder> plan,
+    RestBodyFormat format,
     ModeledErrorSerializer errors,
     RestErrorSerializer<MalformedRequestException>? malformedRequestSerializer,
-    ISmithyValidator<TInput>? inputValidator,
-    bool requiresRequestContentType
+    ISmithyValidator<TInput>? inputValidator
 ) : IServerOperationProtocol<TInput, TOutput>
 {
+    // Read from the dialect once, here, rather than per request.
+    private readonly bool requiresRequestContentType = format.Dialect.RequiresRequestContentType;
+
     // The size of the last response body, so the next one usually fits its first buffer. Racy
     // across concurrent requests, which only costs a buffer that has to grow.
     private int responseSizeHint = 256;

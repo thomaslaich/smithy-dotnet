@@ -55,9 +55,9 @@ internal sealed class RestStructPlan<T, TBuilder>
     public IProjectionCodec<T, TBuilder>? BodyCodec { get; set; }
 
     public IProjectionCodec<T, TBuilder> CompileBodyCodec(
-        IRestBodyCodecFactory codecFactory,
+        IRestBodyCodecFactory codecs,
         CodecFactoryOptions options
-    ) => codecFactory.FromProjection(Schemas.Project(Schema, BodyMemberNames), options);
+    ) => codecs.FromProjection(Schemas.Project(Schema, BodyMemberNames), options);
 
     /// <summary>Collects the bound members of <paramref name="value"/> into <paramref name="parts"/>.</summary>
     public void Write(T value, HttpMessageParts parts)
@@ -204,8 +204,7 @@ internal sealed class RestStructPlan<T, TBuilder>
     internal static RestStructPlan<T, TBuilder> Compile(
         StructSchema<T, TBuilder> schema,
         HttpBindingSide side,
-        IRestBodyCodecFactory codecFactory,
-        bool stringPayloadsAsText,
+        RestBodyFormat format,
         bool emptyStructOnNullPayload,
         string uriTemplate = ""
     )
@@ -217,15 +216,7 @@ internal sealed class RestStructPlan<T, TBuilder>
         for (var index = 0; index < members.Count; index++)
         {
             var member = members[index];
-            var plan = Classify(
-                index,
-                member,
-                side,
-                uriTemplate,
-                codecFactory,
-                stringPayloadsAsText,
-                emptyStructOnNullPayload
-            );
+            var plan = Classify(index, member, side, uriTemplate, format, emptyStructOnNullPayload);
             plans[index] = plan;
             switch (plan.Binding)
             {
@@ -259,8 +250,7 @@ internal sealed class RestStructPlan<T, TBuilder>
         MemberSchema member,
         HttpBindingSide side,
         string uriTemplate,
-        IRestBodyCodecFactory codecFactory,
-        bool stringPayloadsAsText,
+        RestBodyFormat format,
         bool emptyStructOnNullPayload
     )
     {
@@ -350,14 +340,7 @@ internal sealed class RestStructPlan<T, TBuilder>
 
         if (traits.ContainsKey(RestTraits.HttpPayload))
         {
-            return PayloadPlan(
-                index,
-                member,
-                target,
-                codecFactory,
-                stringPayloadsAsText,
-                emptyStructOnNullPayload
-            );
+            return PayloadPlan(index, member, target, format, emptyStructOnNullPayload);
         }
 
         return new HttpMemberPlan
@@ -388,8 +371,7 @@ internal sealed class RestStructPlan<T, TBuilder>
         int index,
         MemberSchema member,
         Schema target,
-        IRestBodyCodecFactory codecFactory,
-        bool stringPayloadsAsText,
+        RestBodyFormat format,
         bool emptyStructOnNullPayload
     )
     {
@@ -398,17 +380,22 @@ internal sealed class RestStructPlan<T, TBuilder>
         var kind = target.Kind;
         var (payloadKind, contentType) =
             member.Target.Resolved is IEventStreamSchema
-                ? (PayloadKind.EventStream, codecFactory.ContentType)
+                ? (PayloadKind.EventStream, format.Codecs.ContentType)
             : kind == ShapeKind.Blob && traits.ContainsKey(RestTraits.Streaming)
-                ? (PayloadKind.StreamingBlob, mediaType ?? codecFactory.BlobContentType)
-            : kind == ShapeKind.Blob ? (PayloadKind.Blob, mediaType ?? codecFactory.BlobContentType)
+                ? (PayloadKind.StreamingBlob, mediaType ?? format.Codecs.BlobContentType)
+            : kind == ShapeKind.Blob
+                ? (PayloadKind.Blob, mediaType ?? format.Codecs.BlobContentType)
             : kind is ShapeKind.String or ShapeKind.Enum
             && (
                 mediaType is not null
-                || !PayloadMediaType.UsesBodyCodec(member.Target, traits, stringPayloadsAsText)
+                || !PayloadMediaType.UsesBodyCodec(
+                    member.Target,
+                    traits,
+                    format.StringPayloadsAsText
+                )
             )
                 ? (PayloadKind.Text, mediaType ?? "text/plain")
-            : (PayloadKind.Codec, codecFactory.ContentType);
+            : (PayloadKind.Codec, format.Codecs.ContentType);
 
         return new HttpMemberPlan
         {
@@ -428,7 +415,7 @@ internal sealed class RestStructPlan<T, TBuilder>
                 emptyStructOnNullPayload
                 && payloadKind == PayloadKind.Codec
                 && target is IStructSchema,
-            CodecFactory = codecFactory,
+            CodecFactory = format.Codecs,
         };
     }
 }
