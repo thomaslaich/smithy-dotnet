@@ -112,24 +112,16 @@ public sealed class ModeledErrorDeserializer
             return null;
         }
 
-        if (policy.HttpStatusFallback)
+        var status = (int)response.StatusCode;
+        foreach (var error in errors)
         {
-            var status = (int)response.StatusCode;
-            foreach (var error in errors)
+            if (error.HttpStatusCode == status)
             {
-                if (error.HttpStatusCode == status)
-                {
-                    return error.Deserialize(response);
-                }
-            }
-
-            if (response.Content.Length == 0)
-            {
-                return null;
+                return error.Deserialize(response);
             }
         }
 
-        return errors[0].Deserialize(response);
+        return response.Content.Length == 0 ? null : errors[0].Deserialize(response);
     }
 
     private string? ReadErrorCode(SmithyHttpClientResponse response, string? errorType) =>
@@ -253,16 +245,8 @@ public sealed class ModeledErrorDeserializer
     ) : IOperationErrorSchemaVisitor<CompiledError>
     {
         public CompiledError Visit<TError>(OperationErrorSchema<TError> error)
-            where TError : Exception
-        {
-            var read = reader.Compile(error);
-            return new CompiledError(
-                error.Id,
-                wireCode?.Invoke(error),
-                error.HttpStatusCode,
-                response => read(response)
-            );
-        }
+            where TError : Exception =>
+            new(error.Id, wireCode?.Invoke(error), error.HttpStatusCode, reader.Compile(error));
     }
 }
 
@@ -272,14 +256,9 @@ public sealed class ModeledErrorDeserializer
 /// </summary>
 public sealed class ModeledErrorPolicy
 {
-    private ModeledErrorPolicy(
-        bool requiresDiscriminator,
-        bool httpStatusFallback,
-        bool queryErrorCode
-    )
+    private ModeledErrorPolicy(bool requiresDiscriminator, bool queryErrorCode)
     {
         RequiresDiscriminator = requiresDiscriminator;
-        HttpStatusFallback = httpStatusFallback;
         QueryErrorCode = queryErrorCode;
     }
 
@@ -287,19 +266,16 @@ public sealed class ModeledErrorPolicy
     /// For REST, AWS JSON and AWS Query: a response without a discriminator resolves to the error
     /// whose HTTP status it has, else to the first error unless its body is empty.
     /// </summary>
-    public static ModeledErrorPolicy DiscriminatorOrHttpStatus { get; } = new(false, true, false);
+    public static ModeledErrorPolicy DiscriminatorOrHttpStatus { get; } = new(false, false);
 
     /// <summary>
     /// For rpc-style protocols (rpcv2Cbor, gRPC), whose modeled errors always carry a
     /// discriminator: a response without one carries no modeled error.
     /// </summary>
-    public static ModeledErrorPolicy DiscriminatorRequired { get; } = new(true, false, false);
+    public static ModeledErrorPolicy DiscriminatorRequired { get; } = new(true, false);
 
-    /// <summary>A response without a discriminator carries no modeled error.</summary>
-    public bool RequiresDiscriminator { get; }
-
-    /// <summary>A response without a discriminator resolves by its HTTP status.</summary>
-    public bool HttpStatusFallback { get; }
+    // Otherwise a response without a discriminator resolves by its HTTP status.
+    internal bool RequiresDiscriminator { get; }
 
     /// <summary>
     /// The error code comes from an <c>x-amzn-query-error</c> header first, as an
@@ -312,7 +288,7 @@ public sealed class ModeledErrorPolicy
     /// <paramref name="enabled"/>.
     /// </summary>
     public ModeledErrorPolicy WithQueryErrorCode(bool enabled = true) =>
-        enabled == QueryErrorCode ? this : new(RequiresDiscriminator, HttpStatusFallback, enabled);
+        enabled == QueryErrorCode ? this : new(RequiresDiscriminator, enabled);
 }
 
 /// <summary>
