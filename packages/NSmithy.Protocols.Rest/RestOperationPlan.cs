@@ -121,8 +121,7 @@ internal sealed class RestOperationPlan<TInput, TOutput, TInputBuilder, TOutputB
         // A modeled (non-Unit) structure output always serializes a body — at minimum `{}` — even
         // when every member is bound to a header/status, so build the codec regardless of member
         // count. Unit outputs and payload-bound outputs are handled separately. Responses
-        // materialize top-level defaults. Only a client reads an output, and it fills a required
-        // member the service left out rather than failing.
+        // materialize top-level defaults.
         if (output.PayloadMember is null && !outputIsUnit)
         {
             output.BodyCodec = output.CompileBodyCodec(
@@ -130,7 +129,6 @@ internal sealed class RestOperationPlan<TInput, TOutput, TInputBuilder, TOutputB
                 new CodecFactoryOptions
                 {
                     MaterializeTopLevelDefaults = true,
-                    ReadMode = WireReadMode.Lenient,
                     DefaultRootName = operation.Id.Name + "Response",
                 }
             );

@@ -36,11 +36,7 @@ internal sealed class RestErrorReader(RestBodyFormat format) : IErrorReaderCompi
             {
                 bound.BodyCodec = bound.CompileBodyCodec(
                     format.Codecs,
-                    new CodecFactoryOptions
-                    {
-                        MaterializeTopLevelDefaults = true,
-                        ReadMode = WireReadMode.Lenient,
-                    }
+                    CodecFactoryOptions.Default
                 );
             }
 
