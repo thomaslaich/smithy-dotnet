@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using NSmithy.Codecs.Json;
 using NSmithy.Core.Serde;
 using NSmithy.Protocols.Rest;
@@ -8,14 +9,14 @@ namespace NSmithy.Tests.Protocols;
 public sealed class RestServiceProtocolTests
 {
     [Fact]
-    public void ProjectionsUseTheReadModeForTheirOperationSide()
+    public void ConcurrentOperationBindsShareOneBodyFormatPerReadMode()
     {
-        var modes = new List<WireReadMode>();
+        var modes = new ConcurrentQueue<WireReadMode>();
         var dialect = new RestDialect
         {
             BodyFormat = (_, mode) =>
             {
-                modes.Add(mode);
+                modes.Enqueue(mode);
                 return new BodyCodecs(mode);
             },
             ReadErrorType = _ => null,
@@ -24,9 +25,9 @@ public sealed class RestServiceProtocolTests
         };
         var service = new RestServiceProtocol(FixturesSchema.Schema, dialect);
 
-        service.ForServerOperation(GetQuotaSchema.Schema);
+        Parallel.For(0, 16, _ => service.ForServerOperation(GetQuotaSchema.Schema));
         Assert.Equal([WireReadMode.Strict], modes);
-        service.ForClientOperation(GetQuotaSchema.Schema);
+        Parallel.For(0, 16, _ => service.ForClientOperation(GetQuotaSchema.Schema));
         Assert.Equal([WireReadMode.Strict, WireReadMode.Lenient], modes);
     }
 

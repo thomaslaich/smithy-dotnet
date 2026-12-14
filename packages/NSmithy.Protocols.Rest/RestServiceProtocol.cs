@@ -17,8 +17,7 @@ public sealed class RestServiceProtocol : IServiceProtocol
     private readonly ServiceSchema service;
     private readonly RestDialect dialect;
 
-    // Each side's format is built by its first operation and shared by the rest, so a client never
-    // builds the server's codecs, nor a server the client's. A race only builds one twice.
+    private readonly Lock formatLock = new();
     private RestBodyFormat? clientFormat;
     private RestBodyFormat? serverFormat;
 
@@ -30,11 +29,13 @@ public sealed class RestServiceProtocol : IServiceProtocol
         this.dialect = dialect;
     }
 
-    private RestBodyFormat ClientFormat =>
-        clientFormat ??= new(dialect, dialect.BodyFormat(service, WireReadMode.Lenient));
-
-    private RestBodyFormat ServerFormat =>
-        serverFormat ??= new(dialect, dialect.BodyFormat(service, WireReadMode.Strict));
+    private RestBodyFormat GetFormat(ref RestBodyFormat? format, WireReadMode mode)
+    {
+        lock (formatLock)
+        {
+            return format ??= new(dialect, dialect.BodyFormat(service, mode));
+        }
+    }
 
     public IClientOperationProtocol<TInput, TOutput> ForClientOperation<TInput, TOutput>(
         OperationSchema<TInput, TOutput> operation
@@ -42,7 +43,7 @@ public sealed class RestServiceProtocol : IServiceProtocol
     {
         ArgumentNullException.ThrowIfNull(operation);
 
-        var format = ClientFormat;
+        var format = GetFormat(ref clientFormat, WireReadMode.Lenient);
         return RestOperationPlan.Compile(
             operation,
             format,
@@ -66,7 +67,7 @@ public sealed class RestServiceProtocol : IServiceProtocol
 
         // A dialect with no error type header writes no modeled errors; with none compiled, such
         // exceptions propagate (surfaced as a 500 by the host).
-        var format = ServerFormat;
+        var format = GetFormat(ref serverFormat, WireReadMode.Strict);
         var errorWriter = dialect.ErrorTypeHeader is { } errorTypeHeader
             ? new RestErrorWriter(format, errorTypeHeader)
             : null;
