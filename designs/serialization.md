@@ -507,8 +507,8 @@ schema, so a cache does not keep a collectible assembly's schemas alive.
 
 Codecs are compiled when an operation is bound, except the codec of a REST
 `@httpPayload` member, which is compiled on first use because only then is the
-payload's value type in scope. The rest of an operation's binding is its own:
-the REST binding plan of its input, its output, and each modeled error.
+payload's value type in scope. Each REST operation has its own plans for its
+input, output, and modeled errors.
 `just bench-construction` measures binding a 60-operation service.
 
 ## Codec Model
@@ -662,6 +662,7 @@ public interface IClientOperationProtocol<TInput, TOutput>
 public interface IServerOperationProtocol<TInput, TOutput>
 {
     ISmithyValidator<TInput>? InputValidator { get; }
+    bool StreamsRequestBody { get; }
 
     ValueTask<TInput> DeserializeRequestAsync(
         SmithyHttpRequest request,
@@ -743,11 +744,10 @@ In Smithy, an HTTP binding is where a member goes: a label, a query parameter,
 a header, the status code, the payload, or the body. `RestStructPlan` compiles
 one structure's bindings into an `HttpMemberPlan` per member. The REST protocol
 serializes an input or output through an *HTTP binding serializer*, which looks
-up each member's plan and writes there: a label into the URI template, a header
-or query parameter through the HTTP binding value rules below, a status code
-onto the response, a `@httpPayload` member through the body codec on its own,
-and every other member into the body codec's serializer for the body
-projection. Deserialization mirrors it: the HTTP binding deserializer reads
+up each member's plan. It substitutes labels in the URI, formats header and
+query values, sets the response status, and writes an `@httpPayload` member
+as the message body. The projection codec writes members assigned to the
+structured body. The HTTP binding deserializer reads
 labels, headers, and query parameters into the builder through the generated
 `DeserializeMember`, and the body codec reads the body into the same builder.
 
@@ -758,9 +758,10 @@ and hands it to a client operation or a server operation:
 
 - The client operation writes the request and reads the response and modeled
   errors, with codecs that read leniently.
-- The server operation reads the request, rejecting a media type the operation
-  cannot read or answer in, validates it, and writes the response or a modeled
-  error, with codecs that read strictly.
+- The server operation reads the request with strict codecs and checks the
+  request and response media types. It supplies the input validator to the
+  server runtime and writes the response. restJson1 and simpleRestJson also
+  write modeled errors and malformed-request responses.
 
 Helpers both sides or the error paths share are named for what they do:
 `RestResponseReader` and `RestResponseWriter` for a response read or written

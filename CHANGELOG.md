@@ -32,13 +32,13 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   client operation and a server operation that each compile only what their side uses, with their
   own read mode. Generated code and `new RestJson1Protocol()`, `new SimpleRestJsonProtocol()` and
   `new RestXmlProtocol()` are unchanged. **Breaking** (`NSmithy.Protocols.Rest`):
-  - New `RestDialect`, holding the body format, error discriminator, `WritesStringPayloadsAsText`,
+  - New `RestDialect`, holding `BodyFormat`, `ReadErrorType`, `WritesStringPayloadsAsText`,
     `ErrorTypeHeader` and `RequiresRequestContentType`.
   - `RestServiceProtocol`'s constructor takes `(ServiceSchema, RestDialect)` in place of the codec
     factory function, error discriminator, `rawStringPayloads`, `errorTypeHeader` and
     `requiresDeclaredContentType`.
-  - The operations `RestServiceProtocol.ForClientOperation` and `ForServerOperation` return no
-    longer implement the other side, so neither casts to `IOperationProtocol<TInput, TOutput>`.
+  - `RestServiceProtocol.ForClientOperation` and `ForServerOperation` return separate client
+    and server implementations. Casting either to `IOperationProtocol<TInput, TOutput>` fails.
   - `RestOperationProtocol<TInput, TOutput, TInputBuilder, TOutputBuilder>`, the static
     `RestProtocol`, `RestOperationBinding<TInput, TOutput, TInputBuilder, TOutputBuilder>` and the
     static `RestOperationBinding` are removed; the compiled per-operation layout is the internal

@@ -6,9 +6,8 @@ namespace NSmithy.Protocols.Rest;
 
 /// <summary>
 /// Everything a REST client or server operation needs to (de)serialize one operation, derived once
-/// from the operation's <c>@http</c> trait. Every HTTP binding plan and body codec is
-/// <em>compiled here</em> and reused for every call — nothing is recompiled per request. Each side
-/// compiles its own plan, with its own read mode.
+/// from the operation's <c>@http</c> trait. Each side compiles its own HTTP bindings and
+/// body projection codecs with its own read mode. Payload members cache their codecs on first use.
 /// </summary>
 internal sealed class RestOperationPlan<TInput, TOutput, TInputBuilder, TOutputBuilder>
 {
