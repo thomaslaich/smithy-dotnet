@@ -5,11 +5,11 @@ using NSmithy.Core.Serde;
 namespace NSmithy.Protocols.Rest;
 
 /// <summary>
-/// Everything <see cref="RestProtocol"/> needs to (de)serialize one operation, derived once from
-/// the operation's <c>@http</c> trait. Every binding plan and body codec is <em>compiled here</em>
-/// and reused for every call — nothing is recompiled per request.
+/// Everything a REST client or server operation needs to (de)serialize one operation, derived once
+/// from the operation's <c>@http</c> trait. Each side compiles its own HTTP bindings and
+/// body projection codecs with its own read mode. Payload members cache their codecs on first use.
 /// </summary>
-public sealed class RestOperationBinding<TInput, TOutput, TInputBuilder, TOutputBuilder>
+internal sealed class RestOperationPlan<TInput, TOutput, TInputBuilder, TOutputBuilder>
 {
     public required HttpMethod HttpMethod { get; init; }
     public required string UriTemplate { get; init; }
@@ -34,44 +34,31 @@ public sealed class RestOperationBinding<TInput, TOutput, TInputBuilder, TOutput
 
     /// <summary>
     /// True when the request body is an opaque blob payload, whose <c>Content-Type</c> the protocol
-    /// therefore does not constrain. See <see cref="RestProtocol.IsOpaquePayload"/>.
+    /// therefore does not constrain. See <see cref="PayloadMediaType.IsOpaque"/>.
     /// </summary>
     public required bool RequestMediaTypeIsOpaque { get; init; }
 
     /// <summary>The same for the response, which is what an <c>Accept</c> header is matched against.</summary>
     public required bool ResponseMediaTypeIsOpaque { get; init; }
 
-    /// <summary>
-    /// Whether a request that sends a body must say what media type it is. AWS's REST protocols
-    /// require it and answer an omission with a 415; alloy's <c>simpleRestJson</c> does not, and its
-    /// own protocol tests send JSON bodies with no <c>Content-Type</c> at all.
-    /// </summary>
-    public required bool RequiresDeclaredContentType { get; init; }
-
     /// <summary>True when the response payload is a streaming blob and must not be buffered.</summary>
     public required bool OutputHasStreamingPayload { get; init; }
 
-    internal RestStructBinding<TInput, TInputBuilder> Input { get; init; } = null!;
+    public required RestStructPlan<TInput, TInputBuilder> Input { get; init; }
 
-    internal RestStructBinding<TOutput, TOutputBuilder> Output { get; init; } = null!;
+    public required RestStructPlan<TOutput, TOutputBuilder> Output { get; init; }
 
-    // The size of the last response body, so the next one usually fits its first buffer. Racy
-    // across concurrent requests, which only costs a buffer that has to grow.
-    internal int ResponseSizeHint { get; set; } = 256;
-
-    internal static RestOperationBinding<TInput, TOutput, TInputBuilder, TOutputBuilder> CreateFrom(
+    internal static RestOperationPlan<TInput, TOutput, TInputBuilder, TOutputBuilder> Compile(
         OperationSchema<TInput, TOutput> operation,
         StructSchema<TInput, TInputBuilder> inputSchema,
         StructSchema<TOutput, TOutputBuilder> outputSchema,
-        IRestBodyCodecFactory codecFactory,
-        bool rawStringPayloads,
-        bool requiresDeclaredContentType
+        RestBodyFormat format
     )
     {
         ArgumentNullException.ThrowIfNull(operation);
         ArgumentNullException.ThrowIfNull(inputSchema);
         ArgumentNullException.ThrowIfNull(outputSchema);
-        ArgumentNullException.ThrowIfNull(codecFactory);
+        ArgumentNullException.ThrowIfNull(format);
 
         var httpTrait =
             operation.GetTrait(RestTraits.Http)
@@ -95,19 +82,17 @@ public sealed class RestOperationBinding<TInput, TOutput, TInputBuilder, TOutput
             || operation.Input.Resolved is UnitSchema
             || Schemas.IsSyntheticUnit(operation.Input);
 
-        var input = RestStructBinding<TInput, TInputBuilder>.Compile(
+        var input = RestStructPlan<TInput, TInputBuilder>.Compile(
             inputSchema,
             HttpBindingSide.Request,
-            codecFactory,
-            rawStringPayloads,
+            format,
             emptyStructOnNullPayload: true,
             uriTemplate
         );
-        var output = RestStructBinding<TOutput, TOutputBuilder>.Compile(
+        var output = RestStructPlan<TOutput, TOutputBuilder>.Compile(
             outputSchema,
             HttpBindingSide.Response,
-            codecFactory,
-            rawStringPayloads,
+            format,
             emptyStructOnNullPayload: false
         );
 
@@ -123,7 +108,7 @@ public sealed class RestOperationBinding<TInput, TOutput, TInputBuilder, TOutput
         if (input.PayloadMember is null && input.BodyMemberNames.Count > 0)
         {
             input.BodyCodec = input.CompileBodyCodec(
-                codecFactory,
+                format.Codecs,
                 new CodecFactoryOptions
                 {
                     MaterializeTopLevelDefaults = false,
@@ -135,16 +120,14 @@ public sealed class RestOperationBinding<TInput, TOutput, TInputBuilder, TOutput
         // A modeled (non-Unit) structure output always serializes a body — at minimum `{}` — even
         // when every member is bound to a header/status, so build the codec regardless of member
         // count. Unit outputs and payload-bound outputs are handled separately. Responses
-        // materialize top-level defaults. Only a client reads an output, and it fills a required
-        // member the service left out rather than failing.
+        // materialize top-level defaults.
         if (output.PayloadMember is null && !outputIsUnit)
         {
             output.BodyCodec = output.CompileBodyCodec(
-                codecFactory,
+                format.Codecs,
                 new CodecFactoryOptions
                 {
                     MaterializeTopLevelDefaults = true,
-                    ReadMode = WireReadMode.Lenient,
                     DefaultRootName = operation.Id.Name + "Response",
                 }
             );
@@ -153,38 +136,27 @@ public sealed class RestOperationBinding<TInput, TOutput, TInputBuilder, TOutput
         var inputPayload = input.PayloadMember;
         var outputPayload = output.PayloadMember;
 
-        return new RestOperationBinding<TInput, TOutput, TInputBuilder, TOutputBuilder>
+        return new RestOperationPlan<TInput, TOutput, TInputBuilder, TOutputBuilder>
         {
             HttpMethod = httpMethod,
             UriTemplate = uriTemplate,
             SuccessStatusCode = successStatusCode,
             OutputIsUnit = outputIsUnit,
-            BodyContentType = codecFactory.ContentType,
+            BodyContentType = format.Codecs.ContentType,
             AcceptType = outputPayload is null
-                ? codecFactory.ContentType
-                : RestProtocol.PayloadContentType(
-                    outputPayload.Target,
-                    outputPayload.MemberTraits,
-                    codecFactory,
-                    rawStringPayloads
-                ),
+                ? format.Codecs.ContentType
+                : PayloadMediaType.Of(outputPayload.Target, outputPayload.MemberTraits, format),
             RequestContentType =
                 inputPayload is not null
-                    ? RestProtocol.PayloadContentType(
-                        inputPayload.Target,
-                        inputPayload.MemberTraits,
-                        codecFactory,
-                        rawStringPayloads
-                    )
-                : inputHasBody ? codecFactory.ContentType
+                    ? PayloadMediaType.Of(inputPayload.Target, inputPayload.MemberTraits, format)
+                : inputHasBody ? format.Codecs.ContentType
                 : null,
             RequestMediaTypeIsOpaque =
                 inputPayload is not null
-                && RestProtocol.IsOpaquePayload(inputPayload.Target, inputPayload.MemberTraits),
+                && PayloadMediaType.IsOpaque(inputPayload.Target, inputPayload.MemberTraits),
             ResponseMediaTypeIsOpaque =
                 outputPayload is not null
-                && RestProtocol.IsOpaquePayload(outputPayload.Target, outputPayload.MemberTraits),
-            RequiresDeclaredContentType = requiresDeclaredContentType,
+                && PayloadMediaType.IsOpaque(outputPayload.Target, outputPayload.MemberTraits),
             OutputHasStreamingPayload =
                 outputPayload is not null
                 && (
@@ -210,32 +182,79 @@ public sealed class RestOperationBinding<TInput, TOutput, TInputBuilder, TOutput
         };
 }
 
-public static class RestOperationBinding
+/// <summary>
+/// Receives a compiled plan with the input and output builder types in scope, which a REST client
+/// or server operation needs to read into a builder.
+/// </summary>
+internal interface IRestOperationPlanVisitor<TInput, TOutput, out TResult>
+{
+    TResult Visit<TInputBuilder, TOutputBuilder>(
+        RestOperationPlan<TInput, TOutput, TInputBuilder, TOutputBuilder> plan
+    );
+}
+
+internal static class RestOperationPlan
 {
     /// <summary>
-    /// Builds the binding for an operation. Callers build this once per operation (the generated
-    /// protocols hold one per operation in a static field), and the body/payload codecs are compiled
-    /// here, so the per-call path never recompiles a codec.
+    /// Compiles the plan for an operation, recovering its input and output builder types from the
+    /// structure schemas, and hands it to <paramref name="visitor"/>. Runs once per operation and
+    /// side; the per-call path never recompiles a codec.
     /// </summary>
-    public static RestOperationBinding<TInput, TOutput, TInputBuilder, TOutputBuilder> From<
-        TInput,
-        TOutput,
-        TInputBuilder,
-        TOutputBuilder
-    >(
+    public static TResult Compile<TInput, TOutput, TResult>(
+        OperationSchema<TInput, TOutput> operation,
+        RestBodyFormat format,
+        IRestOperationPlanVisitor<TInput, TOutput, TResult> visitor
+    )
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        var inputSchema =
+            operation.Input.Resolved as IStructSchema<TInput>
+            ?? throw new InvalidOperationException(
+                $"Operation '{operation.Id}' input must be a structure schema."
+            );
+        var outputSchema =
+            operation.Output.Resolved as IStructSchema<TOutput>
+            ?? throw new InvalidOperationException(
+                $"Operation '{operation.Id}' output must be a structure schema."
+            );
+        return inputSchema.Accept(
+            new InputCompiler<TInput, TOutput, TResult>(operation, outputSchema, format, visitor)
+        );
+    }
+
+    private sealed class InputCompiler<TInput, TOutput, TResult>(
+        OperationSchema<TInput, TOutput> operation,
+        IStructSchema<TOutput> outputSchema,
+        RestBodyFormat format,
+        IRestOperationPlanVisitor<TInput, TOutput, TResult> visitor
+    ) : IStructSchemaVisitor<TInput, TResult>
+    {
+        public TResult Visit<TInputBuilder>(StructSchema<TInput, TInputBuilder> inputSchema) =>
+            outputSchema.Accept(
+                new OutputCompiler<TInput, TOutput, TInputBuilder, TResult>(
+                    operation,
+                    inputSchema,
+                    format,
+                    visitor
+                )
+            );
+    }
+
+    private sealed class OutputCompiler<TInput, TOutput, TInputBuilder, TResult>(
         OperationSchema<TInput, TOutput> operation,
         StructSchema<TInput, TInputBuilder> inputSchema,
-        StructSchema<TOutput, TOutputBuilder> outputSchema,
-        IRestBodyCodecFactory codecFactory,
-        bool rawStringPayloads,
-        bool requiresDeclaredContentType = true
-    ) =>
-        RestOperationBinding<TInput, TOutput, TInputBuilder, TOutputBuilder>.CreateFrom(
-            operation,
-            inputSchema,
-            outputSchema,
-            codecFactory,
-            rawStringPayloads,
-            requiresDeclaredContentType
-        );
+        RestBodyFormat format,
+        IRestOperationPlanVisitor<TInput, TOutput, TResult> visitor
+    ) : IStructSchemaVisitor<TOutput, TResult>
+    {
+        public TResult Visit<TOutputBuilder>(StructSchema<TOutput, TOutputBuilder> outputSchema) =>
+            visitor.Visit(
+                RestOperationPlan<TInput, TOutput, TInputBuilder, TOutputBuilder>.Compile(
+                    operation,
+                    inputSchema,
+                    outputSchema,
+                    format
+                )
+            );
+    }
 }

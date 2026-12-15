@@ -150,8 +150,26 @@ transport does not.
 REST-specific Smithy bindings live in `NSmithy.Protocols.Rest`. That package
 projects operation input and output schemas into HTTP method, URI labels, query
 parameters, headers, payload members, response status, and body members.
-Protocols such as REST JSON and REST XML reuse that projection and provide only
-their body codec factory, backed by `JsonCodecFactory` or `XmlCodecFactory`.
+restJson1, simpleRestJson, and restXml reuse that projection. Each is a
+`RestDialect`, one immutable value holding what differs between them: the body
+format (`JsonCodecFactory` or `XmlCodecFactory` behind an
+`IRestBodyCodecFactory`), the error discriminator, whether string payloads are
+raw text, the error type header a server writes, and whether a server requires
+a request body to declare its `Content-Type`. `RestJson1Protocol`,
+`SimpleRestJsonProtocol`, and `RestXmlProtocol` each define a dialect and bind
+it to a service as a `RestServiceProtocol`. The first operation bound on each
+side creates the codec factory shared by that side's operations.
+
+The REST package has the shape of a codec package: `RestServiceProtocol` is the
+factory, `RestOperationPlan` and `RestStructPlan` are the compiled plans, and a
+client operation and a server operation are the two sides that use them. Each
+side compiles its own plan with its own read mode (lenient on the client,
+strict on the server) and only the error handling it uses: the client a
+`ModeledErrorDeserializer`, the server a `ModeledErrorSerializer` and the
+malformed-request writer for dialects that serialize errors. Plan compilation
+recovers the input and output builder types once. The internal operation
+classes retain those types. The public interfaces expose only the input and
+output types.
 
 This split lets other protocols share the HTTP transport when appropriate
 without inheriting REST binding semantics. A protocol that serializes the whole

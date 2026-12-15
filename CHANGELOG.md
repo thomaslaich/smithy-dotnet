@@ -27,6 +27,22 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **REST protocols are a dialect plus separate client and server operations.** restJson1,
+  simpleRestJson and restXml each define a `RestDialect`, and `RestServiceProtocol` hands out a
+  client operation and a server operation that each compile only what their side uses, with their
+  own read mode. Generated code and `new RestJson1Protocol()`, `new SimpleRestJsonProtocol()` and
+  `new RestXmlProtocol()` are unchanged. **Breaking** (`NSmithy.Protocols.Rest`):
+  - New `RestDialect`, holding `BodyFormat`, `ReadErrorType`, `WritesStringPayloadsAsText`,
+    `ErrorTypeHeader` and `RequiresRequestContentType`.
+  - `RestServiceProtocol`'s constructor takes `(ServiceSchema, RestDialect)` in place of the codec
+    factory function, error discriminator, `rawStringPayloads`, `errorTypeHeader` and
+    `requiresDeclaredContentType`.
+  - `RestServiceProtocol.ForClientOperation` and `ForServerOperation` return separate client
+    and server implementations. Casting either to `IOperationProtocol<TInput, TOutput>` fails.
+  - `RestOperationProtocol<TInput, TOutput, TInputBuilder, TOutputBuilder>`, the static
+    `RestProtocol`, `RestOperationBinding<TInput, TOutput, TInputBuilder, TOutputBuilder>` and the
+    static `RestOperationBinding` are removed; the compiled per-operation layout is the internal
+    `RestOperationPlan`. `RestBody` is internal.
 - **Client error model compiled per operation, like the server's.** `ModeledErrorDeserializer`,
   the client counterpart of `ModeledErrorSerializer`, is compiled once per operation from its
   errors, an `IErrorReaderCompiler`, the protocol's discriminator and a `ModeledErrorPolicy`

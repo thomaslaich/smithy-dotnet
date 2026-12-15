@@ -507,8 +507,8 @@ schema, so a cache does not keep a collectible assembly's schemas alive.
 
 Codecs are compiled when an operation is bound, except the codec of a REST
 `@httpPayload` member, which is compiled on first use because only then is the
-payload's value type in scope. The rest of an operation's binding is its own:
-the REST binding plan of its input, its output, and each modeled error.
+payload's value type in scope. Each REST operation has its own plans for its
+input, output, and modeled errors.
 `just bench-construction` measures binding a 60-operation service.
 
 ## Codec Model
@@ -662,6 +662,7 @@ public interface IClientOperationProtocol<TInput, TOutput>
 public interface IServerOperationProtocol<TInput, TOutput>
 {
     ISmithyValidator<TInput>? InputValidator { get; }
+    bool StreamsRequestBody { get; }
 
     ValueTask<TInput> DeserializeRequestAsync(
         SmithyHttpRequest request,
@@ -674,6 +675,11 @@ public interface IServerOperationProtocol<TInput, TOutput>
     bool TrySerializeError(Exception exception, out SmithyHttpServerResponse response);
 }
 ```
+
+`IServiceProtocol` hands out each side on its own. A protocol implements both
+in one class through `IOperationProtocol<TInput, TOutput>` (rpcv2Cbor, gRPC),
+or in two, a client operation and a server operation that each compile only
+what their side uses (REST).
 
 Every protocol-specific wire decision lives behind these interfaces, so
 generated clients and servers have no protocol-specific branches:
@@ -728,22 +734,40 @@ reads and in whether it falls back to the body's `code` member.
 
 ### HTTP bindings
 
-`NSmithy.Protocols.Rest` holds the REST wire format, shared by restJson1 and
-restXml, which differ only in the `IRestBodyCodecFactory` they supply.
+`NSmithy.Protocols.Rest` holds the REST wire format, shared by restJson1,
+simpleRestJson, and restXml. They differ only in their `RestDialect`: the
+`IRestBodyCodecFactory` they supply, how they read the error discriminator,
+whether a string or enum payload is raw text, the header a server names a
+modeled error in, and whether a server requires a declared `Content-Type`.
 
-The REST protocol serializes an operation's input or output through an *HTTP
-binding serializer*. Its plan maps each member to its binding, and each write
-goes there: a label into the URI template, a header or query parameter through
-the HTTP binding value rules below, a status code onto the response, a
-`@httpPayload` member through the body codec on its own, and every other member
-into the body codec's serializer for the body projection. Deserialization
-mirrors it: the HTTP binding deserializer reads labels, headers, and query
-parameters into the builder through the generated `DeserializeMember`, and the
-body codec reads the body into the same builder.
+In Smithy, an HTTP binding is where a member goes: a label, a query parameter,
+a header, the status code, the payload, or the body. `RestStructPlan` compiles
+one structure's bindings into an `HttpMemberPlan` per member. The REST protocol
+serializes an input or output through an *HTTP binding serializer*, which looks
+up each member's plan. It substitutes labels in the URI, formats header and
+query values, sets the response status, and writes an `@httpPayload` member
+as the message body. The projection codec writes members assigned to the
+structured body. The HTTP binding deserializer reads
+labels, headers, and query parameters into the builder through the generated
+`DeserializeMember`, and the body codec reads the body into the same builder.
 
-`RestOperationProtocol` holds the compiled binding plans and error handling for
-one operation and delegates to `RestProtocol`, the stateless engine for URI
-templating, HTTP binding values, payloads, and error parsing.
+`RestOperationPlan` is one operation's compiled layout: method, URI template,
+success status, media types, and the input and output struct plans with their
+body codecs. `RestServiceProtocol` compiles one plan per operation and side,
+and hands it to a client operation or a server operation:
+
+- The client operation writes the request and reads the response and modeled
+  errors, with codecs that read leniently.
+- The server operation reads the request with strict codecs and checks the
+  request and response media types. It supplies the input validator to the
+  server runtime and writes the response. restJson1 and simpleRestJson also
+  write modeled errors and malformed-request responses.
+
+Helpers both sides or the error paths share are named for what they do:
+`RestResponseReader` and `RestResponseWriter` for a response read or written
+by a struct plan, `RestErrorReader` and `RestErrorWriter` for modeled errors,
+`PayloadMediaType` for a payload's media type, and `EventStreamPayloadReader`
+for an event-stream payload.
 
 ### HTTP binding values
 
