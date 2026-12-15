@@ -85,7 +85,7 @@ public sealed class SmithyClientTelemetryTests : IDisposable
         var serviceId = "example.telemetry#WeatherSuccess";
         var runtime = new SmithyClientRuntime(new StaticTransport(Ok()));
 
-        await runtime.InvokeAsync(Binding(serviceId), "input");
+        await Operation(runtime, serviceId).InvokeAsync("input");
 
         var operation = Assert.Single(
             Activities(a => a.OperationName == "WeatherSuccess.GetForecast")
@@ -114,7 +114,7 @@ public sealed class SmithyClientTelemetryTests : IDisposable
         );
 
         await Assert.ThrowsAsync<SmithyClientException>(() =>
-            runtime.InvokeAsync(Binding(serviceId), "input")
+            Operation(runtime, serviceId).InvokeAsync("input")
         );
 
         var operation = Assert.Single(
@@ -140,7 +140,7 @@ public sealed class SmithyClientTelemetryTests : IDisposable
             retryStrategy: new SmithySimpleRetryStrategy(maxAttempts: 2)
         );
 
-        await runtime.InvokeAsync(Binding(serviceId), "input");
+        await Operation(runtime, serviceId).InvokeAsync("input");
 
         var operation = Assert.Single(
             Activities(a => a.OperationName == "WeatherRetry.GetForecast")
@@ -182,8 +182,12 @@ public sealed class SmithyClientTelemetryTests : IDisposable
     private List<double> Values(string instrument, string serviceId) =>
         Measurements(instrument, serviceId).Select(m => m.Value).ToList();
 
-    private static SmithyOperationBinding<string, string> Binding(string serviceId) =>
+    private static ClientOperation<string, string> Operation(
+        SmithyClientRuntime runtime,
+        string serviceId
+    ) =>
         new(
+            runtime,
             ShapeId.Parse(serviceId),
             ShapeId.Parse($"{serviceId.Split('#')[0]}#GetForecast"),
             new TextProtocol()

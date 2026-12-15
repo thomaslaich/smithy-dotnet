@@ -1,15 +1,10 @@
 # Client Architecture
 
-Target architecture for generated NSmithy clients and the shared client runtime.
+Generated C# and F# clients expose typed methods. Each method invokes a
+`ClientOperation<TInput, TOutput>` that holds its runtime and operation protocol.
+The protocol owns wire behavior and the runtime owns execution.
 
-## Goal
-
-Generated clients should expose a natural .NET surface while delegating wire
-behavior to protocol implementations and cross-cutting behavior to a shared
-client lifecycle. The generated method should describe the modeled operation;
-the runtime should own execution.
-
-The desired shape is:
+## Operation lifecycle
 
 ```text
 start execution
@@ -93,46 +88,41 @@ public sealed class WeatherClientConfig : SmithyClientConfig
 }
 ```
 
-`SmithyHttpClientEnvironment` is the client's execution environment. It owns
-common construction: endpoint fallback, service protocol binding, auth scheme
-resolution, runtime creation, and owned transport cleanup. Its `Create` factory
-handles endpoint and supplied-`HttpClient` construction; `FromRuntime` binds the
-service to a caller-owned runtime. `ConfigureHttpClient` shares version selection
-with generated DI: modeled preferences apply to the default protocol, while an
-explicitly selected protocol supplies its own preference. Supplied HTTP clients
+`SmithyServiceClient` pairs one runtime with one service and its protocol.
+`Create` resolves the endpoint and auth schemes and builds the runtime around
+a supplied or newly created `HttpClient`. `FromRuntime` uses the caller's runtime
+and reads only `Protocol` and `IdempotencyTokenProvider` from config.
+
+Generated DI registrations use `ConfigureHttpClient` to select the HTTP version.
+Modeled preferences apply to the default protocol. An explicitly selected
+protocol supplies its own preference. Supplied HTTP clients
 keep their settings. `IHttpClientFactory` registration uses the same helper, then
 applies the application's `configureClient` callback so explicit settings win.
 
-The environment also binds operations. `Bind(operationSchema, authSchemeIds,
-hostPrefix)` returns a `SmithyOperationBinding`: the service id comes from the
-service schema the environment was created with, the operation id and protocol
-from the operation schema. A generated client has one construction path:
+The generated client keeps a service client for disposal and one handle per
+supported operation. Its public constructors delegate to a private constructor
+that creates the handles once. If construction fails, it disposes the service
+client before propagating the exception.
 
 ```csharp
 public sealed class WeatherClient : IWeatherClient
 {
-    private readonly SmithyHttpClientEnvironment environment;
-    private readonly SmithyOperationBinding<GetForecastInput, GetForecastOutput> GetForecastBinding;
+    private readonly SmithyServiceClient serviceClient;
+    private readonly ClientOperation<GetForecastInput, GetForecastOutput> GetForecastOperation;
 
     public WeatherClient(WeatherClientConfig config)
-        : this(CreateEnvironment(config, null)) { }
+        : this(CreateServiceClient(config, null)) { }
 
-    public WeatherClient(HttpClient httpClient, WeatherClientConfig? config = null)
-        : this(CreateEnvironment(config ??= new(), httpClient ?? throw ...)) { }
-
-    public WeatherClient(SmithyClientRuntime runtime, WeatherClientConfig? config = null)
-        : this(SmithyHttpClientEnvironment.FromRuntime(..., runtime, config ??= new(), ...)) { }
-
-    private WeatherClient(SmithyHttpClientEnvironment environment)
+    private WeatherClient(SmithyServiceClient serviceClient)
     {
-        this.environment = environment;
+        this.serviceClient = serviceClient;
         try
         {
-            this.GetForecastBinding = environment.Bind(GetForecastSchema.Schema, ["smithy.api#httpBearerAuth"]);
+            this.GetForecastOperation = serviceClient.Operation(GetForecastSchema.Schema, ["smithy.api#httpBearerAuth"]);
         }
         catch
         {
-            environment.Dispose();
+            serviceClient.Dispose();
             throw;
         }
     }
@@ -140,30 +130,25 @@ public sealed class WeatherClient : IWeatherClient
     public Task<GetForecastOutput> GetForecastAsync(GetForecastInput input, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(input);
-        return environment.Runtime.InvokeAsync(GetForecastBinding, input, cancellationToken);
+        return GetForecastOperation.InvokeAsync(input, cancellationToken);
     }
+
+    public void Dispose() => serviceClient.Dispose();
 }
 ```
 
-The public constructors only create the environment and delegate; the private
-constructor binds every operation once, one line per operation, and is the one
-place that disposes the environment when binding fails. The client keeps a single
-field for its execution environment. A service whose operations carry a nullable
-`@idempotencyToken` also passes the config to the private constructor for
-`IdempotencyTokenProvider`. The F# client has the same shape: one private
-constructor takes the environment and binds operations into an anonymous record.
+`ClientOperation.InvokeAsync(input, cancellationToken)` returns the task from
+the runtime's internal `InvokeAsync` directly. Unary, streaming blob and
+event-stream calls use this same path. A handle always uses the runtime it
+was constructed with, including one supplied through `FromRuntime`. Handwritten
+clients can also construct a handle with a runtime, service and operation IDs,
+and an operation protocol.
 
-Operation methods pass the precomputed binding to
-`SmithyClientRuntime.InvokeAsync` rather than invoking a handle that wraps the
-runtime. The binding stays plain data that hand-written tests and clients
-generated by earlier versions build with its public constructor, and the runtime
-remains the single invocation entry point. Reading `environment.Runtime` is an
-inlined property load: one dependent field load more than a stored runtime field,
-which does not show up in the client benchmarks.
-The binding constructor, `ServiceProtocol`, and the `Create` overload without
-`serviceInterceptors` stay public for client libraries compiled against them.
+For an omitted `@idempotencyToken`, both generators call
+`serviceClient.CreateIdempotencyToken()`. The service client captures the
+configured provider at construction and defaults to a fresh GUID per token.
 
-The public constructors keep transport ownership explicit:
+Each constructor determines who owns the transport.
 
 ```csharp
 new WeatherClient(endpoint, config);      // client owns HttpClient
@@ -332,7 +317,7 @@ A code generation integration adds a service's own interceptors through
 `ClientInterceptorsSection`. The generated client constructs them when it is
 constructed, from the configuration it was given, so they take the caller's
 settings as constructor arguments, and passes them to
-`SmithyHttpClientEnvironment.Create` as `serviceInterceptors`. They run after
+`SmithyServiceClient.Create` as `serviceInterceptors`. They run after
 the configuration's interceptors on the request side and before them on the
 response side, so a checksum covers the request a user interceptor produced
 and a response is validated before user interceptors see it. A client built on
@@ -430,7 +415,7 @@ Auth has three separable concepts:
 
 Auth schemes are keyed by Smithy auth trait shape id. Per-operation `@auth`
 overrides, endpoint-driven auth overrides, and anonymous operations all feed the
-same resolver: each operation binding carries the operation's effective modeled
+same resolver: each operation handle carries the operation's effective modeled
 scheme ids (the service default, overridden by `@auth`), the resolved endpoint
 may narrow that list, and the runtime selects the first configured scheme per
 invocation. Configured schemes expose an identity resolver and signer; selection
@@ -495,18 +480,16 @@ Protocols own wire behavior:
 - payload binding
 - trailer interpretation
 
-Generated clients should not branch on protocol-specific wire rules. They
-select the configured protocol when creating the environment and bind each
-operation schema once through `SmithyHttpClientEnvironment.Bind`, which asks the
-service-bound protocol for the operation's client protocol and precomputes an
-operation binding with the service and operation shape ids, the operation-bound
-protocol, auth scheme ids, and host prefix. Generated code never calls
-`IServiceProtocol` itself. The operation-bound protocol owns modeled error
-deserialization and applies request-mutating traits (`@requestCompression`,
-`@httpChecksumRequired`) during serialization — compression is a wire concern,
-and its meaning differs by protocol (HTTP `Content-Encoding` vs gRPC
-message-level compression). The operation method hot path then passes the
-binding and typed input into the runtime.
+`SmithyServiceClient.Operation(operationSchema, authSchemeIds, hostPrefix)`
+asks the service protocol for the operation's client protocol. It stores
+that protocol, the runtime, the service and operation IDs, the schema, auth
+scheme IDs and host prefix on the handle. Generated code passes typed input
+and cancellation to the handle and leaves wire rules to the protocol.
+
+The operation protocol deserializes modeled errors and applies
+`@requestCompression` and `@httpChecksumRequired` during serialization.
+Compression can mean HTTP `Content-Encoding` or gRPC message-level compression,
+depending on the protocol.
 
 The client half of a protocol has one error member, `ReadErrorAsync`. It
 returns null when the response is not an error by the protocol's rules, else a

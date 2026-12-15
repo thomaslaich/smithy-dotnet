@@ -6,11 +6,9 @@
  *                          overloads that leave out the input, and paginators for the
  *                          operations modeled with @paginated
  *   {Service}ClientConfig  the runtime's SmithyClientConfig
- *   {Service}Client        binds each operation to the service's default protocol once, when it
- *                          is constructed, and calls the runtime's SmithyClientRuntime
+ *   {Service}Client        creates an operation handle per method and invokes it directly
  *
- * The runtime does the work (serialization, transport, retries, auth); the client only passes it
- * the operation's binding, schema, and input. An operation that can return modeled errors, its own
+ * An operation that can return modeled errors, its own
  * or its service's, returns a Result with its error union (see OperationHandlerGenerator) in the
  * Error case. Every other failure stays an exception.
  */
@@ -184,10 +182,7 @@ final class ClientGenerator {
     context.put("client", client);
     context.put("interface", clientInterface);
     context.put("authSchemes", strings(modeledAuthSchemes()));
-    context.put(
-        "idempotency",
-        operations.stream().anyMatch(operation -> !idempotencyTokens(operation).isEmpty()));
-    context.put("bindings", writer.consumer(w -> writeBindings(w, operations)));
+    context.put("handles", writer.consumer(w -> writeHandles(w, operations)));
     context.put(
         "constructors",
         writer.consumer(w -> writeConstructors(w, client, config, serviceSchema, protocol)));
@@ -210,24 +205,17 @@ final class ClientGenerator {
         ${docs:L|}
         ${/docs}
         [<Sealed>]
-        type ${client:L} private (parts: global.NSmithy.Client.SmithyHttpClientEnvironment * global.NSmithy.Client.SmithyClientConfig) =
+        type ${client:L} private (serviceClient: global.NSmithy.Client.SmithyServiceClient) =
             static let modeledAuthSchemes: global.System.Collections.Generic.IReadOnlyList<string> = ${authSchemes:L}
-            let environment, config = parts
-            ${?idempotency}
-            let idempotencyToken =
-                match global.Microsoft.FSharp.Core.Option.ofObj config.IdempotencyTokenProvider with
-                | Some provider -> fun () -> provider.Invoke()
-                | None -> fun () -> global.System.Guid.NewGuid().ToString()
-            ${/idempotency}
-            ${bindings:C|}
+            ${handles:C|}
 
             ${constructors:C|}
             ${operations:C|}
 
-            member _.Dispose() = environment.Dispose()
+            member _.Dispose() = serviceClient.Dispose()
 
             interface ${interface:L} with
-                member _.Dispose() = environment.Dispose()
+                member _.Dispose() = serviceClient.Dispose()
                 ${#forwards}
                 ${value:L}
                 ${/forwards}
@@ -235,12 +223,11 @@ final class ClientGenerator {
         context);
   }
 
-  /**
-   * Binds every operation once through the environment. When binding fails, the environment the
-   * client was given is disposed, since no client exists to dispose it.
-   */
-  private void writeBindings(FSharpWriter writer, List<OperationShape> operations) {
-    List<String> bindings = new ArrayList<>();
+  private static String handleName(OperationShape operation) {
+    return "operation" + FSharpNaming.typeName(operation.getId().getName());
+  }
+
+  private void writeHandles(FSharpWriter writer, List<OperationShape> operations) {
     for (OperationShape operation : operations.stream().filter(this::canBind).toList()) {
       String operationSchema =
           FSharpSymbolProvider.render(symbols.schemaSymbol(operation)) + ".Schema";
@@ -251,29 +238,17 @@ final class ClientGenerator {
         arguments.add("authSchemeIds = " + strings(authSchemes));
       }
       hostPrefix(operation).ifPresent(prefix -> arguments.add("hostPrefix = " + prefix));
-      bindings.add(
-          FSharpNaming.typeName(operation.getId().getName())
-              + " = environment.Bind("
-              + String.join(", ", arguments)
-              + ")");
+      writer.writeTemplate(
+          """
+          let ${handle:L} =
+              try
+                  serviceClient.Operation(${arguments:L})
+              with _ ->
+                  serviceClient.Dispose()
+                  reraise ()
+          """,
+          Map.of("handle", handleName(operation), "arguments", String.join(", ", arguments)));
     }
-    if (bindings.isEmpty()) {
-      return;
-    }
-    writer.writeTemplate(
-        """
-        let bindings =
-            try
-                {|
-                    ${#bindings}
-                    ${value:L|}
-                    ${/bindings}
-                |}
-            with _ ->
-                environment.Dispose()
-                reraise ()\
-        """,
-        Map.of("bindings", bindings));
   }
 
   private void writeConstructors(
@@ -298,9 +273,9 @@ final class ClientGenerator {
         new(runtime: global.NSmithy.Client.SmithyClientRuntime, ?config: ${config:L}) =
             new ${client:L}(${client:L}.WithRuntime(runtime, config))
 
-        static member private Owned(config: ${config:L}) : global.NSmithy.Client.SmithyHttpClientEnvironment * global.NSmithy.Client.SmithyClientConfig =
+        static member private Owned(config: ${config:L}) : global.NSmithy.Client.SmithyServiceClient =
             global.System.ArgumentNullException.ThrowIfNull(config)
-            ${create:L}), config :> global.NSmithy.Client.SmithyClientConfig
+            ${create:L})
 
         static member private WithEndpoint(endpoint: global.System.Uri, config: ${config:L} option) : ${config:L} =
             global.System.ArgumentNullException.ThrowIfNull(endpoint)
@@ -311,15 +286,14 @@ final class ClientGenerator {
             copy.Endpoint <- endpoint
             copy
 
-        static member private WithHttpClient(httpClient: global.System.Net.Http.HttpClient, config: ${config:L} option) : global.NSmithy.Client.SmithyHttpClientEnvironment * global.NSmithy.Client.SmithyClientConfig =
+        static member private WithHttpClient(httpClient: global.System.Net.Http.HttpClient, config: ${config:L} option) : global.NSmithy.Client.SmithyServiceClient =
             global.System.ArgumentNullException.ThrowIfNull(httpClient)
             let config = global.Microsoft.FSharp.Core.Option.defaultWith (fun () -> ${config:L}()) config
-            ${create:L}, httpClient = httpClient), config :> global.NSmithy.Client.SmithyClientConfig
+            ${create:L}, httpClient = httpClient)
 
-        static member private WithRuntime(runtime: global.NSmithy.Client.SmithyClientRuntime, config: ${config:L} option) : global.NSmithy.Client.SmithyHttpClientEnvironment * global.NSmithy.Client.SmithyClientConfig =
+        static member private WithRuntime(runtime: global.NSmithy.Client.SmithyClientRuntime, config: ${config:L} option) : global.NSmithy.Client.SmithyServiceClient =
             let config = global.Microsoft.FSharp.Core.Option.defaultWith (fun () -> ${config:L}()) config
-            global.NSmithy.Client.SmithyHttpClientEnvironment.FromRuntime(${serviceSchema:L}, runtime, config, ${protocolFactory:L}),
-            config :> global.NSmithy.Client.SmithyClientConfig\
+            global.NSmithy.Client.SmithyServiceClient.FromRuntime(${serviceSchema:L}, runtime, config, ${protocolFactory:L})\
         """,
         Map.of(
             "config", config,
@@ -328,7 +302,7 @@ final class ClientGenerator {
             "protocolFactory", protocolFactory(protocol),
             "create",
                 FSharpWriter.render(
-                    "global.NSmithy.Client.SmithyHttpClientEnvironment.Create(${serviceSchema:L},"
+                    "global.NSmithy.Client.SmithyServiceClient.Create(${serviceSchema:L},"
                         + " config, ${protocolFactory:L}, modeledAuthSchemes${?httpVersion},"
                         + " modeledHttpVersion = ${httpVersion:L}${/httpVersion}",
                     Map.of(
@@ -356,9 +330,8 @@ final class ClientGenerator {
         "tokens", idempotencyTokens(operation).stream().map(FSharpNaming::fieldName).toList());
     context.put(
         "invoke",
-        "environment.Runtime.InvokeAsync(bindings."
-            + FSharpNaming.typeName(operation.getId().getName())
-            + ", "
+        handleName(operation)
+            + ".InvokeAsync("
             + (hasInput ? "input" : "global.NSmithy.Core.SmithyUnit.Value")
             + ", global.Microsoft.FSharp.Core.Operators.defaultArg cancellationToken"
             + " global.System.Threading.CancellationToken.None)");
@@ -383,7 +356,7 @@ final class ClientGenerator {
             let input =
                 { input with
                     ${#tokens}
-                    ${value:L} = (match input.${value:L} with Some _ as token -> token | None -> Some(idempotencyToken ()))
+                    ${value:L} = (match input.${value:L} with Some _ as token -> token | None -> Some(serviceClient.CreateIdempotencyToken()))
                     ${/tokens}
                 }
             ${/tokens}

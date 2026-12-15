@@ -189,25 +189,26 @@ internal sealed class ResponseCapturingHandler(HttpMessageHandler inner) : Deleg
 public class ClientRuntimeAsyncTransportBenchmarks
 {
     private readonly PendingTransport transport = new();
-    private readonly SmithyOperationBinding<string, string> binding = new(
-        ShapeId.Parse("bench#Service"),
-        ShapeId.Parse("bench#Operation"),
-        new MinimalProtocol()
-    );
-    private SmithyClientRuntime direct = null!;
-    private SmithyClientRuntime intercepted = null!;
+    private ClientOperation<string, string> direct = null!;
+    private ClientOperation<string, string> intercepted = null!;
 
     [GlobalSetup]
     public void Setup()
     {
         var endpoint = new Uri("http://localhost");
-        direct = new SmithyClientRuntime(transport, endpoint: endpoint);
-        intercepted = new SmithyClientRuntime(
-            transport,
-            [new PassThroughInterceptor()],
-            endpoint: endpoint
+        direct = Operation(new SmithyClientRuntime(transport, endpoint: endpoint));
+        intercepted = Operation(
+            new SmithyClientRuntime(transport, [new PassThroughInterceptor()], endpoint: endpoint)
         );
     }
+
+    private static ClientOperation<string, string> Operation(SmithyClientRuntime runtime) =>
+        new(
+            runtime,
+            ShapeId.Parse("bench#Service"),
+            ShapeId.Parse("bench#Operation"),
+            new MinimalProtocol()
+        );
 
     /// <summary>No interceptors, retries, deadline, auth or telemetry: the direct path.</summary>
     [Benchmark(Baseline = true)]
@@ -217,9 +218,9 @@ public class ClientRuntimeAsyncTransportBenchmarks
     [Benchmark]
     public Task<string> Interceptor() => Call(intercepted);
 
-    private Task<string> Call(SmithyClientRuntime runtime)
+    private Task<string> Call(ClientOperation<string, string> operation)
     {
-        var call = runtime.InvokeAsync(binding, "input");
+        var call = operation.InvokeAsync("input");
         transport.Complete();
         return call;
     }

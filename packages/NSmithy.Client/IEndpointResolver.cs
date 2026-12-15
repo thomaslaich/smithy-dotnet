@@ -154,7 +154,7 @@ public sealed record SmithyEndpointParameters(
 {
     /// <summary>
     /// The modeled operation, including input/output schemas and traits. Generated clients always
-    /// supply it; manually constructed operation bindings may omit it. Schema visitors recover
+    /// supply it; manually constructed operation handles may omit it. Schema visitors recover
     /// typed input metadata without reflection. This is not a bag of bound endpoint-rule parameters.
     /// </summary>
     public IOperationSchema? Operation { get; init; }

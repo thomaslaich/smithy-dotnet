@@ -7,34 +7,32 @@ using NSmithy.Protocols.RestJson;
 
 namespace NSmithy.Tests.Client;
 
-public sealed class SmithyHttpClientEnvironmentTests
+public sealed class SmithyServiceClientTests
 {
     private static readonly ServiceSchema Service = Schemas.Service(
         new ShapeId("example", "Service")
     );
 
+    private static readonly OperationSchema<string, string> Read = Schemas.Operation(
+        new ShapeId("example", "Read"),
+        Schemas.String,
+        Schemas.String
+    );
+
     [Fact]
-    public async Task DisposingOwnedEnvironmentClosesItsTransport()
+    public async Task DisposingOwnedClientClosesItsTransport()
     {
-        var environment = SmithyHttpClientEnvironment.Create(
+        var client = SmithyServiceClient.Create(
             Service,
             new() { Endpoint = new Uri("https://example.test") },
-            static () => new RestJson1Protocol(),
+            static () => new EmptyProtocolFactory(),
             []
         );
-        environment.Dispose();
-        environment.Dispose();
+        var read = client.Operation(Read);
+        client.Dispose();
+        client.Dispose();
 
-        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
-            environment.Runtime.InvokeAsync(
-                new SmithyOperationBinding<string, string>(
-                    Service.Id,
-                    new ShapeId("example", "Read"),
-                    new EmptyProtocol()
-                ),
-                "input"
-            )
-        );
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => read.InvokeAsync("input"));
     }
 
     [Fact]
@@ -47,7 +45,7 @@ public sealed class SmithyHttpClientEnvironmentTests
             DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrHigher,
         };
         var config = new SmithyClientConfig();
-        var environment = SmithyHttpClientEnvironment.Create(
+        var client = SmithyServiceClient.Create(
             Service,
             config,
             static () => new RestJson1Protocol(),
@@ -55,7 +53,7 @@ public sealed class SmithyHttpClientEnvironmentTests
             SmithyHttpVersionPreference.Http2,
             http
         );
-        environment.Dispose();
+        client.Dispose();
 
         using var response = await http.GetAsync("/");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -71,7 +69,7 @@ public sealed class SmithyHttpClientEnvironmentTests
     public void ExplicitProtocolOverridesModeledVersion(bool explicitProtocol, int expectedMajor)
     {
         using var http = new HttpClient();
-        SmithyHttpClientEnvironment.ConfigureHttpClient(
+        SmithyServiceClient.ConfigureHttpClient(
             http,
             new() { Protocol = explicitProtocol ? new RestJson1Protocol() : null },
             static () => new RestJson1Protocol(),
@@ -89,38 +87,32 @@ public sealed class SmithyHttpClientEnvironmentTests
             new HttpClientTransport(http),
             endpoint: new Uri("https://example.test")
         );
-        var environment = SmithyHttpClientEnvironment.FromRuntime(
+        var config = new SmithyClientConfig
+        {
+            OperationTimeout = TimeSpan.FromTicks(-1),
+            IdempotencyTokenProvider = static () => "token",
+        };
+        var client = SmithyServiceClient.FromRuntime(
             Service,
             runtime,
-            new() { OperationTimeout = TimeSpan.FromTicks(-1) },
-            static () => new RestJson1Protocol()
+            config,
+            static () => new EmptyProtocolFactory()
         );
-        environment.Dispose();
-        Assert.Same(runtime, environment.Runtime);
-        Assert.Equal(
-            "output",
-            await runtime.InvokeAsync(
-                new SmithyOperationBinding<string, string>(
-                    Service.Id,
-                    new ShapeId("example", "Read"),
-                    new EmptyProtocol()
-                ),
-                "input"
-            )
-        );
+        var read = client.Operation(Read);
+        config.IdempotencyTokenProvider = null;
+        Assert.Equal("token", client.CreateIdempotencyToken());
+        client.Dispose();
+
+        Assert.Same(runtime, client.Runtime);
+        Assert.Equal("output", await read.InvokeAsync("input"));
     }
 
     [Fact]
-    public async Task BindTakesIdsFromTheServiceAndOperationSchemas()
+    public async Task OperationTakesIdsFromTheServiceAndOperationSchemas()
     {
         using var http = new HttpClient(new OkHandler());
-        var operation = Schemas.Operation(
-            new ShapeId("example", "Read"),
-            Schemas.String,
-            Schemas.String
-        );
         Func<string, string> hostPrefix = static input => input;
-        using var environment = SmithyHttpClientEnvironment.FromRuntime(
+        using var client = SmithyServiceClient.FromRuntime(
             Service,
             new SmithyClientRuntime(
                 new HttpClientTransport(http),
@@ -130,16 +122,16 @@ public sealed class SmithyHttpClientEnvironmentTests
             static () => new RestJson1Protocol()
         );
 
-        var binding = environment.Bind(operation, ["smithy.api#httpBearerAuth"], hostPrefix);
+        var read = client.Operation(Read, ["smithy.api#httpBearerAuth"], hostPrefix);
 
-        Assert.Equal(Service.Id, binding.ServiceId);
-        Assert.Equal(operation.Id, binding.OperationId);
-        Assert.Same(operation, binding.Operation);
-        Assert.IsType<EmptyProtocol>(binding.Protocol);
-        Assert.Equal(["smithy.api#httpBearerAuth"], binding.AuthSchemeIds);
-        Assert.Same(hostPrefix, binding.HostPrefix);
-        Assert.Empty(environment.Bind(operation).AuthSchemeIds);
-        Assert.Equal("output", await environment.Runtime.InvokeAsync(binding, "input"));
+        Assert.Equal(Service.Id, read.ServiceId);
+        Assert.Equal(Read.Id, read.OperationId);
+        Assert.Same(Read, read.Operation);
+        Assert.IsType<EmptyProtocol>(read.Protocol);
+        Assert.Equal(["smithy.api#httpBearerAuth"], read.AuthSchemeIds);
+        Assert.Same(hostPrefix, read.HostPrefix);
+        Assert.Empty(client.Operation(Read).AuthSchemeIds);
+        Assert.Equal("output", await read.InvokeAsync("input"));
     }
 
     private sealed class EmptyProtocolFactory : IProtocol, IServiceProtocol

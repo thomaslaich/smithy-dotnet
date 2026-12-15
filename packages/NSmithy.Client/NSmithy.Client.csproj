@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Runtime for NSmithy-generated C# clients: authentication schemes, retries, interceptors, pagination, and endpoint resolution.</Description>
+    <Description>Runtime for NSmithy-generated C# and F# clients: HTTP transport, authentication schemes, retries, interceptors, pagination, and endpoint resolution.</Description>
     <PackageTags>$(PackageTags);client;httpclient;sdk</PackageTags>
   </PropertyGroup>
   <ItemGroup>

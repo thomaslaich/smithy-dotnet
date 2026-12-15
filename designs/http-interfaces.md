@@ -15,7 +15,9 @@ How NSmithy abstracts the HTTP transport layer.
 
 ## Transport Interface
 
-`IHttpTransport` (in `NSmithy.Http`) is the core abstraction:
+`NSmithy.Client` defines `IHttpTransport` and its default implementation,
+`HttpClientTransport`. A transport sends one HTTP attempt. It exchanges the
+message types and `SmithyHttpClientResponseMode` defined in `NSmithy.Http`.
 
 ```csharp
 public interface IHttpTransport
@@ -28,7 +30,7 @@ public interface IHttpTransport
 }
 ```
 
-`HttpClientTransport` is the default implementation, wrapping `System.Net.Http.HttpClient`.
+`HttpClientTransport` wraps `System.Net.Http.HttpClient`.
 
 ## Request and Response
 
@@ -50,9 +52,10 @@ public interface IHttpTransport
 
 `SmithyHttpBody` distinguishes empty, buffered byte, live stream, and framed
 async-enumerable bodies. The client runtime selects buffered or streaming
-response mode from the operation binding. HTTP/2 trailers (e.g. gRPC's `grpc-status`) are
-kept separate from upfront response headers and exposed through `Trailer`. Bindings
-that need the status (e.g. `@httpResponseCode`) read `StatusCode` directly.
+response mode from the serialized request's `ExpectStreamingResponse` flag.
+HTTP/2 trailers such as gRPC's `grpc-status` are separate from upfront response
+headers and exposed through `Trailer`. HTTP bindings such as `@httpResponseCode`
+read `StatusCode` directly.
 
 ## Client Construction
 
@@ -79,16 +82,17 @@ When the caller supplies no `HttpClient`, the client creates one using the
 protocol trait's modeled `http` / `eventStreamHttp` preference and downgrade
 policy. Native gRPC defaults to exact HTTP/2.
 
-`SmithyHttpClientEnvironment` binds the service protocol, resolves configured
+`SmithyServiceClient.Create` selects the service protocol, resolves configured
 auth schemes, wraps the HTTP client in `HttpClientTransport`, and constructs
-`SmithyClientRuntime`. Generated code supplies service defaults. Each public
-constructor only creates the environment and delegates to one private
-constructor, which binds every operation with `environment.Bind(operationSchema,
-authSchemeIds, hostPrefix)` and keeps the environment as the client's only
-execution field. If a bind fails, the private constructor disposes the
-environment before rethrowing. The environment disposes only the HTTP client it
-created, including when its own construction fails; supplied clients and
-runtimes remain caller-owned.
+`SmithyClientRuntime`. `SmithyServiceClient.FromRuntime` uses a caller-supplied
+runtime. The service client disposes only the HTTP client it created, including
+when construction fails.
+
+The generated client creates a `ClientOperation<TInput, TOutput>` per supported
+operation with `serviceClient.Operation(operationSchema, authSchemeIds, hostPrefix)`.
+Each handle holds the service's runtime and its own operation protocol.
+`getForecast.InvokeAsync(input, cancellationToken)` uses both for the entire
+call, including retries.
 
 The protocol owns serialization and wire rules. The runtime owns endpoint
 resolution, authentication, retries, interceptors, and transport invocation. It
@@ -143,7 +147,7 @@ Smithy HTTP traits.
 
 ## Protocol Layering
 
-`NSmithy.Http` defines neutral HTTP messages, transport, and schema-bound
+`NSmithy.Http` defines neutral HTTP messages and schema-bound
 protocol interfaces. Concrete protocol packages interpret Smithy traits; the
 transport does not.
 
@@ -194,11 +198,8 @@ stages unless measurement shows that a service-bound layer has no meaningful
 shared state. `IOperationProtocol<TInput, TOutput>` combines the two operation
 interfaces for implementation convenience; runtimes depend on their own half.
 
-Despite their broad names, these interfaces, `SmithyOperationBinding`, and
-`SmithyClientRuntime` describe HTTP exchanges. gRPC fits because it uses HTTP/2.
-Durable broker consumption needs its own execution model. HTTP-specific names
-such as `IHttpProtocol` or `SmithyHttpClientRuntime` would make that boundary more
-explicit, but a public rename is deferred to a planned breaking release.
+The protocol interfaces, `ClientOperation`, and `SmithyClientRuntime` describe
+HTTP exchanges. Durable broker consumption needs its own execution model.
 
 ## gRPC
 

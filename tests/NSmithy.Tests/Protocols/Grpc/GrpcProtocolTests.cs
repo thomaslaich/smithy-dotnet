@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using NSmithy.Client;
 using NSmithy.Codecs.Proto;
 using NSmithy.Core.Serde;
 using NSmithy.Http;

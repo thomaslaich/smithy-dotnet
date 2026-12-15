@@ -170,7 +170,7 @@ maps via `GrpcProtocol.ForService(...)`. `GetBook`, `ListBooks` (with the
 `DeleteBook` all work, exercising string enums, sparse maps with nulls, intEnum,
 fixed64, and Timestamp.
 
-One HTTP detail mattered: `HttpClientTransport` now sets the request
+`NSmithy.Client.HttpClientTransport` sets the request
 `Version`/`VersionPolicy` from the `HttpClient` defaults — otherwise a new
 `HttpRequestMessage` defaults to HTTP/1.1 and silently downgrades the gRPC call.
 

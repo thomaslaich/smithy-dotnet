@@ -21,7 +21,7 @@ public sealed class SmithyEndpointResolutionTests
             ))
         );
 
-        await runtime.InvokeAsync(Binding(), "input");
+        await Operation(runtime).InvokeAsync("input");
 
         Assert.Equal("https://getforecast.example.com/input", transport.Request!.RequestUri);
     }
@@ -35,12 +35,15 @@ public sealed class SmithyEndpointResolutionTests
             endpoint: new Uri("https://api.example.com/base")
         );
 
-        await runtime.InvokeAsync(
-            Binding(hostPrefix: input =>
-                SmithyHostPrefix.Expand("{account}.data.", new SmithyHostLabel("account", input))
-            ),
-            "tenant"
-        );
+        await Operation(
+                runtime,
+                hostPrefix: input =>
+                    SmithyHostPrefix.Expand(
+                        "{account}.data.",
+                        new SmithyHostLabel("account", input)
+                    )
+            )
+            .InvokeAsync("tenant");
 
         Assert.Equal(
             "https://tenant.data.api.example.com/base/tenant",
@@ -58,12 +61,12 @@ public sealed class SmithyEndpointResolutionTests
             disableHostPrefixInjection: true
         );
 
-        await runtime.InvokeAsync(
-            Binding(hostPrefix: input =>
-                SmithyHostPrefix.Expand("{account}.", new SmithyHostLabel("account", input))
-            ),
-            "tenant"
-        );
+        await Operation(
+                runtime,
+                hostPrefix: input =>
+                    SmithyHostPrefix.Expand("{account}.", new SmithyHostLabel("account", input))
+            )
+            .InvokeAsync("tenant");
 
         Assert.Equal("https://api.example.com/tenant", transport.Request!.RequestUri);
     }
@@ -72,10 +75,11 @@ public sealed class SmithyEndpointResolutionTests
     public async Task DefaultUserAgentDoesNotOverwriteModeledHeader()
     {
         var defaultTransport = new RecordingTransport();
-        await new SmithyClientRuntime(
+        var defaultRuntime = new SmithyClientRuntime(
             defaultTransport,
             endpoint: new Uri("https://api.example.com")
-        ).InvokeAsync(Binding(), "input");
+        );
+        await Operation(defaultRuntime).InvokeAsync("input");
 
         Assert.StartsWith(
             "NSmithy.Client/",
@@ -84,11 +88,12 @@ public sealed class SmithyEndpointResolutionTests
         );
 
         var modeledTransport = new RecordingTransport();
-        await new SmithyClientRuntime(
+        var modeledRuntime = new SmithyClientRuntime(
             modeledTransport,
             endpoint: new Uri("https://api.example.com"),
             userAgent: "configured/2.0"
-        ).InvokeAsync(Binding(modeledUserAgent: "modeled/1.0"), "input");
+        );
+        await Operation(modeledRuntime, modeledUserAgent: "modeled/1.0").InvokeAsync("input");
 
         Assert.Equal(["modeled/1.0"], modeledTransport.Request!.Headers["User-Agent"]);
     }
@@ -108,7 +113,7 @@ public sealed class SmithyEndpointResolutionTests
             })
         );
 
-        await runtime.InvokeAsync(Binding(), "input");
+        await Operation(runtime).InvokeAsync("input");
 
         Assert.NotNull(seen);
         Assert.Equal(ShapeId.Parse("example.weather#Weather"), seen!.ServiceId);
@@ -133,7 +138,7 @@ public sealed class SmithyEndpointResolutionTests
         );
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runtime.InvokeAsync(Binding(), "input")
+            Operation(runtime).InvokeAsync("input")
         );
 
         Assert.Same(error, Assert.Single(observed));
@@ -154,7 +159,7 @@ public sealed class SmithyEndpointResolutionTests
             ))
         );
 
-        await runtime.InvokeAsync(Binding(), "input");
+        await Operation(runtime).InvokeAsync("input");
 
         Assert.Equal(["route-1"], transport.Request!.Headers["x-endpoint-key"]);
     }
@@ -172,7 +177,7 @@ public sealed class SmithyEndpointResolutionTests
             ))
         );
 
-        await runtime.InvokeAsync(Binding(), "input");
+        await Operation(runtime).InvokeAsync("input");
 
         Assert.Equal([new Uri("https://resolved.example.com")], endpoints);
     }
@@ -191,7 +196,7 @@ public sealed class SmithyEndpointResolutionTests
             }
         );
 
-        await runtime.InvokeAsync(Binding(authSchemeIds: ["scheme#a"]), "input");
+        await Operation(runtime, authSchemeIds: ["scheme#a"]).InvokeAsync("input");
 
         Assert.NotNull(snapshot);
         Assert.Equal(ShapeId.Parse("example.weather#Weather"), snapshot!.ServiceId);
@@ -217,7 +222,7 @@ public sealed class SmithyEndpointResolutionTests
             }
         );
 
-        await runtime.InvokeAsync(Binding(authSchemeIds: ["scheme#a", "scheme#b"]), "input");
+        await Operation(runtime, authSchemeIds: ["scheme#a", "scheme#b"]).InvokeAsync("input");
 
         Assert.Equal(["b"], transport.Request!.Headers["x-auth"]);
     }
@@ -235,7 +240,7 @@ public sealed class SmithyEndpointResolutionTests
             }
         );
 
-        await runtime.InvokeAsync(Binding(authSchemeIds: ["scheme#a"]), "input");
+        await Operation(runtime, authSchemeIds: ["scheme#a"]).InvokeAsync("input");
 
         Assert.Equal(["a"], transport.Request!.Headers["x-auth"]);
     }
@@ -253,7 +258,7 @@ public sealed class SmithyEndpointResolutionTests
             }
         );
 
-        await runtime.InvokeAsync(Binding(authSchemeIds: []), "input");
+        await Operation(runtime, authSchemeIds: []).InvokeAsync("input");
 
         Assert.False(transport.Request!.Headers.ContainsKey("x-auth"));
     }
@@ -272,17 +277,19 @@ public sealed class SmithyEndpointResolutionTests
             }
         );
 
-        await runtime.InvokeAsync(Binding(authSchemeIds: ["scheme#a"]), "input");
+        await Operation(runtime, authSchemeIds: ["scheme#a"]).InvokeAsync("input");
 
         Assert.Equal(["user:signing", "auth:signing", "user:transmit"], order);
     }
 
-    private static SmithyOperationBinding<string, string> Binding(
+    private static ClientOperation<string, string> Operation(
+        SmithyClientRuntime runtime,
         IReadOnlyList<string>? authSchemeIds = null,
         Func<string, string>? hostPrefix = null,
         string? modeledUserAgent = null
     ) =>
         new(
+            runtime,
             ShapeId.Parse("example.weather#Weather"),
             ShapeId.Parse("example.weather#GetForecast"),
             new TextProtocol(modeledUserAgent),

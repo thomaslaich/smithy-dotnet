@@ -185,26 +185,36 @@ type KitchenClientConfig =
 /// A kitchen that takes orders.
 /// </summary>
 [<Sealed>]
-type KitchenClient
-    private (parts: global.NSmithy.Client.SmithyHttpClientEnvironment * global.NSmithy.Client.SmithyClientConfig) =
+type KitchenClient private (serviceClient: global.NSmithy.Client.SmithyServiceClient) =
     static let modeledAuthSchemes: global.System.Collections.Generic.IReadOnlyList<string> =
         global.System.Array.Empty<string>()
 
-    let environment, config = parts
-
-    let idempotencyToken =
-        match global.Microsoft.FSharp.Core.Option.ofObj config.IdempotencyTokenProvider with
-        | Some provider -> fun () -> provider.Invoke()
-        | None -> fun () -> global.System.Guid.NewGuid().ToString()
-
-    let bindings =
+    let operationGetOrder =
         try
-            {| GetOrder = environment.Bind(global.Example.Kitchen.Schemas.GetOrderSchema.Schema)
-               ListOrders = environment.Bind(global.Example.Kitchen.Schemas.ListOrdersSchema.Schema)
-               Ping = environment.Bind(global.Example.Kitchen.Schemas.PingSchema.Schema)
-               PlaceOrder = environment.Bind(global.Example.Kitchen.Schemas.PlaceOrderSchema.Schema) |}
+            serviceClient.Operation(global.Example.Kitchen.Schemas.GetOrderSchema.Schema)
         with _ ->
-            environment.Dispose()
+            serviceClient.Dispose()
+            reraise ()
+
+    let operationListOrders =
+        try
+            serviceClient.Operation(global.Example.Kitchen.Schemas.ListOrdersSchema.Schema)
+        with _ ->
+            serviceClient.Dispose()
+            reraise ()
+
+    let operationPing =
+        try
+            serviceClient.Operation(global.Example.Kitchen.Schemas.PingSchema.Schema)
+        with _ ->
+            serviceClient.Dispose()
+            reraise ()
+
+    let operationPlaceOrder =
+        try
+            serviceClient.Operation(global.Example.Kitchen.Schemas.PlaceOrderSchema.Schema)
+        with _ ->
+            serviceClient.Dispose()
             reraise ()
 
     /// <summary>A client that sends requests to <c>endpoint</c>.</summary>
@@ -222,19 +232,16 @@ type KitchenClient
     new(runtime: global.NSmithy.Client.SmithyClientRuntime, ?config: KitchenClientConfig) =
         new KitchenClient(KitchenClient.WithRuntime(runtime, config))
 
-    static member private Owned
-        (config: KitchenClientConfig)
-        : global.NSmithy.Client.SmithyHttpClientEnvironment * global.NSmithy.Client.SmithyClientConfig =
+    static member private Owned(config: KitchenClientConfig) : global.NSmithy.Client.SmithyServiceClient =
         global.System.ArgumentNullException.ThrowIfNull(config)
 
-        global.NSmithy.Client.SmithyHttpClientEnvironment.Create(
+        global.NSmithy.Client.SmithyServiceClient.Create(
             global.Example.Kitchen.Schemas.KitchenSchema.Schema,
             config,
             global.System.Func<global.NSmithy.Http.IProtocol>(fun () ->
                 global.NSmithy.Protocols.RestJson.RestJson1Protocol() :> global.NSmithy.Http.IProtocol),
             modeledAuthSchemes
-        ),
-        config :> global.NSmithy.Client.SmithyClientConfig
+        )
 
     static member private WithEndpoint
         (endpoint: global.System.Uri, config: KitchenClientConfig option)
@@ -251,36 +258,34 @@ type KitchenClient
 
     static member private WithHttpClient
         (httpClient: global.System.Net.Http.HttpClient, config: KitchenClientConfig option)
-        : global.NSmithy.Client.SmithyHttpClientEnvironment * global.NSmithy.Client.SmithyClientConfig =
+        : global.NSmithy.Client.SmithyServiceClient =
         global.System.ArgumentNullException.ThrowIfNull(httpClient)
 
         let config =
             global.Microsoft.FSharp.Core.Option.defaultWith (fun () -> KitchenClientConfig()) config
 
-        global.NSmithy.Client.SmithyHttpClientEnvironment.Create(
+        global.NSmithy.Client.SmithyServiceClient.Create(
             global.Example.Kitchen.Schemas.KitchenSchema.Schema,
             config,
             global.System.Func<global.NSmithy.Http.IProtocol>(fun () ->
                 global.NSmithy.Protocols.RestJson.RestJson1Protocol() :> global.NSmithy.Http.IProtocol),
             modeledAuthSchemes,
             httpClient = httpClient
-        ),
-        config :> global.NSmithy.Client.SmithyClientConfig
+        )
 
     static member private WithRuntime
         (runtime: global.NSmithy.Client.SmithyClientRuntime, config: KitchenClientConfig option)
-        : global.NSmithy.Client.SmithyHttpClientEnvironment * global.NSmithy.Client.SmithyClientConfig =
+        : global.NSmithy.Client.SmithyServiceClient =
         let config =
             global.Microsoft.FSharp.Core.Option.defaultWith (fun () -> KitchenClientConfig()) config
 
-        global.NSmithy.Client.SmithyHttpClientEnvironment.FromRuntime(
+        global.NSmithy.Client.SmithyServiceClient.FromRuntime(
             global.Example.Kitchen.Schemas.KitchenSchema.Schema,
             runtime,
             config,
             global.System.Func<global.NSmithy.Http.IProtocol>(fun () ->
                 global.NSmithy.Protocols.RestJson.RestJson1Protocol() :> global.NSmithy.Http.IProtocol)
-        ),
-        config :> global.NSmithy.Client.SmithyClientConfig
+        )
 
     member _.GetOrderAsync
         (input: global.Example.Kitchen.GetOrderInput, ?cancellationToken: global.System.Threading.CancellationToken)
@@ -296,8 +301,7 @@ type KitchenClient
         task {
             try
                 let! output =
-                    environment.Runtime.InvokeAsync(
-                        bindings.GetOrder,
+                    operationGetOrder.InvokeAsync(
                         input,
                         global.Microsoft.FSharp.Core.Operators.defaultArg
                             cancellationToken
@@ -329,8 +333,7 @@ type KitchenClient
         task {
             try
                 let! output =
-                    environment.Runtime.InvokeAsync(
-                        bindings.ListOrders,
+                    operationListOrders.InvokeAsync(
                         input,
                         global.Microsoft.FSharp.Core.Operators.defaultArg
                             cancellationToken
@@ -463,8 +466,7 @@ type KitchenClient
         task {
             try
                 let! output =
-                    environment.Runtime.InvokeAsync(
-                        bindings.Ping,
+                    operationPing.InvokeAsync(
                         input,
                         global.Microsoft.FSharp.Core.Operators.defaultArg
                             cancellationToken
@@ -506,13 +508,12 @@ type KitchenClient
                 Token =
                     (match input.Token with
                      | Some _ as token -> token
-                     | None -> Some(idempotencyToken ())) }
+                     | None -> Some(serviceClient.CreateIdempotencyToken())) }
 
         task {
             try
                 let! output =
-                    environment.Runtime.InvokeAsync(
-                        bindings.PlaceOrder,
+                    operationPlaceOrder.InvokeAsync(
                         input,
                         global.Microsoft.FSharp.Core.Operators.defaultArg
                             cancellationToken
@@ -527,10 +528,10 @@ type KitchenClient
                     )
         }
 
-    member _.Dispose() = environment.Dispose()
+    member _.Dispose() = serviceClient.Dispose()
 
     interface IKitchenClient with
-        member _.Dispose() = environment.Dispose()
+        member _.Dispose() = serviceClient.Dispose()
 
         member this.GetOrderAsync(input, ?cancellationToken) =
             this.GetOrderAsync(input, ?cancellationToken = cancellationToken)

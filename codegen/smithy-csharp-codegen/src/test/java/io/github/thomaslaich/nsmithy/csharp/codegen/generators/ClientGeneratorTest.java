@@ -128,21 +128,20 @@ final class ClientGeneratorTest {
     assertTrue(
         generated.contains(
             "private readonly"
-                + " SmithyOperationBinding<global::Example.Example.Streaming.WatchInput,"
-                + " global::Example.Example.Streaming.WatchOutput> WatchBinding;"));
-    assertTrue(generated.contains("environment.Runtime.InvokeAsync(WatchBinding"), generated);
+                + " ClientOperation<global::Example.Example.Streaming.WatchInput,"
+                + " global::Example.Example.Streaming.WatchOutput> WatchOperation;"));
+    assertTrue(generated.contains("WatchOperation.InvokeAsync("), generated);
     assertFalse(generated.contains("SmithyEventStreamOperationInvoker"), generated);
   }
 
   @Test
-  void outputOperationsReturnRuntimeTaskDirectly() throws Exception {
+  void outputOperationsReturnHandleTaskDirectly() throws Exception {
     String generated = renderClient();
 
     assertTrue(
-        generated.contains(
-            "return environment.Runtime.InvokeAsync(WatchBinding, input, cancellationToken);"),
+        generated.contains("return WatchOperation.InvokeAsync(input, cancellationToken);"),
         generated);
-    assertFalse(generated.contains("return await environment.Runtime.InvokeAsync"), generated);
+    assertFalse(generated.contains("return await WatchOperation.InvokeAsync"), generated);
   }
 
   private static final String REST_PROTOCOL_TRAITS =
@@ -327,20 +326,20 @@ final class ClientGeneratorTest {
     assertTrue(
         generated.contains(
             "private readonly"
-                + " SmithyOperationBinding<global::Example.Example.Reststreaming.WatchInput,"
-                + " global::Example.Example.Reststreaming.WatchOutput> WatchBinding;"),
+                + " ClientOperation<global::Example.Example.Reststreaming.WatchInput,"
+                + " global::Example.Example.Reststreaming.WatchOutput> WatchOperation;"),
         generated);
     assertTrue(
         generated.contains(
-            "this.WatchBinding ="
-                + " environment.Bind(global::Example.Example.Reststreaming.Schemas.WatchSchema.Schema"),
+            "this.WatchOperation ="
+                + " serviceClient.Operation(global::Example.Example.Reststreaming.Schemas.WatchSchema.Schema"),
         generated);
-    assertTrue(generated.contains("environment.Runtime.InvokeAsync(WatchBinding"), generated);
+    assertTrue(generated.contains("WatchOperation.InvokeAsync("), generated);
     assertFalse(generated.contains("Event-stream operations are not supported"), generated);
   }
 
   @Test
-  void operationBindingsExpandModeledHostLabels() throws Exception {
+  void operationHandlesExpandModeledHostLabels() throws Exception {
     String generated =
         renderClient(
             REST_PROTOCOL_TRAITS,
@@ -386,7 +385,7 @@ final class ClientGeneratorTest {
             "new SmithyHttpVersionPreference(HttpVersion.Version20," + " allowDowngrade: true));"),
         generated);
     assertTrue(
-        generated.indexOf("SmithyHttpClientEnvironment.ConfigureHttpClient(client,")
+        generated.indexOf("SmithyServiceClient.ConfigureHttpClient(client,")
             < generated.indexOf("configureClient?.Invoke(client);"),
         generated);
   }
@@ -409,7 +408,7 @@ final class ClientGeneratorTest {
   }
 
   @Test
-  void operationBindingsCarryEffectiveAuthSchemes() throws Exception {
+  void operationHandlesCarryEffectiveAuthSchemes() throws Exception {
     String generated =
         renderClient(REST_PROTOCOL_TRAITS, AUTH_MODEL, "example.auth#Secured", "Example.Auth");
 
@@ -422,14 +421,14 @@ final class ClientGeneratorTest {
     assertTrue(
         containsIgnoringWhitespace(
             generated,
-            "environment.Bind(global::Example.Example.Auth.Schemas.ReadThingSchema.Schema,"
+            "serviceClient.Operation(global::Example.Example.Auth.Schemas.ReadThingSchema.Schema,"
                 + " new string[] { \"smithy.api#httpBearerAuth\" });"),
         generated);
     // AdminThing's @auth trait overrides the service default.
     assertTrue(
         containsIgnoringWhitespace(
             generated,
-            "environment.Bind(global::Example.Example.Auth.Schemas.AdminThingSchema.Schema,"
+            "serviceClient.Operation(global::Example.Example.Auth.Schemas.AdminThingSchema.Schema,"
                 + " new string[] { \"smithy.api#httpApiKeyAuth\" });"),
         generated);
   }
@@ -612,20 +611,19 @@ final class ClientGeneratorTest {
   }
 
   @Test
-  void publicConstructorsDelegateToOnePrivateBindingConstructor() throws Exception {
+  void publicConstructorsDelegateToOnePrivateConstructor() throws Exception {
     String generated = renderClient();
 
-    // Operations are bound once, in the private constructor; the public ones only create the
-    // environment.
-    int bindings = generated.split("Binding;", -1).length - 1;
-    assertTrue(bindings > 0, generated);
-    assertEquals(bindings, generated.split("= environment\\.Bind\\(", -1).length - 1, generated);
-    assertEquals(1, generated.split("environment\\.Dispose\\(\\);\\s*throw;", -1).length - 1);
+    int handles = generated.split("Operation;", -1).length - 1;
+    assertTrue(handles > 0, generated);
+    assertEquals(handles + 1, generated.split("private readonly ", -1).length - 1, generated);
+    assertEquals(
+        handles, generated.split("= serviceClient\\.Operation\\(", -1).length - 1, generated);
+    assertEquals(1, generated.split("serviceClient\\.Dispose\\(\\);\\s*throw;", -1).length - 1);
     assertTrue(
-        generated.contains(
-            "private StreamingServiceClient(SmithyHttpClientEnvironment environment)"),
+        generated.contains("private StreamingServiceClient(SmithyServiceClient serviceClient)"),
         generated);
-    assertTrue(generated.contains(": this(CreateEnvironment(config, null))"), generated);
+    assertTrue(generated.contains(": this(CreateServiceClient(config, null))"), generated);
     assertFalse(generated.contains("SmithyClientRuntime runtime;"), generated);
   }
 

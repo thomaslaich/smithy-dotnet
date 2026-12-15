@@ -365,10 +365,10 @@ the error exceptions the runtime raises and maps them to cases through the
 union's `FromException`, so a client of an operation another project owns uses
 that project's cases even when its own model declares others. Every other
 failure stays an exception, including a modeled error the operation does not
-declare. The client binds each operation to the service's default
-protocol when it is constructed and calls `SmithyClientRuntime`, so transport,
-retries, auth, and serialization are the C# client's. It fills in a missing
-`@idempotencyToken` member and expands `@endpoint` host prefixes. Paginators
+declare. The client creates a `ClientOperation` per supported operation through
+`SmithyServiceClient` at construction. It invokes each handle directly and
+shares transport, retries, auth, and serialization with the C# client. It fills
+in a missing `@idempotencyToken` member and expands `@endpoint` host prefixes. Paginators
 are extension members of `I{Service}Client`, so every implementation of the
 interface has them. F# cannot write an async iterator, so the pages paginator
 passes the call and the token accessors to `SmithyPaginator.PagesAsync`, and the
@@ -456,8 +456,9 @@ segments capitalised to PascalCase).
 Generated code depends on .NET packages published to NuGet:
 
 - `NSmithy.Core` — `Schema`, `ShapeId`, `Trait`, codec interfaces
-- `NSmithy.Http` — `IHttpTransport`, `SmithyHttpRequest`, `SmithyHttpClientResponse`
-- `NSmithy.Client` — `SmithyClientRuntime`, `IClientInterceptor`
+- `NSmithy.Http` — `SmithyHttpRequest`, `SmithyHttpClientResponse`
+- `NSmithy.Client` — `SmithyServiceClient`, `ClientOperation`, `SmithyClientRuntime`,
+  `IClientInterceptor`, `IHttpTransport`, `HttpClientTransport`
 - `NSmithy.Server` / `NSmithy.Server.AspNetCore` — host-neutral operation
   catalogs and server framework
 - `NSmithy.Server.Mcp` — MCP tools and prompts projected from generated service

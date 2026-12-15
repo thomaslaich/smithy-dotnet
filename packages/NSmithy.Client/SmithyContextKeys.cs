@@ -13,7 +13,7 @@ public static class SmithyContextKeys
 
     public static ContextKey<ShapeId> OperationId { get; } = new("smithy.operationId");
 
-    /// <summary>The operation's schema, with its traits, when the binding has one.</summary>
+    /// <summary>The operation's schema, with its traits, when the handle has one.</summary>
     public static ContextKey<IOperationSchema> Operation { get; } = new("smithy.operation");
 
     public static ContextKey<Uri> Endpoint { get; } = new("smithy.endpoint");
