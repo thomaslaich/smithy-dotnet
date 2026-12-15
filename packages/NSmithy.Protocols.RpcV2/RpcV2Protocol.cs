@@ -2,7 +2,6 @@ using System.Net;
 using System.Runtime.CompilerServices;
 using NSmithy.Core;
 using NSmithy.Core.Serde;
-using NSmithy.Core.Validation;
 using NSmithy.EventStream;
 using NSmithy.Http;
 
@@ -77,11 +76,11 @@ public abstract class RpcV2Protocol : IProtocol
     {
         public IClientOperationProtocol<TInput, TOutput> ForClientOperation<TInput, TOutput>(
             OperationSchema<TInput, TOutput> operation
-        ) => CreateOperation(operation, isServer: false);
+        ) => CreateOperation(operation);
 
         public IServerOperationProtocol<TInput, TOutput> ForServerOperation<TInput, TOutput>(
             OperationSchema<TInput, TOutput> operation
-        ) => CreateOperation(operation, isServer: true);
+        ) => CreateOperation(operation);
 
         public ServerRouting GetServerRouting(IReadOnlyList<IOperationSchema> operations)
         {
@@ -97,17 +96,10 @@ public abstract class RpcV2Protocol : IProtocol
         }
 
         private OperationProtocol<TInput, TOutput> CreateOperation<TInput, TOutput>(
-            OperationSchema<TInput, TOutput> operation,
-            bool isServer
+            OperationSchema<TInput, TOutput> operation
         )
         {
             ArgumentNullException.ThrowIfNull(operation);
-
-            // Decided once here rather than per shape: an event stream changes how the body is
-            // framed, not what the operation's input structure has to satisfy. The events
-            // themselves are not covered, since the validator skips the event-stream member and
-            // rejecting one mid-stream needs a way to report it after the response has begun.
-            var inputValidator = isServer ? SmithyValidator.FromSchema(operation.Input) : null;
 
             // Each direction is chosen independently; the four call shapes are their cross product.
             var request = protocol.CompileRequest(operation.Input);
@@ -119,8 +111,7 @@ public abstract class RpcV2Protocol : IProtocol
                 operation,
                 request,
                 response,
-                SmithyRequestModifiers.Compile(operation),
-                inputValidator
+                SmithyRequestModifiers.Compile(operation)
             );
         }
     }
@@ -378,8 +369,7 @@ public abstract class RpcV2Protocol : IProtocol
         OperationSchema<TInput, TOutput> operation,
         RequestStrategy<TInput> request,
         ResponseStrategy<TOutput> response,
-        Action<SmithyHttpRequest>? requestTransform,
-        ISmithyValidator<TInput>? inputValidator
+        Action<SmithyHttpRequest>? requestTransform
     ) : IOperationProtocol<TInput, TOutput>
     {
         // The RPC v2 path is service-derived; the protocol owns this wire detail.
@@ -404,8 +394,6 @@ public abstract class RpcV2Protocol : IProtocol
                 service.HasTrait(AwsQueryCompatibleTrait)
             )
         );
-
-        public ISmithyValidator<TInput>? InputValidator { get; } = inputValidator;
 
         public SmithyHttpRequest SerializeRequest(
             TInput input,

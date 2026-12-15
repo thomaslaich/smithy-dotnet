@@ -33,7 +33,6 @@ public sealed class RestJson1ProtocolTests
 
         Assert.False(client is IServerOperationProtocol<TIn, TOut>);
         Assert.False(server is IClientOperationProtocol<TIn, TOut>);
-        Assert.NotNull(server.InputValidator);
     }
 
     // A required member bound to a header or query string never reaches the body codec, and a

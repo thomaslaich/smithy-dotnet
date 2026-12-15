@@ -1,5 +1,4 @@
 using NSmithy.Core.Serde;
-using NSmithy.Core.Validation;
 using NSmithy.Http;
 
 namespace NSmithy.Protocols.Rest;
@@ -83,8 +82,7 @@ public sealed class RestServiceProtocol : IServiceProtocol
                 // status code, so a single compiled writer covers them all. Compiled eagerly with
                 // the rest of the operation: this is the validation-failure path, which for many
                 // services is ordinary traffic.
-                errorWriter?.CompileSerializer(MalformedRequestSchema.Schema),
-                SmithyValidator.FromSchema(operation.Input)
+                errorWriter?.CompileSerializer(MalformedRequestSchema.Schema)
             )
         );
     }
@@ -143,8 +141,7 @@ public sealed class RestServiceProtocol : IServiceProtocol
     private sealed class ServerSide<TInput, TOutput>(
         RestBodyFormat format,
         ModeledErrorSerializer errors,
-        RestErrorSerializer<MalformedRequestException>? malformedRequestSerializer,
-        ISmithyValidator<TInput>? inputValidator
+        RestErrorSerializer<MalformedRequestException>? malformedRequestSerializer
     ) : IRestOperationPlanVisitor<TInput, TOutput, IServerOperationProtocol<TInput, TOutput>>
     {
         public IServerOperationProtocol<TInput, TOutput> Visit<TInputBuilder, TOutputBuilder>(
@@ -154,8 +151,7 @@ public sealed class RestServiceProtocol : IServiceProtocol
                 plan,
                 format,
                 errors,
-                malformedRequestSerializer,
-                inputValidator
+                malformedRequestSerializer
             );
     }
 }

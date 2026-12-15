@@ -4,7 +4,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using NSmithy.Core;
 using NSmithy.Core.Serde;
-using NSmithy.Core.Validation;
 using NSmithy.Http;
 using NSmithy.Protocols.Grpc;
 using NSmithy.Protocols.Rest;
@@ -198,8 +197,6 @@ public sealed class ServerRoutingTests
         IServerOperationProtocol<TInput, TOutput> inner
     ) : IServerOperationProtocol<TInput, TOutput>
     {
-        public ISmithyValidator<TInput>? InputValidator => inner.InputValidator;
-
         public bool StreamsRequestBody => true;
 
         public ValueTask<TInput> DeserializeRequestAsync(

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Primitives;
+using NSmithy.Core.Validation;
 using NSmithy.Http;
 using NSmithy.Server;
 
@@ -27,6 +28,7 @@ public static class SmithyAspNetCoreHost
         SmithyServerRuntime runtime,
         HttpContext httpContext,
         IServerOperationProtocol<TInput, TOutput> protocol,
+        ISmithyValidator<TInput>? validator,
         Func<TInput, CancellationToken, Task<TOutput>> handler,
         bool streamRequestBody = false,
         CancellationToken cancellationToken = default
@@ -42,7 +44,7 @@ public static class SmithyAspNetCoreHost
         var request = await ToSmithyRequestAsync(httpContext, streamRequestBody, cancellationToken)
             .ConfigureAwait(false);
         var response = await runtime
-            .DispatchAsync(protocol, request, handler, cancellationToken)
+            .DispatchAsync(protocol, validator, request, handler, cancellationToken)
             .ConfigureAwait(false);
         using (response)
         {

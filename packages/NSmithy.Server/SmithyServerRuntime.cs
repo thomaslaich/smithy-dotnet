@@ -20,12 +20,13 @@ public sealed class SmithyServerRuntime
     public static SmithyServerRuntime Default { get; } = new();
 
     /// <summary>
-    /// Dispatches an operation: deserialize, invoke, serialize — with the operation's modeled
+    /// Dispatches an operation: deserialize, validate, invoke, serialize — with the operation's modeled
     /// errors caught once, for every protocol. An unmodeled exception rethrows (surfaced as a 500
     /// by the host).
     /// </summary>
     public async Task<SmithyHttpServerResponse> DispatchAsync<TInput, TOutput>(
         IServerOperationProtocol<TInput, TOutput> protocol,
+        ISmithyValidator<TInput>? validator,
         SmithyHttpRequest request,
         Func<TInput, CancellationToken, Task<TOutput>> handler,
         CancellationToken cancellationToken = default
@@ -59,7 +60,7 @@ public sealed class SmithyServerRuntime
             return SerializeRequestFailure(protocol, exception);
         }
 
-        if (Validate(protocol.InputValidator, input) is { } invalid)
+        if (Validate(validator, input) is { } invalid)
         {
             return SerializeRequestFailure(protocol, invalid);
         }

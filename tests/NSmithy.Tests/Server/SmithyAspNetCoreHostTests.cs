@@ -1,6 +1,7 @@
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using NSmithy.Core.Validation;
 using NSmithy.Http;
 using NSmithy.Protocols.RestJson;
 using NSmithy.Server;
@@ -85,6 +86,7 @@ public sealed class SmithyAspNetCoreHostTests
             SmithyServerRuntime.Default,
             httpContext,
             protocol,
+            SmithyValidator.FromSchema(CreateUserSchema.Schema.Input),
             (input, _) => Task.FromResult(new CreateUserOutput(input.Name))
         );
 

@@ -27,6 +27,14 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **Server input validation (breaking).** `ServerOperation<TInput, TOutput>` shares one validator
+  across HTTP bindings and decoded invocations. Removed
+  `IServerOperationProtocol<TInput, TOutput>.InputValidator`. Direct callers of
+  `SmithyServerRuntime.DispatchAsync<TInput, TOutput>` and
+  `SmithyAspNetCoreHost.DispatchAsync<TInput, TOutput>` must pass an
+  `ISmithyValidator<TInput>?` after the protocol. Compile it once with
+  `SmithyValidator.FromSchema(operation.Input)`, which returns null for unconstrained inputs.
+
 - **REST protocols are a dialect plus separate client and server operations.** restJson1,
   simpleRestJson and restXml each define a `RestDialect`, and `RestServiceProtocol` hands out a
   client operation and a server operation that each compile only what their side uses, with their
