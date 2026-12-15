@@ -1,7 +1,7 @@
 /*
  * Renders the generated C# service client and client interface.
- * Protocol-specific wire behavior lives behind IServiceProtocol and the bound operation protocols;
- * this generator wires those protocols into idiomatic client methods and constructors.
+ * The client creates a handle for each supported operation and invokes it directly.
+ * Operation protocols own the wire behavior.
  */
 package io.github.thomaslaich.nsmithy.csharp.codegen.generators;
 
@@ -386,7 +386,7 @@ public final class ClientGenerator implements Runnable {
                 defaultProtocol,
                 ProtocolSupport.hasEventStreamOperations(model, service)));
     String serviceSchema = SchemaGenerator.serviceSchemaAccessor(writer, context, service);
-    boolean needsServiceClient = operations.stream().anyMatch(this::canBindOperation);
+    boolean needsServiceClient = operations.stream().anyMatch(this::canInvoke);
     writer.pushState();
     try {
       writer.putContext("client", typeName);
@@ -451,7 +451,7 @@ public final class ClientGenerator implements Runnable {
       writer.write("private readonly $T serviceClient;", RuntimeTypes.SMITHY_SERVICE_CLIENT);
     }
     for (OperationShape op : operations) {
-      if (canBindOperation(op)) {
+      if (canInvoke(op)) {
         writer.write(
             "private readonly $T<$L, $L> $LOperation;",
             RuntimeTypes.CLIENT_OPERATION,
@@ -502,7 +502,7 @@ public final class ClientGenerator implements Runnable {
       writer.write("");
 
       if (!needsServiceClient) {
-        // No operation can be bound, so there is no service client to create.
+        // Without supported operations, the constructors only validate their arguments.
         writer.write(
             """
             public ${client:L}(${client:L}Config config)
@@ -750,7 +750,7 @@ public final class ClientGenerator implements Runnable {
 
   private void writeOperationHandles(List<OperationShape> operations) {
     for (OperationShape op : operations) {
-      if (!canBindOperation(op)) {
+      if (!canInvoke(op)) {
         continue;
       }
       List<String> arguments = new ArrayList<>();
@@ -826,7 +826,7 @@ public final class ClientGenerator implements Runnable {
     writer.pushState();
     try {
       writer.putContext("signature", operationSignature(writer, context, op));
-      if (!canBindOperation(op)) {
+      if (!canInvoke(op)) {
         writer.putContext("notSupportedException", RuntimeTypes.NOT_SUPPORTED_EXCEPTION);
         writer.write(
             """
@@ -1005,7 +1005,7 @@ public final class ClientGenerator implements Runnable {
     return docs;
   }
 
-  private boolean canBindOperation(OperationShape op) {
+  private boolean canInvoke(OperationShape op) {
     if (!ShapeSupport.isEventStreamOperation(context.model(), op)) {
       return true;
     }

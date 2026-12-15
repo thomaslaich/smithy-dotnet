@@ -228,7 +228,7 @@ final class ClientGenerator {
   }
 
   private void writeHandles(FSharpWriter writer, List<OperationShape> operations) {
-    for (OperationShape operation : operations.stream().filter(this::canBind).toList()) {
+    for (OperationShape operation : operations.stream().filter(this::canInvoke).toList()) {
       String operationSchema =
           FSharpSymbolProvider.render(symbols.schemaSymbol(operation)) + ".Schema";
       List<String> arguments = new ArrayList<>();
@@ -324,7 +324,7 @@ final class ClientGenerator {
     context.put("method", methodName(operation));
     context.put("parameters", typedParameters(operation));
     context.put("returns", returnType(operation));
-    context.put("canBind", canBind(operation));
+    context.put("canInvoke", canInvoke(operation));
     context.put("hasInput", hasInput);
     context.put(
         "tokens", idempotencyTokens(operation).stream().map(FSharpNaming::fieldName).toList());
@@ -345,10 +345,10 @@ final class ClientGenerator {
         ${docs:L|}
         ${/docs}
         member _.${method:L}(${parameters:L}) : ${returns:L} =
-            ${^canBind}
+            ${^canInvoke}
             raise (global.System.NotSupportedException("Event-stream operations are not supported by the declared service protocols."))
-            ${/canBind}
-            ${?canBind}
+            ${/canInvoke}
+            ${?canInvoke}
             ${?hasInput}
             global.System.ArgumentNullException.ThrowIfNull(input)
             ${/hasInput}
@@ -380,7 +380,7 @@ final class ClientGenerator {
             ${^returnsResult}
             ${invoke:L}${?unitOutput} :> global.System.Threading.Tasks.Task${/unitOutput}
             ${/returnsResult}
-            ${/canBind}\
+            ${/canInvoke}\
         """,
         context);
   }
@@ -765,8 +765,8 @@ final class ClientGenerator {
     return symbols.errorsSymbol(operation).isPresent();
   }
 
-  /** An event-stream operation needs a protocol that binds event streams. */
-  private boolean canBind(OperationShape operation) {
+  /** An event-stream operation requires a protocol that supports event streams. */
+  private boolean canInvoke(OperationShape operation) {
     if (!ShapeSupport.isEventStreamOperation(model, operation)) {
       return true;
     }

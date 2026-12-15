@@ -207,8 +207,8 @@ protocols in the order below, then integration protocols in integration order.
   names its member of the generated protocols enum that selects which protocols
   to map. Routing belongs to the runtime protocol, not to code generation; see
   [server-architecture.md](server-architecture.md).
-- The client binds event-stream operations only when one of the service's
-  protocols has `eventStreams`.
+- The client creates handles for event-stream operations only when one of
+  the service's protocols has `eventStreams`.
 
 The built-in protocols, in order:
 

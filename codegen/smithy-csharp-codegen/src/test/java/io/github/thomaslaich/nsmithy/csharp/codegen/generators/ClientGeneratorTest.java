@@ -315,7 +315,7 @@ final class ClientGeneratorTest {
       """;
 
   @Test
-  void restJson1EventStreamOperationsAreBoundThroughSharedRuntime() throws Exception {
+  void restJson1EventStreamOperationsUseClientOperationHandles() throws Exception {
     String generated =
         renderClient(
             REST_PROTOCOL_TRAITS,

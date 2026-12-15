@@ -76,13 +76,12 @@ public static partial class MenuItemSchema
 }
 ```
 
-The model type carries no reference to its schema. A consumer is handed the
-schema rather than deriving it from the value:
-`JsonCodecFactory.Default.FromSchema(MenuItemSchema.Schema)`, and a generated
-client passes `MenuItemSchema.Schema` to the protocol when it binds an
-operation. Every reference is an ordinary static property, so there is no
-registry, no reflection, and no startup scan. The schema class is `partial` so
-a project can add members to it without touching generated code.
+The model type carries no reference to its schema. Consumers pass the schema
+explicitly, as in `JsonCodecFactory.Default.FromSchema(MenuItemSchema.Schema)`.
+A generated client passes the operation schema to `SmithyServiceClient.Operation`
+when it creates a handle. Static properties provide these references without
+a registry, reflection, or a startup scan. The schema class is `partial` so a
+project can add members to it without touching generated code.
 
 ## Schemas
 
@@ -481,11 +480,12 @@ written.
 
 ### Shared plans
 
-A generated client binds every operation in its constructor, and a server binds
-every operation when it is mapped, each with input, output, and error codecs and
-a validator. A shape that many operations reach is still planned once: each
-consumer keeps its plans in one `SchemaPlanCache<TPlan>`, owned by whatever
-fixes the plans' configuration. A `JsonCodecFactory` instance owns one, because
+A generated client creates a handle for each supported operation in its
+constructor. A server prepares its operations when it is mapped. Each operation
+uses input, output, and error codecs and a validator. Operations that share a
+shape also share its plan. Each consumer keeps its plans in a
+`SchemaPlanCache<TPlan>` owned by the component that configures the plans.
+A `JsonCodecFactory` instance owns one, because
 its trait and number settings change the plans; the CBOR and Protobuf factories
 are single instances that own one each; and XML codecs and validators share one
 each, because nothing in their plans depends on a setting. A codec keeps what
@@ -505,11 +505,12 @@ a shape can fail validation, which is iterated to a fixed point because an edge
 that closes a cycle reads a plan still being built. Plans are held weakly by
 schema, so a cache does not keep a collectible assembly's schemas alive.
 
-Codecs are compiled when an operation is bound, except the codec of a REST
+Creating an operation protocol compiles its codecs, except for the codec of a REST
 `@httpPayload` member, which is compiled on first use because only then is the
 payload's value type in scope. Each REST operation has its own plans for its
 input, output, and modeled errors.
-`just bench-construction` measures binding a 60-operation service.
+`just bench-construction` measures client construction and server setup for a
+60-operation service.
 
 ## Codec Model
 

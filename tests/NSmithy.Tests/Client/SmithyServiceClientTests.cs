@@ -29,6 +29,9 @@ public sealed class SmithyServiceClientTests
             []
         );
         var read = client.Operation(Read);
+        Assert.True(Guid.TryParse(client.CreateIdempotencyToken(), out var first));
+        Assert.True(Guid.TryParse(client.CreateIdempotencyToken(), out var second));
+        Assert.NotEqual(first, second);
         client.Dispose();
         client.Dispose();
 
@@ -44,7 +47,7 @@ public sealed class SmithyServiceClientTests
             DefaultRequestVersion = HttpVersion.Version30,
             DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrHigher,
         };
-        var config = new SmithyClientConfig();
+        var config = new SmithyClientConfig { IdempotencyTokenProvider = static () => "token" };
         var client = SmithyServiceClient.Create(
             Service,
             config,
@@ -53,6 +56,8 @@ public sealed class SmithyServiceClientTests
             SmithyHttpVersionPreference.Http2,
             http
         );
+        config.IdempotencyTokenProvider = null;
+        Assert.Equal("token", client.CreateIdempotencyToken());
         client.Dispose();
 
         using var response = await http.GetAsync("/");

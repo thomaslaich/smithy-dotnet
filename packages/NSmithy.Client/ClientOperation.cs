@@ -57,7 +57,8 @@ public sealed class ClientOperation<TInput, TOutput>
 
     public IClientOperationProtocol<TInput, TOutput> Protocol { get; }
 
-    // Precompute telemetry strings once per operation.
+    // Cache both strings per operation. StartActivity's name is evaluated even
+    // without listeners, and ShapeId.ToString() allocates the service tag.
     internal string ActivityName { get; }
 
     internal string ServiceIdTag { get; }
