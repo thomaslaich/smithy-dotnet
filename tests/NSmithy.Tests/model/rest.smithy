@@ -117,6 +117,7 @@ operation UploadUserAvatar {
         userId: String
 
         @required
+        @length(min: 2)
         @httpHeader("X-Checksum")
         checksum: String
 

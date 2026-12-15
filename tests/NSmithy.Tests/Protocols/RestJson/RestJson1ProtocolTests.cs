@@ -219,6 +219,26 @@ public sealed class RestJson1ProtocolTests
     }
 
     [Fact]
+    public async Task DispatchValidatesTheChecksumWithoutReadingTheStreamingBlob()
+    {
+        using var payload = new MemoryStream("avatar bytes"u8.ToArray());
+        var operation = UploadUserAvatarSchema.Schema;
+        var request = RestService
+            .ForClientOperation(operation)
+            .SerializeRequest(
+                new UploadUserAvatarInput(Checksum: "x", Payload: payload, UserId: "ada")
+            );
+
+        await new RestJson1Protocol().AssertValidationErrorAsync(
+            FixturesSchema.Schema,
+            operation,
+            request,
+            "/checksum"
+        );
+        Assert.Equal(0, payload.Position);
+    }
+
+    [Fact]
     public void RestJson1ProtocolDeserializesStreamingBlobResponseWithoutBuffering()
     {
         var operation = GetUserAvatarSchema.Schema;

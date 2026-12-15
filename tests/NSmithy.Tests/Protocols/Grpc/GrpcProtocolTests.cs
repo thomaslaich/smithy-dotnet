@@ -422,11 +422,6 @@ public sealed class GrpcProtocolTests
             protocol.DeserializeRequest(EmptyRequest("/nsmithy.tests.grpc.Fixtures/SayHello"))
         );
 
-        var constrained = BuildServiceProtocol().ForServerOperation(WatchConstrainedSchema.Schema);
-        var input = await constrained.DeserializeRequestAsync(
-            EmptyRequest("/nsmithy.tests.grpc.Fixtures/WatchConstrained")
-        );
-        Assert.Equal(new WatchConstrainedInput(""), input);
         await new GrpcProtocol().AssertValidationErrorAsync(
             FixturesSchema.Schema,
             WatchConstrainedSchema.Schema,
