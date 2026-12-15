@@ -32,11 +32,11 @@ public sealed class ShopClient : IShopClient
         : this(WithEndpoint(endpoint, config)) { }
 
     public ShopClient(ShopClientConfig config)
-        : this(CreateServiceClient(config, null)) { }
+        : this(CreateClientCore(config, null)) { }
 
     public ShopClient(HttpClient httpClient, ShopClientConfig? config = null)
         : this(
-            CreateServiceClient(
+            CreateClientCore(
                 config ?? new ShopClientConfig(),
                 httpClient ?? throw new ArgumentNullException(nameof(httpClient))
             )
@@ -68,7 +68,7 @@ public sealed class ShopClient : IShopClient
         }
     }
 
-    private static SmithyServiceClient CreateServiceClient(
+    private static SmithyServiceClient CreateClientCore(
         ShopClientConfig config,
         HttpClient? httpClient
     )

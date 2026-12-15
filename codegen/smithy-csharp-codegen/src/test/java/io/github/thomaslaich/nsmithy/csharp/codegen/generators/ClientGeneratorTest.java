@@ -623,7 +623,7 @@ final class ClientGeneratorTest {
     assertTrue(
         generated.contains("private StreamingServiceClient(SmithyServiceClient serviceClient)"),
         generated);
-    assertTrue(generated.contains(": this(CreateServiceClient(config, null))"), generated);
+    assertTrue(generated.contains(": this(CreateClientCore(config, null))"), generated);
     assertFalse(generated.contains("SmithyClientRuntime runtime;"), generated);
   }
 

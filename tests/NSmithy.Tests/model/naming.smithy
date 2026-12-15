@@ -8,7 +8,7 @@ use smithy.framework#ValidationException
 /// Shapes whose names collide with generated C# names. Each one must still compile, and the
 /// tests use the names the generator falls back to.
 @restJson1
-service Fixtures {
+service CreateService {
     version: "1"
     operations: [
         UseNames

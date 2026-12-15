@@ -523,13 +523,13 @@ public final class ClientGenerator implements Runnable {
         writer.write(
             """
             public ${client:L}(${client:L}Config config)
-                : this(CreateServiceClient(config, null))
+                : this(CreateClientCore(config, null))
             {
             }
 
             public ${client:L}(${httpClient:T} httpClient, ${client:L}Config? config = null)
                 : this(
-                    CreateServiceClient(
+                    CreateClientCore(
                         config ?? new ${client:L}Config(),
                         httpClient ?? throw new ${argumentNullException:T}(nameof(httpClient))
                     ))
@@ -557,7 +557,7 @@ public final class ClientGenerator implements Runnable {
                 }
             }
 
-            private static ${serviceClient:T} CreateServiceClient(${client:L}Config config, ${httpClient:T}? httpClient)
+            private static ${serviceClient:T} CreateClientCore(${client:L}Config config, ${httpClient:T}? httpClient)
             {
                 ${argumentNullException:T}.ThrowIfNull(config);
                 return ${serviceClient:T}.Create(

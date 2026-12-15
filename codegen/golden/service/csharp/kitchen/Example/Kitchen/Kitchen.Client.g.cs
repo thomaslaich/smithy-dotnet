@@ -123,11 +123,11 @@ public sealed class KitchenClient : IKitchenClient
         : this(WithEndpoint(endpoint, config)) { }
 
     public KitchenClient(KitchenClientConfig config)
-        : this(CreateServiceClient(config, null)) { }
+        : this(CreateClientCore(config, null)) { }
 
     public KitchenClient(HttpClient httpClient, KitchenClientConfig? config = null)
         : this(
-            CreateServiceClient(
+            CreateClientCore(
                 config ?? new KitchenClientConfig(),
                 httpClient ?? throw new ArgumentNullException(nameof(httpClient))
             )
@@ -168,7 +168,7 @@ public sealed class KitchenClient : IKitchenClient
         }
     }
 
-    private static SmithyServiceClient CreateServiceClient(
+    private static SmithyServiceClient CreateClientCore(
         KitchenClientConfig config,
         HttpClient? httpClient
     )

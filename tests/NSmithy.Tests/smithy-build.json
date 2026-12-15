@@ -133,7 +133,7 @@
     "naming": {
       "plugins": {
         "csharp-codegen": {
-          "service": "nsmithy.tests.naming#Fixtures",
+          "service": "nsmithy.tests.naming#CreateService",
           "baseNamespace": ""
         }
       }

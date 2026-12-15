@@ -111,7 +111,7 @@ public sealed class WeatherClient : IWeatherClient
     private readonly ClientOperation<GetForecastInput, GetForecastOutput> GetForecastOperation;
 
     public WeatherClient(WeatherClientConfig config)
-        : this(CreateServiceClient(config, null)) { }
+        : this(CreateClientCore(config, null)) { }
 
     private WeatherClient(SmithyServiceClient serviceClient)
     {
