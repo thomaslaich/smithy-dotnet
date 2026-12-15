@@ -96,6 +96,32 @@ public sealed class SmithyAspNetCoreHostTests
     }
 
     [Fact]
+    public async Task DispatchForwardsTheInputValidatorToTheRuntime()
+    {
+        var operation = CreateUserSchema.Schema;
+        var protocol = new RestJson1Protocol()
+            .ForService(FixturesSchema.Schema)
+            .ForServerOperation(operation);
+        var httpContext = Post(new MemoryStream("""{"name":"Al"}"""u8.ToArray()));
+        httpContext.Request.Path = "/users";
+        httpContext.Request.ContentType = "application/json";
+
+        await SmithyAspNetCoreHost.DispatchAsync(
+            SmithyServerRuntime.Default,
+            httpContext,
+            protocol,
+            SmithyValidator.FromSchema(operation.Input),
+            (_, _) => throw new InvalidOperationException("Invalid input reached the handler.")
+        );
+
+        Assert.Equal(400, httpContext.Response.StatusCode);
+        Assert.Equal(
+            "ValidationException",
+            httpContext.Response.Headers["X-Amzn-Errortype"].Single()
+        );
+    }
+
+    [Fact]
     public async Task ASingleChunkBodyYieldsItsContentOnce()
     {
         var response = new SmithyHttpServerResponse
