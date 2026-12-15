@@ -10,6 +10,7 @@ import io.github.thomaslaich.nsmithy.csharp.codegen.GenerationContext;
 import io.github.thomaslaich.nsmithy.csharp.codegen.writer.CSharpDelegator;
 import io.github.thomaslaich.nsmithy.csharp.codegen.writer.CSharpWriter;
 import java.nio.file.Files;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import software.amazon.smithy.build.FileManifest;
@@ -384,10 +385,11 @@ final class ClientGeneratorTest {
         generated.contains(
             "new SmithyHttpVersionPreference(HttpVersion.Version20," + " allowDowngrade: true));"),
         generated);
-    assertTrue(
-        generated.indexOf("SmithyServiceClient.ConfigureHttpClient(client,")
-            < generated.indexOf("configureClient?.Invoke(client);"),
-        generated);
+    for (String client : List.of("client", "httpClient")) {
+      int defaults = generated.indexOf("SmithyServiceClient.ConfigureHttpClient(" + client + ",");
+      int overrides = generated.indexOf("configureClient?.Invoke(" + client + ");");
+      assertTrue(defaults >= 0 && defaults < overrides, generated);
+    }
   }
 
   @Test
