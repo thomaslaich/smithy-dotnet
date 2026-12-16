@@ -12,7 +12,7 @@ public sealed class AwsQueryProtocolTests
     [Fact]
     public void AwsQuerySerializesOfficialFormLayout()
     {
-        var protocol = Bind<AwsQueryProtocol>();
+        var protocol = ClientProtocol<AwsQueryProtocol>();
         var input = new SendGreetingInput(
             Text: "hello world",
             When: DateTimeOffset.Parse("2015-01-25T08:00:00Z"),
@@ -37,7 +37,7 @@ public sealed class AwsQueryProtocolTests
     [Fact]
     public void Ec2QueryUppercasesNamesAndAlwaysFlattensLists()
     {
-        var protocol = Bind<Ec2QueryProtocol>();
+        var protocol = ClientProtocol<Ec2QueryProtocol>();
         var input = new SendGreetingInput(
             Text: "hello",
             Items: ["a", "b"],
@@ -55,7 +55,7 @@ public sealed class AwsQueryProtocolTests
     [Fact]
     public async Task AwsQueryDeserializesTheResultWrapper()
     {
-        var protocol = Bind<AwsQueryProtocol>();
+        var protocol = ClientProtocol<AwsQueryProtocol>();
         var response = Response(
             HttpStatusCode.OK,
             """
@@ -74,7 +74,7 @@ public sealed class AwsQueryProtocolTests
     [Fact]
     public async Task Ec2QueryDeserializesTheResponseRootWithoutAResultWrapper()
     {
-        var protocol = Bind<Ec2QueryProtocol>();
+        var protocol = ClientProtocol<Ec2QueryProtocol>();
         var response = Response(
             HttpStatusCode.OK,
             """
@@ -92,8 +92,8 @@ public sealed class AwsQueryProtocolTests
     [Fact]
     public async Task QueryProtocolsDeserializeTheirDistinctErrorEnvelopes()
     {
-        var awsProtocol = Bind<AwsQueryProtocol>();
-        var ec2Protocol = Bind<Ec2QueryProtocol>();
+        var awsProtocol = ClientProtocol<AwsQueryProtocol>();
+        var ec2Protocol = ClientProtocol<Ec2QueryProtocol>();
 
         var awsError = await awsProtocol.ReadModeledErrorAsync(
             Response(
@@ -115,7 +115,7 @@ public sealed class AwsQueryProtocolTests
     [Fact]
     public async Task AwsQueryErrorReadsMessageRegardlessOfCase()
     {
-        var error = await Bind<AwsQueryProtocol>()
+        var error = await ClientProtocol<AwsQueryProtocol>()
             .ReadModeledErrorAsync(
                 Response(
                     HttpStatusCode.NotFound,
@@ -132,7 +132,7 @@ public sealed class AwsQueryProtocolTests
     [Fact]
     public async Task Ec2QueryErrorReadsMessageRegardlessOfCase()
     {
-        var error = await Bind<Ec2QueryProtocol>()
+        var error = await ClientProtocol<Ec2QueryProtocol>()
             .ReadModeledErrorAsync(
                 Response(
                     HttpStatusCode.NotFound,
@@ -148,7 +148,7 @@ public sealed class AwsQueryProtocolTests
     [InlineData("errortext")]
     public async Task ErrorMessageHonorsXmlName(string element)
     {
-        var error = await Bind<AwsQueryProtocol>()
+        var error = await ClientProtocol<AwsQueryProtocol>()
             .ReadModeledErrorAsync(
                 Response(
                     HttpStatusCode.BadRequest,
@@ -162,7 +162,7 @@ public sealed class AwsQueryProtocolTests
     [Fact]
     public async Task ErrorMessageSkipsElementsOfOtherMembers()
     {
-        var error = await Bind<AwsQueryProtocol>()
+        var error = await ClientProtocol<AwsQueryProtocol>()
             .ReadModeledErrorAsync(
                 Response(
                     HttpStatusCode.BadRequest,
@@ -175,7 +175,10 @@ public sealed class AwsQueryProtocolTests
         Assert.Equal("diagnostic only", renamed.Diagnostic);
     }
 
-    private static IClientOperationProtocol<SendGreetingInput, SendGreetingOutput> Bind<TProtocol>()
+    private static IClientOperationProtocol<
+        SendGreetingInput,
+        SendGreetingOutput
+    > ClientProtocol<TProtocol>()
         where TProtocol : IProtocol, new() =>
         new TProtocol()
             .ForService(FixturesSchema.Schema)

@@ -29,8 +29,8 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 - **"Binding" means only a Smithy HTTP binding (breaking).** Rebuild generated servers against the
   new packages; the generated code itself is unchanged.
-  - `ServerOperationBinding` (`IServerOperationBinding` in 0.24.0) becomes
-    `OperationDispatcher`, also as the parameter type of `SmithyAspNetCoreHost.DispatchAsync`.
+  - `IServerOperationBinding` becomes the closed class `OperationDispatcher` (see below), also as
+    the parameter type of `SmithyAspNetCoreHost.DispatchAsync`.
   - `ServiceOperationCatalog.Bind(protocol)` becomes `DispatchersFor(protocol)`.
 - **RPC v2 and gRPC operations are split by side (breaking).** Every protocol returns a client-only
   object from `ForClientOperation` and a server-only object from `ForServerOperation`. Removed

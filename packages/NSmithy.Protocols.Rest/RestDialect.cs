@@ -6,7 +6,7 @@ namespace NSmithy.Protocols.Rest;
 /// <summary>
 /// What sets one REST protocol apart from another that shares Smithy's HTTP binding rules:
 /// restJson1, alloy simpleRestJson and restXml are each one value of this. A
-/// <see cref="RestServiceProtocol"/> reads it when it binds a service and compiles an operation,
+/// <see cref="RestServiceProtocol"/> reads it when it is applied to a service and compiles an operation,
 /// never per call.
 /// </summary>
 public sealed record RestDialect

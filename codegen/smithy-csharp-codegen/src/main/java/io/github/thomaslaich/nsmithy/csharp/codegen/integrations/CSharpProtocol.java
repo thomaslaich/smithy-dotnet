@@ -15,7 +15,7 @@ import software.amazon.smithy.utils.SmithyUnstableApi;
  * @param trait the protocol trait, such as {@code aws.protocols#restJson1}
  * @param name used in generated identifiers, such as {@code RestJson1}
  * @param runtimeType the C# {@code IProtocol} implementation
- * @param eventStreams whether the runtime protocol binds event-stream operations
+ * @param eventStreams whether the runtime protocol supports event-stream operations
  * @param server whether the runtime protocol also serves requests
  */
 @SmithyUnstableApi

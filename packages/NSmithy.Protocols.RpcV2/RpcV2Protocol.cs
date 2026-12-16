@@ -44,7 +44,7 @@ public abstract class RpcV2Protocol : IProtocol
     protected abstract byte[] EmptyStructure { get; }
 
     /// <summary>
-    /// Binds the protocol to a service, yielding per-operation protocols. The service schema
+    /// Applies the protocol to a service, yielding per-operation protocols. The service schema
     /// supplies the service shape name used to derive each operation's request path.
     /// </summary>
     public IServiceProtocol ForService(ServiceSchema service)

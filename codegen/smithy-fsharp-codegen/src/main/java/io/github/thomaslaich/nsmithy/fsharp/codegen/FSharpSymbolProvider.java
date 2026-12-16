@@ -290,9 +290,9 @@ public final class FSharpSymbolProvider implements SymbolProvider, ShapeVisitor<
 
   /**
    * The errors an operation can return, sorted by shape id: its own, and those of the service this
-   * run generates when it binds the operation, so a handler returns every modeled error and never
-   * raises one. Another service's errors are not added, since the run may not have their types; a
-   * service's own project checks that the unions of its operations cover them (see
+   * run generates when it contains the operation, so a handler returns every modeled error and
+   * never raises one. Another service's errors are not added, since the run may not have their
+   * types; a service's own project checks that the unions of its operations cover them (see
    * OperationHandlerGenerator).
    */
   public List<StructureShape> operationErrors(OperationShape operation) {

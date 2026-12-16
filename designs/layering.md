@@ -39,8 +39,8 @@ an `IShapeDeserializer`. `ICodec<T>` and `ICodecFactory` are the contract of a
 complete wire format. `IProjectionCodec<T, TBuilder>` and
 `IProjectionCodecFactory` cover part of a structure. The contract is also in
 `NSmithy.Core`: it and the schemas refer to each other and form one unit. The
-constraint validator, `SmithyValidator`, is a shape serializer in the same
-package.
+constraint validator, built by `SmithyValidator.FromSchema`, is a shape
+serializer in the same package.
 
 ### 3. Codec
 
