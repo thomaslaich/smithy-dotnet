@@ -11,7 +11,7 @@ timed. `FINDINGS.md` lists what is open.
 | codec | Typed object to bytes and back. Also a modeled error against a success on the same operation. | None |
 | client | Request building and response parsing. | Stub `HttpMessageHandler` replaying responses captured from the reference server |
 | server | HTTP bytes in, bytes out. | In-memory `TestServer` |
-| construction | Constructing a client and binding a server for a 60-operation service, per protocol. | None |
+| construction | Constructing a client and a server's dispatchers for a 60-operation service, per protocol. | None |
 
 No sockets anywhere. Throughput and tail latency under load are not measured.
 

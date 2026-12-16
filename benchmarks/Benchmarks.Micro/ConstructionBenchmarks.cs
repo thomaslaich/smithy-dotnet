@@ -10,7 +10,7 @@ using NSmithy.Protocols.RpcV2Cbor;
 namespace Bench.Micro;
 
 /// <summary>
-/// The construction suite: what binding every operation of a large service costs, for a client
+/// The construction suite: what compiling every operation of a large service costs, for a client
 /// constructor and a server's mapping. The model is <c>contract/large</c>, 60 operations over
 /// shared shapes, served as restJson1, rpcv2Cbor, restXml and gRPC. No request is sent.
 /// </summary>
@@ -35,7 +35,7 @@ public class ConstructionBenchmarks : IDisposable
         config = new LargeServiceClientConfig { Protocol = protocol };
     }
 
-    /// <summary>A client constructor, which binds all 60 operations.</summary>
+    /// <summary>A client constructor, which compiles all 60 operations.</summary>
     [Benchmark]
     public object Client()
     {
@@ -44,9 +44,9 @@ public class ConstructionBenchmarks : IDisposable
         return client;
     }
 
-    /// <summary>A server's mapping, which binds all 60 operations with their validators.</summary>
+    /// <summary>A server's mapping, which compiles all 60 operations with their validators.</summary>
     [Benchmark]
-    public object Server() => Construction.BindServer(protocol);
+    public object Server() => Construction.CreateDispatchers(protocol);
 
     public void Dispose()
     {
@@ -67,8 +67,8 @@ internal static class Construction
             _ => throw new ArgumentException($"Unknown protocol '{name}'.", nameof(name)),
         };
 
-    public static object BindServer(IProtocol protocol) =>
-        new LargeServiceDefinition().Operations.Bind(protocol);
+    public static object CreateDispatchers(IProtocol protocol) =>
+        new LargeServiceDefinition().Operations.DispatchersFor(protocol);
 
     public static void Construct(string side, IProtocol protocol, HttpClient httpClient)
     {
@@ -81,7 +81,7 @@ internal static class Construction
         }
         else
         {
-            BindServer(protocol);
+            CreateDispatchers(protocol);
         }
     }
 }

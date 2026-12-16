@@ -7,7 +7,7 @@ namespace NSmithy.Core.Serde;
 /// is deliberately service-scoped: it carries the service's shape id (so protocols can derive
 /// service-named wire artifacts such as the rpcv2Cbor request path), its service-level traits, and
 /// the errors every operation of the service can raise. Operations remain service-agnostic and
-/// never reference a service; a protocol bound to a service combines the two with
+/// never reference a service; a protocol applied to a service combines the two with
 /// <see cref="ErrorsOf"/>.
 /// </summary>
 public sealed class ServiceSchema

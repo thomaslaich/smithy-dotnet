@@ -3,7 +3,7 @@ using NSmithy.Core.Serde;
 namespace NSmithy.Http;
 
 /// <summary>
-/// A protocol bound to a single service. Produced from a <see cref="ServiceSchema"/>; hands out
+/// A protocol applied to a single service. Produced from a <see cref="ServiceSchema"/>; hands out
 /// per-operation protocols. Service-level concerns (e.g. deriving the rpcv2Cbor request path from
 /// the service shape name, and — in future — auth and endpoint resolution) live here, set up once.
 /// </summary>

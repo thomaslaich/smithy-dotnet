@@ -19,9 +19,9 @@ internal static class ProtocolTestExtensions
             _ => (_, _) => throw new InvalidOperationException("Invalid input reached the handler.")
         );
         var catalog = new ServiceOperationCatalog(service, operation);
-        var binding = catalog.Bind(protocol)[schema.Id];
+        var dispatcher = catalog.DispatchersFor(protocol)[schema.Id];
         using var services = new ServiceCollection().BuildServiceProvider();
-        using var response = await binding.DispatchAsync(
+        using var response = await dispatcher.DispatchAsync(
             SmithyServerRuntime.Default,
             request,
             services

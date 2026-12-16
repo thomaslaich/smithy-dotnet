@@ -8,9 +8,9 @@ namespace NSmithy.Server;
 
 /// <summary>
 /// An operation a generated server exposes: its schema and how to resolve its handler for a
-/// request. Hosts bind it to each protocol a service is mapped over, or invoke it with decoded
-/// input, through the service's <see cref="ServiceOperationCatalog"/>. Create one with
-/// <see cref="Create"/>; it cannot be derived from outside NSmithy.
+/// request. Through the service's <see cref="ServiceOperationCatalog"/>, hosts get an
+/// <see cref="OperationDispatcher"/> for it per mapped protocol, or invoke it with decoded input.
+/// Create one with <see cref="Create"/>; it cannot be derived from outside NSmithy.
 /// </summary>
 public abstract class ServerOperation
 {
@@ -58,8 +58,8 @@ public abstract class ServerOperation
         IReadOnlyList<Type>? handlerTypes = null
     ) => new(schema, resolveHandler, authSchemes, handlerTypes);
 
-    // Bound and invoked through ServiceOperationCatalog, which knows the service a call is for.
-    internal abstract ServerOperationBinding Bind(
+    // Compiled and invoked through ServiceOperationCatalog, which knows the service a call is for.
+    internal abstract OperationDispatcher DispatcherFor(
         ServerOperationIdentity identity,
         IServiceProtocol protocol
     );
@@ -86,15 +86,15 @@ public abstract class ServerOperation
 }
 
 /// <summary>
-/// An operation bound to one protocol for one service, ready to dispatch wire requests. A host
-/// adapter gets one per operation from <see cref="ServiceOperationCatalog.Bind"/>, dispatches each
-/// request through it, and reports the call's telemetry with <see cref="DescribeRequest"/> and
+/// One operation of one service, with its handler, compiled for one protocol: it dispatches HTTP
+/// requests. A host adapter gets one per operation from
+/// <see cref="ServiceOperationCatalog.DispatchersFor"/>, dispatches each request through it, and
+/// reports the call's telemetry with <see cref="DescribeRequest"/> and
 /// <see cref="CompleteRequest"/>.
 /// </summary>
-public abstract class ServerOperationBinding
+public abstract class OperationDispatcher
 {
-    private protected ServerOperationBinding(ServerOperationIdentity identity) =>
-        Identity = identity;
+    private protected OperationDispatcher(ServerOperationIdentity identity) => Identity = identity;
 
     internal ServerOperationIdentity Identity { get; }
 
@@ -135,8 +135,8 @@ public abstract class ServerOperationBinding
 }
 
 /// <summary>
-/// A server operation that keeps its input and output types, so binding and dispatch need no
-/// reflection.
+/// A server operation that keeps its input and output types, so compiling and dispatching it
+/// need no reflection.
 /// </summary>
 public sealed class ServerOperation<TInput, TOutput>(
     OperationSchema<TInput, TOutput> schema,
@@ -157,13 +157,13 @@ public sealed class ServerOperation<TInput, TOutput>(
         schema.Input
     );
 
-    internal override ServerOperationBinding Bind(
+    internal override OperationDispatcher DispatcherFor(
         ServerOperationIdentity identity,
         IServiceProtocol protocol
     )
     {
         ArgumentNullException.ThrowIfNull(protocol);
-        return new Binding(this, identity, protocol.ForServerOperation(Schema));
+        return new Dispatcher(this, identity, protocol.ForServerOperation(Schema));
     }
 
     internal override async Task<object?> InvokeAsync(
@@ -260,11 +260,11 @@ public sealed class ServerOperation<TInput, TOutput>(
         }
     }
 
-    private sealed class Binding(
+    private sealed class Dispatcher(
         ServerOperation<TInput, TOutput> operation,
         ServerOperationIdentity identity,
         IServerOperationProtocol<TInput, TOutput> protocol
-    ) : ServerOperationBinding(identity)
+    ) : OperationDispatcher(identity)
     {
         public override IOperationSchema Schema => operation.Schema;
 

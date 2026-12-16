@@ -3,8 +3,8 @@ using NSmithy.Core.Serde;
 namespace NSmithy.Http;
 
 /// <summary>
-/// An unbound protocol: a wire format (REST/JSON, rpcv2Cbor, gRPC, …) before it is tied to a
-/// particular service. A single instance is passed to a client builder, which binds it to the
+/// A protocol on its own: a wire format (REST/JSON, rpcv2Cbor, gRPC, …) before it is tied to a
+/// particular service. A single instance is passed to a client builder, which applies it to the
 /// service via <see cref="ForService"/>. Implementations are instantiable so they can carry
 /// protocol-specific configuration (e.g. gRPC message-size limits) as instance state.
 /// </summary>
@@ -21,7 +21,7 @@ public interface IProtocol
 }
 
 /// <summary>
-/// The client half of a protocol bound to a single (service, operation) pair: request
+/// The client half of a protocol applied to a single (service, operation) pair: request
 /// serialization, response deserialization, and error handling. Every protocol-specific wire
 /// detail — URI scheme, framing, error discrimination — lives behind the implementation. Streaming
 /// is represented by event-stream members on <typeparamref name="TInput"/> or
@@ -52,7 +52,7 @@ public interface IClientOperationProtocol<TInput, TOutput>
 }
 
 /// <summary>
-/// The server half of a protocol bound to a single (service, operation) pair: request
+/// The server half of a protocol applied to a single (service, operation) pair: request
 /// deserialization and response/error serialization. The shared server runtime calls these; a host
 /// adapter writes the returned <see cref="SmithyHttpServerResponse"/>.
 /// </summary>

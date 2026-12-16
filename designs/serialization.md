@@ -34,10 +34,11 @@ format-specific code into every shape.
    methods.
 3. **Codecs** implement the shape serializer and deserializer for one wire
    format.
-4. **Protocols** bind operation schemas to transport requests and responses.
+4. **Protocols** map operation schemas to HTTP requests and responses.
 5. **The validator** implements a shape serializer that checks constraints.
 
-Only the first two layers are generated. Codecs, protocols, and the validator
+[layering.md](layering.md) places these among the client, server, and host
+layers above them. Only the first two are generated. Codecs, protocols, and the validator
 are runtime libraries configured from the generated schemas. For a worked
 example of what generation produces, see the
 [Quick Start](https://thomaslaich.github.io/smithy-dotnet/getting-started/quick-start/).
@@ -646,9 +647,9 @@ Clients do not pre-validate inputs; see
 
 ## Protocol Model
 
-Protocols bind operation schemas to transports. The interfaces live in
+Protocols map operation schemas to HTTP messages. The interfaces live in
 `NSmithy.Http`; [http-interfaces.md](http-interfaces.md) covers how an
-`IProtocol` is bound to a service and then to each operation.
+`IProtocol` is applied to a service and then to each operation.
 
 ```csharp
 public interface IClientOperationProtocol<TInput, TOutput>
@@ -688,7 +689,7 @@ compiled into one operation plan, and each side adds only what it uses:
 
 | Protocol | Plan | Client | Server |
 | --- | --- | --- | --- |
-| REST | `RestOperationPlan` | `RestClientOperation` | `RestServerOperation` |
+| REST | `RestOperationPlan` | `RestClientOperationProtocol` | `RestServerOperationProtocol` |
 | RPC v2 | `RpcV2OperationPlan` | `RpcV2ClientOperationProtocol` | `RpcV2ServerOperationProtocol` |
 | gRPC | `GrpcOperationPlan` | `GrpcClientOperationProtocol` | `GrpcServerOperationProtocol` |
 
@@ -770,11 +771,12 @@ labels, headers, and query parameters into the builder through the generated
 `RestOperationPlan` is one operation's compiled layout: method, URI template,
 success status, media types, and the input and output struct plans with their
 body codecs. `RestServiceProtocol` compiles one plan per operation and side,
-and hands it to a client operation or a server operation:
+and hands it to a `RestClientOperationProtocol` or a
+`RestServerOperationProtocol`:
 
-- The client operation writes the request and reads the response and modeled
+- The client side writes the request and reads the response and modeled
   errors, with codecs that read leniently.
-- The server operation reads the request with strict codecs and checks the
+- The server side reads the request with strict codecs and checks the
   request and response media types. It writes the response. restJson1 and
   simpleRestJson also write modeled errors and malformed-request responses.
 

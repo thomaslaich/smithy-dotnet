@@ -301,8 +301,8 @@ unique within a service, because Smithy does not allow renaming operations.
 
 Operation schemas are service-agnostic: they list the errors their operation
 declares, in the project that owns it. A service's `errors` are on its
-`ServiceSchema`. A protocol is bound to a service, so it combines the two when it
-binds an operation, with `ServiceSchema.ErrorsOf`. Every operation of a service
+`ServiceSchema`. A protocol is applied to a service, so it combines the two when it
+compiles an operation, with `ServiceSchema.ErrorsOf`. Every operation of a service
 gets its errors the same way, whichever project generated it.
 
 For modules to throw a service's error, it is defined in a project they

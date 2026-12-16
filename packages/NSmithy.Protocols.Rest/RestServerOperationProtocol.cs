@@ -8,7 +8,7 @@ namespace NSmithy.Protocols.Rest;
 /// media type the operation cannot read or answer in, and writes the response or a modeled error.
 /// Its codecs read strictly.
 /// </summary>
-internal sealed class RestServerOperation<TInput, TOutput, TInputBuilder, TOutputBuilder>(
+internal sealed class RestServerOperationProtocol<TInput, TOutput, TInputBuilder, TOutputBuilder>(
     RestOperationPlan<TInput, TOutput, TInputBuilder, TOutputBuilder> plan,
     RestBodyFormat format,
     ModeledErrorSerializer errors,

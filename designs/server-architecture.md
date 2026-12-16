@@ -54,8 +54,8 @@ app.MapWeatherService(WeatherServiceProtocols.RestJson1);
 ```
 
 `MapWeatherService` hands the generated operation table and the selected
-protocols to the host adapter. For each protocol, the adapter binds every
-operation to it, asks the protocol for its routes, and registers one endpoint
+protocols to the host adapter. For each protocol, the adapter gets a dispatcher
+per operation, asks the protocol for its routes, and registers one endpoint
 per route. restJson1 reads `GetCity`'s `@http` trait and answers
 `GET /cities/{cityId}`.
 
@@ -63,7 +63,7 @@ per route. restJson1 reads `GetCity`'s `@http` trait and answers
 
 ```text
 host adapter     converts the HttpContext into a SmithyHttpRequest
-  -> binding     GetCity bound to restJson1; resolves the handler from the request's services
+  -> dispatcher  GetCity compiled for restJson1; resolves the handler from the request's services
   -> runtime     protocol deserializes the input
                  validator checks the constraints (@length on cityId)
                  handler runs: GetCityAsync(input, ct)
@@ -111,8 +111,8 @@ types, so no adapter needs reflection. An operation can belong to more than one
 service, so adapters reach it through the service's `ServiceOperationCatalog`,
 which knows the service a call is for. It offers two ways in:
 
-- `Bind(protocol)` pairs every operation with one protocol for the service,
-  producing a `ServerOperationBinding` per operation that dispatches wire
+- `DispatchersFor(protocol)` compiles every operation for one protocol,
+  producing an `OperationDispatcher` per operation that dispatches HTTP
   requests. HTTP adapters use this.
 - `InvokeAsync(operation, runtime, input, services, ct)` takes input that is
   already decoded. Adapters without a wire request use this, such as MCP after
@@ -129,22 +129,22 @@ find it from the registered definitions.
 Everything a host adapter needs is public API of `NSmithy.Server`; the ASP.NET
 Core and MCP adapters use nothing else. The types an adapter receives are
 closed rather than open interfaces: `ServerOperation` and
-`ServerOperationBinding` are abstract classes that only `NSmithy.Server`
+`OperationDispatcher` are abstract classes that only `NSmithy.Server`
 derives from, created by `ServerOperation.Create` and
-`ServiceOperationCatalog.Bind`. An adapter consumes them and never implements
+`ServiceOperationCatalog.DispatchersFor`. An adapter consumes them and never implements
 them, so the runtime can add members without breaking adapters.
 
 | Member | For |
 | --- | --- |
 | `ServiceOperationCatalog.Operations`, `GetOperation`, `TryGetOperation` | the operation table: schemas, auth schemes, handler types |
-| `ServiceOperationCatalog.Bind(protocol)` | a `ServerOperationBinding` per operation, for wire requests |
-| `ServerOperationBinding.StreamsRequestBody` | whether to buffer the body or pass the stream |
-| `ServerOperationBinding.DispatchAsync(runtime, request, services, ct)` | serving a `SmithyHttpRequest` |
+| `ServiceOperationCatalog.DispatchersFor(protocol)` | an `OperationDispatcher` per operation, for wire requests |
+| `OperationDispatcher.StreamsRequestBody` | whether to buffer the body or pass the stream |
+| `OperationDispatcher.DispatchAsync(runtime, request, services, ct)` | serving a `SmithyHttpRequest` |
 | `ServiceOperationCatalog.InvokeAsync(operation, runtime, input, services, ct)` | serving decoded input |
-| `DescribeRequest` and `CompleteRequest`, on the binding and the catalog | the host's telemetry (see [Telemetry](#telemetry)) |
+| `DescribeRequest` and `CompleteRequest`, on the dispatcher and the catalog | the host's telemetry (see [Telemetry](#telemetry)) |
 
 The service and operation a call counts towards, and which of its errors are
-faults, stay inside the binding and the catalog: an adapter names neither.
+faults, stay inside the dispatcher and the catalog: an adapter names neither.
 
 ### Metadata for one adapter
 
@@ -296,9 +296,9 @@ and the protocol frames and deframes the events ([streaming.md](streaming.md)).
 A host adapter connects a web framework to the rest of the system and holds
 the only framework dependency. The ASP.NET Core adapter does five things.
 
-**Maps endpoints.** `MapSmithyService(catalog, protocols)` binds the catalog to
-each protocol and creates one endpoint
-per `ServerRoute`, named `{Operation} ({Protocol})`, or one per `ByDispatch`
+**Maps endpoints.** `MapSmithyService(catalog, protocols)` gets the
+catalog's dispatchers for each protocol and creates one endpoint per
+`ServerRoute`, named `{Operation} ({Protocol})`, or one per `ByDispatch`
 protocol. It translates greedy labels (`/files/{key+}`) into ASP.NET Core
 catch-alls (`/files/{**key}`). Endpoints are plain `RequestDelegate`s, so
 mapping needs no minimal-API parameter binding, no reflection, and no request
@@ -409,12 +409,12 @@ Telemetry is split by who sees what. The host owns the request: it reads it,
 dispatches it, and writes the last byte of the response, so it describes the
 call on the request's span (ASP.NET Core's, through `IHttpActivityFeature`, or
 the MCP SDK's), names its `error.type`, and records
-`smithy.server.operation.duration`. It does so through the binding's, or for
+`smithy.server.operation.duration`. It does so through the dispatcher's, or for
 decoded input the catalog's, `DescribeRequest(activity)` and
 `CompleteRequest(activity, startTimestamp, error)`, which supply the
 service and operation names. The runtime tells it which error a response
 answers through `SmithyHttpServerResponse.Error`, which the host also sets when
-a streamed body fails. The binding owns the optional handler span, internal
+a streamed body fails. The dispatcher owns the optional handler span, internal
 under whatever span is current, and decides whether an error is a fault from
 the model rather than the response, since gRPC answers a fault with HTTP 200.
 
@@ -425,7 +425,7 @@ handler only sees input the model permits. The server enforces them because it
 is the authority on the contract.
 
 `ServerOperation<TInput, TOutput>` calls `SmithyValidator.FromSchema` once
-when constructed. Every HTTP binding passes that validator to
+when constructed. Every dispatcher passes that validator to
 `SmithyServerRuntime.DispatchAsync`, and decoded calls pass it to
 `InvokeAsync`. The runtime skips validation when the schema yields no
 validator. For streaming inputs it checks the initial members without
@@ -446,7 +446,7 @@ enforces or an enum, itself or through the service, and fails otherwise,
 naming the operations. A client follows the model. The generated code then
 matches what the server does: schemas list the error, and an F# client's
 `Result` has a case for it. The framework's shapes come from
-`smithy-validation-model` and are never generated; they bind to the
+`smithy-validation-model` and are never generated; they map to the
 runtime's types. For a model the project does not own, the
 `attachValidationException` setting has the generator declare the error on
 every constrained operation of the model it generates from.
@@ -468,7 +468,7 @@ app.MapWeatherService(WeatherServiceProtocols.RestJson1 | WeatherServiceProtocol
 
 This follows from the layering. The handler interface deals only in typed
 model values, all wire knowledge lives in the operation protocol, and
-`MapSmithyService` binds each operation once per protocol, with every binding
+`MapSmithyService` creates one dispatcher per operation and protocol, each
 resolving the same handler. Streaming surfaces derive from the model
 (`@streaming`), not from a protocol: event framing differs per protocol, but
 the handler always sees `IAsyncEnumerable<TEvent>`. Modeled errors come from
@@ -504,7 +504,7 @@ app.MapGroup("")
 - **A new HTTP host** (AWS Lambda, `HttpListener`, an in-memory test host)
   converts its request and response types to and from `SmithyHttpRequest` and
   `SmithyHttpServerResponse`, turns `ServerRouting` into its endpoints, and
-  dispatches through `ServerOperationBinding`, using only the public API of
+  dispatches through `OperationDispatcher`, using only the public API of
   `NSmithy.Server` ([The adapter seam](#the-adapter-seam)). The unit tests
   include such a host.
 - **A non-HTTP adapter** works from the operation table directly. The MCP
@@ -526,6 +526,7 @@ app.MapGroup("")
 
 ## Related Docs
 
+- [layering.md](layering.md): the layers, and which may reference which
 - [client-architecture.md](client-architecture.md): the client stack this mirrors
 - [streaming.md](streaming.md): event-stream protocol interfaces and framing
 - [http-interfaces.md](http-interfaces.md): transport abstractions

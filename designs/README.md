@@ -8,10 +8,11 @@ tradeoffs.
 
 | Document | Area |
 | --- | --- |
+| [layering.md](layering.md) | The runtime layers, their main types, and which may reference which |
 | [codegen-architecture.md](codegen-architecture.md) | Java plugin + MSBuild integration pipeline |
 | [build-configuration.md](build-configuration.md) | How `smithy-build.json` and MSBuild properties combine into the effective build |
 | [shapes.md](shapes.md) | Smithy shape → C# type mapping |
-| [serialization.md](serialization.md) | Schema algebra, compiled codecs, protocol binding, and constraint validation |
+| [serialization.md](serialization.md) | Schema algebra, compiled codecs, protocols, and constraint validation |
 | [http-interfaces.md](http-interfaces.md) | HTTP transport abstractions |
 | [client-architecture.md](client-architecture.md) | Generated client lifecycle, config, interceptors, auth, retries |
 | [endpoint-rules.md](endpoint-rules.md) | Generated endpoint resolvers from Smithy endpoint rules (BDD) |

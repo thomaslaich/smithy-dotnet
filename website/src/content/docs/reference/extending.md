@@ -110,7 +110,7 @@ parameterless constructor, which generated code calls:
 
 | Type | Responsibility |
 | --- | --- |
-| `IProtocol` | Binds to a service through `ForService(ServiceSchema)`. Optionally sets `HttpVersionPreference`. |
+| `IProtocol` | Applies to a service through `ForService(ServiceSchema)`. Optionally sets `HttpVersionPreference`. |
 | `IServiceProtocol` | Hands out a per-operation protocol for the client and the server side. Reports server routes through `GetServerRouting`. |
 | `IClientOperationProtocol<TInput, TOutput>` | Serializes requests, deserializes responses, and recognizes and deserializes errors. |
 | `IServerOperationProtocol<TInput, TOutput>` | Deserializes requests and serializes responses and modeled errors. The server runtime validates input before calling the handler. |
@@ -157,7 +157,7 @@ public final class MsgPackIntegration implements CSharpIntegration {
 | `trait` | The protocol trait. A service that carries it gets the protocol. |
 | `name` | A C# identifier used in generated names, such as the member of the server's protocols enum. |
 | `runtimeType` | The full name of the `IProtocol` implementation. |
-| `eventStreams` | Whether the runtime type binds event-stream operations. |
+| `eventStreams` | Whether the runtime type supports event-stream operations. |
 | `server` | Whether the runtime type serves requests. |
 
 Built-in protocols register the same way and come first. Two registrations of

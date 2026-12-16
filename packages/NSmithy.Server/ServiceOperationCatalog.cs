@@ -59,17 +59,18 @@ public sealed class ServiceOperationCatalog
         operationsById.TryGetValue(id, out operation);
 
     /// <summary>
-    /// Binds every operation to <paramref name="protocol"/> for this service, once per mapped
-    /// protocol, keyed by operation id.
+    /// Compiles a dispatcher per operation for <paramref name="protocol"/>, keyed by operation id.
+    /// Call it once per mapped protocol.
     /// </summary>
-    public IReadOnlyDictionary<ShapeId, ServerOperationBinding> Bind(IProtocol protocol)
+    public IReadOnlyDictionary<ShapeId, OperationDispatcher> DispatchersFor(IProtocol protocol)
     {
         ArgumentNullException.ThrowIfNull(protocol);
         var serviceProtocol = protocol.ForService(Schema);
-        return new ReadOnlyDictionary<ShapeId, ServerOperationBinding>(
+        return new ReadOnlyDictionary<ShapeId, OperationDispatcher>(
             Operations.ToDictionary(
                 operation => operation.Schema.Id,
-                operation => operation.Bind(identities[operation.Schema.Id], serviceProtocol)
+                operation =>
+                    operation.DispatcherFor(identities[operation.Schema.Id], serviceProtocol)
             )
         );
     }

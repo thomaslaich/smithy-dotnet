@@ -46,13 +46,13 @@ public static partial class SmithyAspNetCoreServer
         foreach (var protocol in protocols)
         {
             var serviceProtocol = protocol.Protocol.ForService(service);
-            var bound = catalog.Bind(protocol.Protocol);
+            var dispatchers = catalog.DispatchersFor(protocol.Protocol);
             switch (serviceProtocol.GetServerRouting(schemas))
             {
                 case ServerRouting.ByRoute byRoute:
                     foreach (var route in byRoute.Routes)
                     {
-                        if (!bound.TryGetValue(route.Operation, out var operation))
+                        if (!dispatchers.TryGetValue(route.Operation, out var operation))
                         {
                             throw new InvalidOperationException(
                                 $"{protocol.Name} routes '{route.Operation}', which {service.Id.Name} does not map."
@@ -91,7 +91,9 @@ public static partial class SmithyAspNetCoreServer
                     // Resolving the operation reads the request, so its body is buffered before
                     // any operation sees it.
                     if (
-                        bound.Values.FirstOrDefault(operation => operation.StreamsRequestBody) is
+                        dispatchers.Values.FirstOrDefault(operation =>
+                            operation.StreamsRequestBody
+                        ) is
                         { } streaming
                     )
                     {
@@ -112,7 +114,7 @@ public static partial class SmithyAspNetCoreServer
                             byDispatch.Path,
                             [byDispatch.Method],
                             httpContext =>
-                                DispatchByNameAsync(httpContext, catalog, byDispatch, bound)
+                                DispatchByNameAsync(httpContext, catalog, byDispatch, dispatchers)
                         )
                         .WithDisplayName($"{service.Id.Name} ({protocol.Name})")
                         .WithMetadata(
@@ -156,7 +158,7 @@ public static partial class SmithyAspNetCoreServer
 
     private static async Task DispatchRouteAsync(
         HttpContext httpContext,
-        ServerOperationBinding operation,
+        OperationDispatcher operation,
         IReadOnlyList<KeyValuePair<string, string?>> requiredQuery
     )
     {
@@ -178,7 +180,7 @@ public static partial class SmithyAspNetCoreServer
         HttpContext httpContext,
         ServiceOperationCatalog catalog,
         ServerRouting.ByDispatch routing,
-        IReadOnlyDictionary<ShapeId, ServerOperationBinding> operations
+        IReadOnlyDictionary<ShapeId, OperationDispatcher> dispatchers
     )
     {
         var cancellationToken = httpContext.RequestAborted;
@@ -189,7 +191,7 @@ public static partial class SmithyAspNetCoreServer
         var operationId = await routing
             .ResolveOperation(request, cancellationToken)
             .ConfigureAwait(false);
-        if (operationId is { } id && operations.TryGetValue(id, out var operation))
+        if (operationId is { } id && dispatchers.TryGetValue(id, out var operation))
         {
             if (
                 catalog.GetOperation(id).RequiresAuthentication
