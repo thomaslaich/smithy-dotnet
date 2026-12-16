@@ -30,15 +30,17 @@ public sealed class GrpcProtocolTests
     /// streaming response is no reason to stop validating the request that asked for it.
     /// </summary>
     [Fact]
-    public void OutputEventStreamValidatesTheRequest()
+    public async Task OutputEventStreamValidatesTheRequest()
     {
-        var protocol = BuildServiceProtocol().ForServerOperation(WatchConstrainedSchema.Schema);
+        var client = BuildServiceProtocol().ForClientOperation(WatchConstrainedSchema.Schema);
+        var request = client.SerializeRequest(new WatchConstrainedInput("x"));
 
-        Assert.NotNull(protocol.InputValidator);
-        var error = Assert.Single(
-            protocol.InputValidator.GetErrors(new WatchConstrainedInput("x"))
+        await new GrpcProtocol().AssertValidationErrorAsync(
+            FixturesSchema.Schema,
+            WatchConstrainedSchema.Schema,
+            request,
+            "/message"
         );
-        Assert.Equal("/message", error.Path);
     }
 
     [Fact]
@@ -420,12 +422,12 @@ public sealed class GrpcProtocolTests
             protocol.DeserializeRequest(EmptyRequest("/nsmithy.tests.grpc.Fixtures/SayHello"))
         );
 
-        var constrained = BuildServiceProtocol().ForServerOperation(WatchConstrainedSchema.Schema);
-        var input = await constrained.DeserializeRequestAsync(
-            EmptyRequest("/nsmithy.tests.grpc.Fixtures/WatchConstrained")
+        await new GrpcProtocol().AssertValidationErrorAsync(
+            FixturesSchema.Schema,
+            WatchConstrainedSchema.Schema,
+            EmptyRequest("/nsmithy.tests.grpc.Fixtures/WatchConstrained"),
+            "/message"
         );
-        Assert.Equal(new WatchConstrainedInput(""), input);
-        Assert.Equal("/message", Assert.Single(constrained.InputValidator!.GetErrors(input)).Path);
     }
 
     [Fact]

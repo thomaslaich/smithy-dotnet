@@ -153,7 +153,6 @@ public sealed class ServerOperation<TInput, TOutput>(
     public override OperationSchema<TInput, TOutput> Schema { get; } =
         schema ?? throw new ArgumentNullException(nameof(schema));
 
-    // For invocation with decoded input; HTTP dispatch validates through its protocol instead.
     private readonly ISmithyValidator<TInput>? inputValidator = SmithyValidator.FromSchema(
         schema.Input
     );
@@ -282,6 +281,7 @@ public sealed class ServerOperation<TInput, TOutput>(
             ArgumentNullException.ThrowIfNull(services);
             return runtime.DispatchAsync(
                 protocol,
+                operation.inputValidator,
                 request,
                 operation.Handler(Identity, services),
                 cancellationToken

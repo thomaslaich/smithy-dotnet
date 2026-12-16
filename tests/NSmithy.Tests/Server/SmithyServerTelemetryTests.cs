@@ -360,8 +360,6 @@ public sealed class SmithyServerTelemetryTests : IDisposable
             Shape shape
         ) : IServerOperationProtocol<TInput, TOutput>
         {
-            public ISmithyValidator<TInput>? InputValidator => inner.InputValidator;
-
             public bool StreamsRequestBody => inner.StreamsRequestBody;
 
             public ValueTask<TInput> DeserializeRequestAsync(

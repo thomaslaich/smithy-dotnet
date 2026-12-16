@@ -18,33 +18,39 @@ public sealed class RpcV2CborStreamingProtocolTests
         yield break;
     }
 
-    /// <summary>
-    /// An event stream changes how the body is framed, not what the initial request has to satisfy,
-    /// so the surrounding members are validated exactly as on a unary operation. The stream member
-    /// itself is skipped — hence a single error here, not one complaining about <c>events</c>.
-    /// </summary>
     [Fact]
-    public void InputEventStreamValidatesTheInitialRequest()
+    public async Task DispatchValidatesTheInitialRequestWithoutReadingTheNextEvent()
     {
-        var protocol = BuildServiceProtocol().ForServerOperation(TalkSchema.Schema);
-
-        Assert.NotNull(protocol.InputValidator);
-        var error = Assert.Single(
-            protocol.InputValidator.GetErrors(new TalkInput(Events: NoEvents(), Name: "x"))
+        var client = BuildServiceProtocol().ForClientOperation(TalkSchema.Schema);
+        var events = ToAsync([new ChatEvent.Message(new Echo("one"))]);
+        var request = await ToServerRequestAsync(
+            client.SerializeRequest(new TalkInput(Events: events, Name: "x"))
         );
-        Assert.Equal("/name", error.Path);
+
+        await new RpcV2CborProtocol().AssertValidationErrorAsync(
+            FixturesSchema.Schema,
+            TalkSchema.Schema,
+            request,
+            "/name"
+        );
+
+        var body = Assert.IsType<SmithyHttpBody.Streaming>(request.Body);
+        var remaining = await EventStreamMessageReader.ReadAllAsync(body.Content).SingleAsync();
+        Assert.Equal("message", remaining.StringHeader(":event-type"));
     }
 
     [Fact]
-    public void DuplexEventStreamValidatesTheInitialRequest()
+    public async Task DuplexEventStreamValidatesTheInitialRequest()
     {
-        var protocol = BuildServiceProtocol().ForServerOperation(ConverseSchema.Schema);
+        var client = BuildServiceProtocol().ForClientOperation(ConverseSchema.Schema);
+        var request = client.SerializeRequest(new ConverseInput(Events: NoEvents(), Name: "x"));
 
-        Assert.NotNull(protocol.InputValidator);
-        var error = Assert.Single(
-            protocol.InputValidator.GetErrors(new ConverseInput(Events: NoEvents(), Name: "x"))
+        await new RpcV2CborProtocol().AssertValidationErrorAsync(
+            FixturesSchema.Schema,
+            ConverseSchema.Schema,
+            await ToServerRequestAsync(request),
+            "/name"
         );
-        Assert.Equal("/name", error.Path);
     }
 
     [Fact]

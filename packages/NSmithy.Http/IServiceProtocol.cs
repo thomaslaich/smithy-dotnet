@@ -10,10 +10,9 @@ namespace NSmithy.Http;
 /// <remarks>
 /// The two call sides are handed out separately, mirroring the split between
 /// <see cref="IClientOperationProtocol{TInput, TOutput}"/> and
-/// <see cref="IServerOperationProtocol{TInput, TOutput}"/>. An implementation may well answer both
-/// with one object, but it is told which side it is building for, so work only one side does — input
-/// validation, for instance — is not compiled into the other. Generated clients and generated server
-/// endpoints already bind separately, so this costs nothing beyond the call they each already make.
+/// <see cref="IServerOperationProtocol{TInput, TOutput}"/>. An implementation can share one
+/// object across both sides or compile each side separately. For example, REST compiles modeled
+/// error writers only for the server.
 /// </remarks>
 public interface IServiceProtocol
 {

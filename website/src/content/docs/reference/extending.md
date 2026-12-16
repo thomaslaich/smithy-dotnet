@@ -113,7 +113,7 @@ parameterless constructor, which generated code calls:
 | `IProtocol` | Binds to a service through `ForService(ServiceSchema)`. Optionally sets `HttpVersionPreference`. |
 | `IServiceProtocol` | Hands out a per-operation protocol for the client and the server side. Reports server routes through `GetServerRouting`. |
 | `IClientOperationProtocol<TInput, TOutput>` | Serializes requests, deserializes responses, and recognizes and deserializes errors. |
-| `IServerOperationProtocol<TInput, TOutput>` | Deserializes requests, validates input, and serializes responses and modeled errors. |
+| `IServerOperationProtocol<TInput, TOutput>` | Deserializes requests and serializes responses and modeled errors. The server runtime validates input before calling the handler. |
 
 Protocols serialize from schemas, so they need no generated serializers. The
 codecs in `NSmithy.Codecs.*` cover JSON, CBOR, XML, and Protobuf.

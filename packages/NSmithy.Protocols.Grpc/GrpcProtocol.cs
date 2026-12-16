@@ -5,7 +5,6 @@ using System.Runtime.InteropServices;
 using NSmithy.Codecs.Proto;
 using NSmithy.Core;
 using NSmithy.Core.Serde;
-using NSmithy.Core.Validation;
 using NSmithy.Http;
 
 namespace NSmithy.Protocols.Grpc;
@@ -54,11 +53,11 @@ public sealed class GrpcProtocol : IProtocol
     {
         public IClientOperationProtocol<TInput, TOutput> ForClientOperation<TInput, TOutput>(
             OperationSchema<TInput, TOutput> operation
-        ) => CreateOperation(operation, validateInput: false);
+        ) => CreateOperation(operation);
 
         public IServerOperationProtocol<TInput, TOutput> ForServerOperation<TInput, TOutput>(
             OperationSchema<TInput, TOutput> operation
-        ) => CreateOperation(operation, validateInput: true);
+        ) => CreateOperation(operation);
 
         public ServerRouting GetServerRouting(IReadOnlyList<IOperationSchema> operations)
         {
@@ -74,8 +73,7 @@ public sealed class GrpcProtocol : IProtocol
         }
 
         private OperationProtocol<TInput, TOutput> CreateOperation<TInput, TOutput>(
-            OperationSchema<TInput, TOutput> operation,
-            bool validateInput
+            OperationSchema<TInput, TOutput> operation
         )
         {
             ArgumentNullException.ThrowIfNull(operation);
@@ -91,24 +89,12 @@ public sealed class GrpcProtocol : IProtocol
                 );
             }
 
-            // Decided once here rather than per shape: an event stream changes how the body is
-            // framed, not what the operation's input structure has to satisfy. The events
-            // themselves are not covered — the validator skips the event-stream member — since
-            // rejecting one mid-stream needs a way to report it after the response has begun.
-            var inputValidator = validateInput ? SmithyValidator.FromSchema(operation.Input) : null;
-
             // Each direction is chosen independently; the four call shapes are their cross product.
             var request = CompileStreamingRequest(operation.Input) ?? UnaryRequest(operation.Input);
             var response =
                 CompileStreamingResponse(operation.Output) ?? UnaryResponse(operation.Output);
 
-            return new OperationProtocol<TInput, TOutput>(
-                service,
-                operation,
-                request,
-                response,
-                inputValidator
-            );
+            return new OperationProtocol<TInput, TOutput>(service, operation, request, response);
         }
     }
 
@@ -270,8 +256,7 @@ public sealed class GrpcProtocol : IProtocol
         ServiceSchema service,
         OperationSchema<TInput, TOutput> operation,
         RequestStrategy<TInput> request,
-        ResponseStrategy<TOutput> response,
-        ISmithyValidator<TInput>? inputValidator
+        ResponseStrategy<TOutput> response
     ) : IOperationProtocol<TInput, TOutput>
     {
         // gRPC full method name: "/{package}.{Service}/{Method}". The proto package mirrors the
@@ -291,8 +276,6 @@ public sealed class GrpcProtocol : IProtocol
             ErrorDiscriminator,
             ModeledErrorPolicy.DiscriminatorRequired
         );
-
-        public ISmithyValidator<TInput>? InputValidator { get; } = inputValidator;
 
         public SmithyHttpRequest SerializeRequest(
             TInput input,

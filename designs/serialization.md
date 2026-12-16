@@ -600,6 +600,12 @@ every violation.
 ISmithyValidator<T>? validator = SmithyValidator.FromSchema(inputSchema);
 ```
 
+Each `ServerOperation<TInput, TOutput>` compiles its input validator once.
+The server runtime uses it before calling the handler, both after HTTP
+deserialization and for decoded inputs such as MCP tool arguments. For
+streaming requests it checks the initial members and skips the event stream
+or streaming blob, leaving the stream for the handler.
+
 A subgraph with no reachable constraints is skipped, and a schema with no
 constraints at all yields no validator, so unconstrained operations pay nothing
 per request.
@@ -661,7 +667,6 @@ public interface IClientOperationProtocol<TInput, TOutput>
 
 public interface IServerOperationProtocol<TInput, TOutput>
 {
-    ISmithyValidator<TInput>? InputValidator { get; }
     bool StreamsRequestBody { get; }
 
     ValueTask<TInput> DeserializeRequestAsync(
@@ -759,9 +764,8 @@ and hands it to a client operation or a server operation:
 - The client operation writes the request and reads the response and modeled
   errors, with codecs that read leniently.
 - The server operation reads the request with strict codecs and checks the
-  request and response media types. It supplies the input validator to the
-  server runtime and writes the response. restJson1 and simpleRestJson also
-  write modeled errors and malformed-request responses.
+  request and response media types. It writes the response. restJson1 and
+  simpleRestJson also write modeled errors and malformed-request responses.
 
 Helpers both sides or the error paths share are named for what they do:
 `RestResponseReader` and `RestResponseWriter` for a response read or written

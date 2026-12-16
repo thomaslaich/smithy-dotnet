@@ -1,5 +1,4 @@
 using NSmithy.Core.Serde;
-using NSmithy.Core.Validation;
 
 namespace NSmithy.Http;
 
@@ -58,25 +57,11 @@ public interface IClientOperationProtocol<TInput, TOutput>
 public interface IServerOperationProtocol<TInput, TOutput>
 {
     /// <summary>
-    /// Validates deserialized input against the model's constraint traits before the handler runs.
-    /// Null when the input schema carries no constraints (or the protocol opts out); the server
-    /// runtime then skips validation entirely. Compiled once per operation from the operation's
-    /// input schema.
-    /// </summary>
-    /// <remarks>
-    /// Deliberately not defaulted: an implementation that skips validation has to say so. A default
-    /// of null once let six event-stream protocols silently validate nothing simply by not
-    /// mentioning this member.
-    /// </remarks>
-    ISmithyValidator<TInput>? InputValidator { get; }
-
-    /// <summary>
     /// Whether the request body reaches <see cref="DeserializeRequestAsync"/> as a stream (an
     /// event-stream input, a streaming blob payload) rather than buffered.
     /// </summary>
     /// <remarks>
-    /// Not defaulted, for the same reason as <see cref="InputValidator"/>: a protocol that streams
-    /// has to say so, or its bodies would be buffered whole.
+    /// Each protocol must declare this so hosts never buffer a stream by default.
     /// </remarks>
     bool StreamsRequestBody { get; }
 

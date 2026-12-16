@@ -26,27 +26,31 @@ public sealed class RpcV2JsonStreamingProtocolTests
     /// itself is skipped — hence a single error here, not one complaining about <c>events</c>.
     /// </summary>
     [Fact]
-    public void InputEventStreamValidatesTheInitialRequest()
+    public async Task InputEventStreamValidatesTheInitialRequest()
     {
-        var protocol = BuildServiceProtocol().ForServerOperation(TalkSchema.Schema);
+        var client = BuildServiceProtocol().ForClientOperation(TalkSchema.Schema);
+        var request = client.SerializeRequest(new TalkInput(Events: NoEvents(), Name: "x"));
 
-        Assert.NotNull(protocol.InputValidator);
-        var error = Assert.Single(
-            protocol.InputValidator.GetErrors(new TalkInput(Events: NoEvents(), Name: "x"))
+        await new RpcV2JsonProtocol().AssertValidationErrorAsync(
+            FixturesSchema.Schema,
+            TalkSchema.Schema,
+            await ToServerRequestAsync(request),
+            "/name"
         );
-        Assert.Equal("/name", error.Path);
     }
 
     [Fact]
-    public void DuplexEventStreamValidatesTheInitialRequest()
+    public async Task DuplexEventStreamValidatesTheInitialRequest()
     {
-        var protocol = BuildServiceProtocol().ForServerOperation(ConverseSchema.Schema);
+        var client = BuildServiceProtocol().ForClientOperation(ConverseSchema.Schema);
+        var request = client.SerializeRequest(new ConverseInput(Events: NoEvents(), Name: "x"));
 
-        Assert.NotNull(protocol.InputValidator);
-        var error = Assert.Single(
-            protocol.InputValidator.GetErrors(new ConverseInput(Events: NoEvents(), Name: "x"))
+        await new RpcV2JsonProtocol().AssertValidationErrorAsync(
+            FixturesSchema.Schema,
+            ConverseSchema.Schema,
+            await ToServerRequestAsync(request),
+            "/name"
         );
-        Assert.Equal("/name", error.Path);
     }
 
     [Fact]

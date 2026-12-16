@@ -1,9 +1,35 @@
+using Microsoft.Extensions.DependencyInjection;
 using NSmithy.Core.Serde;
 using NSmithy.Core.Validation;
 using NSmithy.Http;
+using NSmithy.Server;
 
 internal static class ProtocolTestExtensions
 {
+    public static async Task AssertValidationErrorAsync<TInput, TOutput>(
+        this IProtocol protocol,
+        ServiceSchema service,
+        OperationSchema<TInput, TOutput> schema,
+        SmithyHttpRequest request,
+        string expectedPath
+    )
+    {
+        var operation = ServerOperation.Create(
+            schema,
+            _ => (_, _) => throw new InvalidOperationException("Invalid input reached the handler.")
+        );
+        var catalog = new ServiceOperationCatalog(service, operation);
+        var binding = catalog.Bind(protocol)[schema.Id];
+        using var services = new ServiceCollection().BuildServiceProvider();
+        using var response = await binding.DispatchAsync(
+            SmithyServerRuntime.Default,
+            request,
+            services
+        );
+        var error = Assert.IsType<ValidationException>(response.Error);
+        Assert.Equal(expectedPath, Assert.Single(error.FieldList).Path);
+    }
+
     public static SmithyHttpRequest SerializeRequest<TInput, TOutput>(
         this IClientOperationProtocol<TInput, TOutput> protocol,
         TInput input
@@ -34,8 +60,7 @@ internal static class ProtocolTestExtensions
     /// Both halves as one object. Production code takes one side or the other from
     /// <see cref="IServiceProtocol"/> so neither compiles the other's work, but a round-trip test
     /// wants a single object. A protocol whose server operation answers both sides is used as is
-    /// (built as the server so the input validator is present); otherwise each half comes from its
-    /// own side, as REST's do.
+    /// and otherwise each half comes from its own side, as REST's do.
     /// </summary>
     public static IOperationProtocol<TInput, TOutput> ForOperation<TInput, TOutput>(
         this IServiceProtocol protocol,
@@ -52,8 +77,6 @@ internal static class ProtocolTestExtensions
         IServerOperationProtocol<TInput, TOutput> server
     ) : IOperationProtocol<TInput, TOutput>
     {
-        public ISmithyValidator<TInput>? InputValidator => server.InputValidator;
-
         public bool StreamsRequestBody => server.StreamsRequestBody;
 
         public SmithyHttpRequest SerializeRequest(

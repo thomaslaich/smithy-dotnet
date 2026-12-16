@@ -265,9 +265,6 @@ The operation-level protocol handles one operation's requests and responses:
 ```csharp
 public interface IServerOperationProtocol<TInput, TOutput>
 {
-    // Checks deserialized input against the constraint traits; null when there are none.
-    ISmithyValidator<TInput>? InputValidator { get; }
-
     // Whether the body reaches DeserializeRequestAsync as a stream rather than buffered.
     bool StreamsRequestBody { get; }
 
@@ -286,9 +283,8 @@ public interface IServerOperationProtocol<TInput, TOutput>
 
 `StreamsRequestBody` is true for an event-stream input and, on REST protocols,
 for a streaming blob payload; the host needs the answer before it reads the
-body. Neither `InputValidator` nor `StreamsRequestBody` has a default, so a
-protocol that skips validation or streams has to say so rather than get it
-wrong silently.
+body. Every protocol must declare this so hosts never buffer a stream by
+default.
 
 Modeled errors resolve from the operation schema the protocol holds, so the
 runtime passes only the exception. Event-stream operations use the same
@@ -375,6 +371,7 @@ public sealed class SmithyServerRuntime
     // For a wire request: deserialize, validate, invoke, serialize.
     public Task<SmithyHttpServerResponse> DispatchAsync<TInput, TOutput>(
         IServerOperationProtocol<TInput, TOutput> protocol,
+        ISmithyValidator<TInput>? validator,
         SmithyHttpRequest request,
         Func<TInput, CancellationToken, Task<TOutput>> handler,
         CancellationToken cancellationToken);
@@ -392,7 +389,10 @@ public sealed class SmithyServerRuntime
 
 ```csharp
 var input = await protocol.DeserializeRequestAsync(request, ct);
-// A constraint violation is answered with smithy.framework#ValidationException.
+if (Validate(validator, input) is { } invalid)
+{
+    return SerializeRequestFailure(protocol, invalid);
+}
 var output = await handler(input, ct);
 return protocol.SerializeResponse(output, ct);
 // A thrown exception is serialized when protocol.TrySerializeError accepts it and
@@ -424,15 +424,19 @@ Constraint traits are enforced between deserialization and the handler, so a
 handler only sees input the model permits. The server enforces them because it
 is the authority on the contract.
 
-`SmithyValidator.FromSchema` compiles an operation's input schema into
-validators once, when the protocol is built, like the codecs compile their
-serializers. It returns `null` when no constraint is reachable from the
-schema, so an unconstrained operation pays nothing.
+`ServerOperation<TInput, TOutput>` calls `SmithyValidator.FromSchema` once
+when constructed. Every HTTP binding passes that validator to
+`SmithyServerRuntime.DispatchAsync`, and decoded calls pass it to
+`InvokeAsync`. The runtime skips validation when the schema yields no
+validator. For streaming inputs it checks the initial members without
+reading events or blob contents.
 
-A violation becomes `smithy.framework#ValidationException`. Every operation
-carries it as an implicit modeled error, so each protocol serializes it like
-any other error and generated clients deserialize it. Each violation is a
-`ValidationExceptionField` whose `path` is a JSON Pointer into the input.
+A violation becomes `smithy.framework#ValidationException`. HTTP dispatch
+passes it to `protocol.TrySerializeError`, and decoded invocation throws it.
+Every operation carries it as an implicit modeled error, so each protocol
+serializes it like any other error and generated clients deserialize it.
+Each violation is a `ValidationExceptionField` whose `path` is a JSON Pointer
+into the input.
 
 The model is the contract for every client of the service, whichever
 toolchain generates it, so the generators do not add the error to it. A

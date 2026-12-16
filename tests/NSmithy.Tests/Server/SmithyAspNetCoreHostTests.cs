@@ -1,6 +1,7 @@
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using NSmithy.Core.Validation;
 using NSmithy.Http;
 using NSmithy.Protocols.RestJson;
 using NSmithy.Server;
@@ -85,12 +86,39 @@ public sealed class SmithyAspNetCoreHostTests
             SmithyServerRuntime.Default,
             httpContext,
             protocol,
+            SmithyValidator.FromSchema(CreateUserSchema.Schema.Input),
             (input, _) => Task.FromResult(new CreateUserOutput(input.Name))
         );
 
         Assert.Equal(200, httpContext.Response.StatusCode);
         Assert.Equal("{\"name\":\"Ada\"}", Encoding.UTF8.GetString(body.ToArray()));
         Assert.Equal(body.Length, httpContext.Response.ContentLength);
+    }
+
+    [Fact]
+    public async Task DispatchForwardsTheInputValidatorToTheRuntime()
+    {
+        var operation = CreateUserSchema.Schema;
+        var protocol = new RestJson1Protocol()
+            .ForService(FixturesSchema.Schema)
+            .ForServerOperation(operation);
+        var httpContext = Post(new MemoryStream("""{"name":"Al"}"""u8.ToArray()));
+        httpContext.Request.Path = "/users";
+        httpContext.Request.ContentType = "application/json";
+
+        await SmithyAspNetCoreHost.DispatchAsync(
+            SmithyServerRuntime.Default,
+            httpContext,
+            protocol,
+            SmithyValidator.FromSchema(operation.Input),
+            (_, _) => throw new InvalidOperationException("Invalid input reached the handler.")
+        );
+
+        Assert.Equal(400, httpContext.Response.StatusCode);
+        Assert.Equal(
+            "ValidationException",
+            httpContext.Response.Headers["X-Amzn-Errortype"].Single()
+        );
     }
 
     [Fact]

@@ -22,6 +22,7 @@ public sealed class SmithyServerRuntimeTests
 
         var response = await new SmithyServerRuntime().DispatchAsync(
             protocol,
+            SmithyValidator.FromSchema(CreateUserSchema.Schema.Input),
             request,
             (input, _) =>
             {
@@ -45,6 +46,7 @@ public sealed class SmithyServerRuntimeTests
 
         var response = await new SmithyServerRuntime().DispatchAsync(
             protocol,
+            SmithyValidator.FromSchema(CreateUserSchema.Schema.Input),
             request,
             (input, _) => Task.FromResult(new CreateUserOutput(input.Name))
         );
@@ -60,6 +62,7 @@ public sealed class SmithyServerRuntimeTests
     {
         var response = await new SmithyServerRuntime().DispatchAsync(
             Protocol(),
+            SmithyValidator.FromSchema(CreateUserSchema.Schema.Input),
             Request(new CreateUserInput("Ada")),
             Raise<CreateUserOutput>(raising, new UserExists("Ada exists."))
         );
@@ -78,6 +81,7 @@ public sealed class SmithyServerRuntimeTests
         var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             new SmithyServerRuntime().DispatchAsync(
                 Protocol(),
+                SmithyValidator.FromSchema(CreateUserSchema.Schema.Input),
                 Request(new CreateUserInput("Ada")),
                 Raise<CreateUserOutput>(raising, unmodeled)
             )
@@ -95,6 +99,7 @@ public sealed class SmithyServerRuntimeTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             new SmithyServerRuntime().DispatchAsync(
                 Protocol(),
+                SmithyValidator.FromSchema(CreateUserSchema.Schema.Input),
                 Request(new CreateUserInput("Ada")),
                 (_, _) => Task.FromCanceled<CreateUserOutput>(cancellation.Token)
             )
@@ -138,6 +143,7 @@ public sealed class SmithyServerRuntimeTests
 
         var response = await new SmithyServerRuntime().DispatchAsync(
             protocol,
+            SmithyValidator.FromSchema(CreateUserSchema.Schema.Input),
             request,
             (input, _) =>
             {
@@ -176,6 +182,7 @@ public sealed class SmithyServerRuntimeTests
 
         var response = await new SmithyServerRuntime().DispatchAsync(
             protocol,
+            SmithyValidator.FromSchema(RenameUserSchema.Schema.Input),
             request,
             (input, _) => Task.FromResult(new RenameUserOutput(input.DisplayName))
         );

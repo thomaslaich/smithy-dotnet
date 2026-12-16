@@ -1,5 +1,4 @@
 using NSmithy.Core.Serde;
-using NSmithy.Core.Validation;
 using NSmithy.Http;
 
 namespace NSmithy.Protocols.Rest;
@@ -13,8 +12,7 @@ internal sealed class RestServerOperation<TInput, TOutput, TInputBuilder, TOutpu
     RestOperationPlan<TInput, TOutput, TInputBuilder, TOutputBuilder> plan,
     RestBodyFormat format,
     ModeledErrorSerializer errors,
-    RestErrorSerializer<MalformedRequestException>? malformedRequestSerializer,
-    ISmithyValidator<TInput>? inputValidator
+    RestErrorSerializer<MalformedRequestException>? malformedRequestSerializer
 ) : IServerOperationProtocol<TInput, TOutput>
 {
     // Read from the dialect once, here, rather than per request.
@@ -23,8 +21,6 @@ internal sealed class RestServerOperation<TInput, TOutput, TInputBuilder, TOutpu
     // The size of the last response body, so the next one usually fits its first buffer. Racy
     // across concurrent requests, which only costs a buffer that has to grow.
     private int responseSizeHint = 256;
-
-    public ISmithyValidator<TInput>? InputValidator { get; } = inputValidator;
 
     public bool StreamsRequestBody { get; } =
         plan.Input.Payload?.PayloadKind is PayloadKind.StreamingBlob or PayloadKind.EventStream;

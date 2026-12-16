@@ -33,7 +33,6 @@ public sealed class RestJson1ProtocolTests
 
         Assert.False(client is IServerOperationProtocol<TIn, TOut>);
         Assert.False(server is IClientOperationProtocol<TIn, TOut>);
-        Assert.NotNull(server.InputValidator);
     }
 
     // A required member bound to a header or query string never reaches the body codec, and a
@@ -217,6 +216,26 @@ public sealed class RestJson1ProtocolTests
         Assert.Equal("ada", input.UserId);
         Assert.Equal("abc123", input.Checksum);
         Assert.Same(payload, input.Payload);
+    }
+
+    [Fact]
+    public async Task DispatchValidatesTheChecksumWithoutReadingTheStreamingBlob()
+    {
+        using var payload = new MemoryStream("avatar bytes"u8.ToArray());
+        var operation = UploadUserAvatarSchema.Schema;
+        var request = RestService
+            .ForClientOperation(operation)
+            .SerializeRequest(
+                new UploadUserAvatarInput(Checksum: "x", Payload: payload, UserId: "ada")
+            );
+
+        await new RestJson1Protocol().AssertValidationErrorAsync(
+            FixturesSchema.Schema,
+            operation,
+            request,
+            "/checksum"
+        );
+        Assert.Equal(0, payload.Position);
     }
 
     [Fact]
