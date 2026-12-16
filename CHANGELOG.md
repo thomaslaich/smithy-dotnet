@@ -27,6 +27,11 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **RPC v2 and gRPC operations are split by side (breaking).** Every protocol returns a client-only
+  object from `ForClientOperation` and a server-only object from `ForServerOperation`. Removed
+  `IOperationProtocol<TInput, TOutput>` from `NSmithy.Http`: custom protocols implement
+  `IClientOperationProtocol<TInput, TOutput>` and `IServerOperationProtocol<TInput, TOutput>`
+  instead.
 - **Server input validation (breaking).** `ServerOperation<TInput, TOutput>` shares one validator
   across HTTP bindings and decoded invocations. Removed
   `IServerOperationProtocol<TInput, TOutput>.InputValidator`. Direct callers of
@@ -46,7 +51,7 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
     factory function, error discriminator, `rawStringPayloads`, `errorTypeHeader` and
     `requiresDeclaredContentType`.
   - `RestServiceProtocol.ForClientOperation` and `ForServerOperation` return separate client
-    and server implementations. Casting either to `IOperationProtocol<TInput, TOutput>` fails.
+    and server implementations.
   - `RestOperationProtocol<TInput, TOutput, TInputBuilder, TOutputBuilder>`, the static
     `RestProtocol`, `RestOperationBinding<TInput, TOutput, TInputBuilder, TOutputBuilder>` and the
     static `RestOperationBinding` are removed; the compiled per-operation layout is the internal

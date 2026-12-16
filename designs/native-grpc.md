@@ -8,7 +8,8 @@ How NSmithy speaks gRPC natively — its own proto codec and gRPC protocol, with
 Speak gRPC end to end without `protoc`, `Grpc.Tools`, or `Grpc.Net` — the same
 way NSmithy already speaks rpcv2Cbor and REST. gRPC becomes "just another
 protocol": a binary codec plus a transport binding that plugs into the existing
-`IServiceProtocol` / `IOperationProtocol<TInput, TOutput>` abstraction.
+`IServiceProtocol` abstraction, with one client and one server object per
+operation.
 
 ## The big picture
 
@@ -95,10 +96,16 @@ rich nested/map/enum/timestamp round trip.
 - `GrpcMessageFraming.cs` — the 5-byte length-prefixed frame (1 compression byte
   + 4 big-endian length).
 - `GrpcStatus.cs` — canonical gRPC status codes + HTTP→gRPC status mapping.
-- `GrpcProtocol.cs` — `GrpcProtocol.ForService(serviceSchema)` implementing
-  `IServiceProtocol`/`IOperationProtocol`. Method path `/{namespace}.{Service}/{Method}`,
+- `GrpcProtocol.cs` — `GrpcProtocol.ForService(serviceSchema)` returns the
+  `IServiceProtocol` that builds each side of an operation.
+- `GrpcOperationPlan.cs` and `GrpcEventStreamPlan.cs` — what both sides share:
+  the method path, the codecs, event framing, and the modeled errors.
+- `GrpcClientOperationProtocol.cs` and `GrpcServerOperationProtocol.cs` — the
+  `IClientOperationProtocol` and `IServerOperationProtocol` over that plan. The
+  client reads the status trailers; the server writes them, also for modeled
+  errors (`GrpcErrorWriter.cs`). Method path `/{namespace}.{Service}/{Method}`,
   content-type `application/grpc+proto`, `te: trailers`, framed proto bodies, and
-  and the `grpc-status`/`grpc-message` trailer error model, written through
+  the `grpc-status`/`grpc-message` trailer error model, written through
   `SmithyHttpServerResponse.Trailers` and read back through
   `SmithyHttpClientResponse.Trailer`.
 

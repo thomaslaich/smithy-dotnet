@@ -11,17 +11,23 @@ namespace NSmithy.Tests.Protocols.Grpc;
 
 /// <summary>
 /// Exercises the native gRPC protocol end to end through the shared
-/// <see cref="IServiceProtocol"/>/<see cref="IOperationProtocol{TInput, TOutput}"/> contract: client
-/// serialize → server deserialize → server serialize → client deserialize, plus the framing and
+/// <see cref="IServiceProtocol"/> contract: client serialize → server deserialize → server serialize → client deserialize, plus the framing and
 /// error paths. No protoc, Grpc.Tools, or Grpc.Net is involved.
 /// </summary>
 public sealed class GrpcProtocolTests
 {
-    private static IOperationProtocol<SayHelloInput, SayHelloOutput> BuildProtocol() =>
+    private static ProtocolSides<SayHelloInput, SayHelloOutput> BuildProtocol() =>
         BuildServiceProtocol().ForOperation(SayHelloSchema.Schema);
 
     private static IServiceProtocol BuildServiceProtocol() =>
         new GrpcProtocol().ForService(FixturesSchema.Schema);
+
+    [Fact]
+    public void ClientAndServerOperationsAreSeparate()
+    {
+        BuildServiceProtocol().AssertSeparateSides(SayHelloSchema.Schema);
+        BuildServiceProtocol().AssertSeparateSides(ChatSchema.Schema);
+    }
 
     private static ChatEvent Message(string text) => ChatEvent.FromMessage(new Echo(text));
 

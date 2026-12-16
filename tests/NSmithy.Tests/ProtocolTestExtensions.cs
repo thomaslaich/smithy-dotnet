@@ -57,58 +57,29 @@ internal static class ProtocolTestExtensions
     ) => protocol.SerializeResponse(output);
 
     /// <summary>
-    /// Both halves as one object. Production code takes one side or the other from
-    /// <see cref="IServiceProtocol"/> so neither compiles the other's work, but a round-trip test
-    /// wants a single object. A protocol whose server operation answers both sides is used as is
-    /// and otherwise each half comes from its own side, as REST's do.
+    /// Both sides of an operation, each from its own <see cref="IServiceProtocol"/> method, as one
+    /// object for round-trip tests.
     /// </summary>
-    public static IOperationProtocol<TInput, TOutput> ForOperation<TInput, TOutput>(
+    public static ProtocolSides<TInput, TOutput> ForOperation<TInput, TOutput>(
+        this IServiceProtocol protocol,
+        OperationSchema<TInput, TOutput> operation
+    ) => new(protocol.ForClientOperation(operation), protocol.ForServerOperation(operation));
+
+    /// <summary>Asserts that each side implements only its own interface.</summary>
+    public static void AssertSeparateSides<TInput, TOutput>(
         this IServiceProtocol protocol,
         OperationSchema<TInput, TOutput> operation
     )
     {
-        var server = protocol.ForServerOperation(operation);
-        return server as IOperationProtocol<TInput, TOutput>
-            ?? new BothSides<TInput, TOutput>(protocol.ForClientOperation(operation), server);
+        Assert.False(
+            protocol.ForClientOperation(operation) is IServerOperationProtocol<TInput, TOutput>
+        );
+        Assert.False(
+            protocol.ForServerOperation(operation) is IClientOperationProtocol<TInput, TOutput>
+        );
     }
 
-    private sealed class BothSides<TInput, TOutput>(
-        IClientOperationProtocol<TInput, TOutput> client,
-        IServerOperationProtocol<TInput, TOutput> server
-    ) : IOperationProtocol<TInput, TOutput>
-    {
-        public bool StreamsRequestBody => server.StreamsRequestBody;
-
-        public SmithyHttpRequest SerializeRequest(
-            TInput input,
-            CancellationToken cancellationToken = default
-        ) => client.SerializeRequest(input, cancellationToken);
-
-        public ValueTask<TOutput> DeserializeResponseAsync(
-            SmithyHttpClientResponse response,
-            CancellationToken cancellationToken = default
-        ) => client.DeserializeResponseAsync(response, cancellationToken);
-
-        public ValueTask<ResponseError?> ReadErrorAsync(
-            SmithyHttpClientResponse response,
-            CancellationToken cancellationToken = default
-        ) => client.ReadErrorAsync(response, cancellationToken);
-
-        public ValueTask<TInput> DeserializeRequestAsync(
-            SmithyHttpRequest request,
-            CancellationToken cancellationToken = default
-        ) => server.DeserializeRequestAsync(request, cancellationToken);
-
-        public SmithyHttpServerResponse SerializeResponse(
-            TOutput output,
-            CancellationToken cancellationToken = default
-        ) => server.SerializeResponse(output, cancellationToken);
-
-        public bool TrySerializeError(Exception exception, out SmithyHttpServerResponse response) =>
-            server.TrySerializeError(exception, out response);
-    }
-
-    public static IOperationProtocol<TInput, TOutput> ForOutputEventStreamOperation<
+    public static ProtocolSides<TInput, TOutput> ForOutputEventStreamOperation<
         TInput,
         TOutput,
         TOutputEvent
@@ -118,7 +89,7 @@ internal static class ProtocolTestExtensions
         Schema<TOutputEvent> outputEvent
     ) => protocol.ForOperation(operation);
 
-    public static IOperationProtocol<TInput, TOutput> ForInputEventStreamOperation<
+    public static ProtocolSides<TInput, TOutput> ForInputEventStreamOperation<
         TInput,
         TInputEvent,
         TOutput
@@ -128,7 +99,7 @@ internal static class ProtocolTestExtensions
         Schema<TInputEvent> inputEvent
     ) => protocol.ForOperation(operation);
 
-    public static IOperationProtocol<TInput, TOutput> ForDuplexEventStreamOperation<
+    public static ProtocolSides<TInput, TOutput> ForDuplexEventStreamOperation<
         TInput,
         TOutput,
         TInputEvent,
@@ -139,4 +110,40 @@ internal static class ProtocolTestExtensions
         Schema<TInputEvent> inputEvent,
         Schema<TOutputEvent> outputEvent
     ) => protocol.ForOperation(operation);
+}
+
+internal sealed class ProtocolSides<TInput, TOutput>(
+    IClientOperationProtocol<TInput, TOutput> client,
+    IServerOperationProtocol<TInput, TOutput> server
+) : IClientOperationProtocol<TInput, TOutput>, IServerOperationProtocol<TInput, TOutput>
+{
+    public bool StreamsRequestBody => server.StreamsRequestBody;
+
+    public SmithyHttpRequest SerializeRequest(
+        TInput input,
+        CancellationToken cancellationToken = default
+    ) => client.SerializeRequest(input, cancellationToken);
+
+    public ValueTask<TOutput> DeserializeResponseAsync(
+        SmithyHttpClientResponse response,
+        CancellationToken cancellationToken = default
+    ) => client.DeserializeResponseAsync(response, cancellationToken);
+
+    public ValueTask<ResponseError?> ReadErrorAsync(
+        SmithyHttpClientResponse response,
+        CancellationToken cancellationToken = default
+    ) => client.ReadErrorAsync(response, cancellationToken);
+
+    public ValueTask<TInput> DeserializeRequestAsync(
+        SmithyHttpRequest request,
+        CancellationToken cancellationToken = default
+    ) => server.DeserializeRequestAsync(request, cancellationToken);
+
+    public SmithyHttpServerResponse SerializeResponse(
+        TOutput output,
+        CancellationToken cancellationToken = default
+    ) => server.SerializeResponse(output, cancellationToken);
+
+    public bool TrySerializeError(Exception exception, out SmithyHttpServerResponse response) =>
+        server.TrySerializeError(exception, out response);
 }

@@ -195,8 +195,10 @@ The unbound protocol carries configuration. The service-bound protocol compiles
 and caches service information. Operation protocols compile bindings, codecs,
 validation, and error behavior once per operation and call side. Keep these
 stages unless measurement shows that a service-bound layer has no meaningful
-shared state. `IOperationProtocol<TInput, TOutput>` combines the two operation
-interfaces for implementation convenience; runtimes depend on their own half.
+shared state. No interface combines the two sides: `ForClientOperation` builds
+only the client side and `ForServerOperation` only the server side, each around
+its own compiled operation plan. See
+[serialization.md](serialization.md#protocol-model).
 
 The protocol interfaces, `ClientOperation`, and `SmithyClientRuntime` describe
 HTTP exchanges. Durable broker consumption needs its own execution model.
