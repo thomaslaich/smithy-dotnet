@@ -1,7 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
+using NSmithy.Http;
 
-namespace NSmithy.Http;
+namespace NSmithy.Client;
 
 public sealed class HttpClientTransport(HttpClient httpClient) : IHttpTransport
 {

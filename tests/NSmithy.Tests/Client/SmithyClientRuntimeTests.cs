@@ -24,7 +24,7 @@ public sealed class SmithyClientRuntimeTests
         var runtime = new SmithyClientRuntime(transport);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runtime.InvokeAsync(Binding(new ContentTextErrorProtocol()), "input")
+            Operation(runtime, new ContentTextErrorProtocol()).InvokeAsync("input")
         );
 
         Assert.Equal("""{"message":"bad city"}""", error.Message);
@@ -45,7 +45,7 @@ public sealed class SmithyClientRuntimeTests
         var runtime = new SmithyClientRuntime(transport);
 
         var error = await Assert.ThrowsAsync<SmithyClientException>(() =>
-            runtime.InvokeAsync(Binding(new TextProtocol()), "input")
+            Operation(runtime, new TextProtocol()).InvokeAsync("input")
         );
 
         Assert.Equal(HttpStatusCode.InternalServerError, error.StatusCode);
@@ -67,7 +67,7 @@ public sealed class SmithyClientRuntimeTests
         );
         var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
-        var output = await runtime.InvokeAsync(Binding(new TextProtocol()), "input");
+        var output = await Operation(runtime, new TextProtocol()).InvokeAsync("input");
 
         Assert.Equal("output", output);
         Assert.Equal(
@@ -87,7 +87,7 @@ public sealed class SmithyClientRuntimeTests
     }
 
     [Fact]
-    public async Task RuntimeInvokesOperationBinding()
+    public async Task ReusedHandleForwardsEachInputAndCancellationToken()
     {
         var transport = new RecordingTransport(
             new SmithyHttpClientResponse(
@@ -99,11 +99,16 @@ public sealed class SmithyClientRuntimeTests
             )
         );
         var runtime = new SmithyClientRuntime(transport);
+        var getForecast = Operation(runtime, new TextProtocol());
+        using var cancellation = new CancellationTokenSource();
 
-        var output = await runtime.InvokeAsync(Binding(new TextProtocol()), "input");
+        Assert.Equal("output", await getForecast.InvokeAsync("first", cancellation.Token));
+        Assert.Equal("/first", transport.Request.RequestUri);
+        Assert.Equal(cancellation.Token, transport.CancellationToken);
 
-        Assert.Equal("output", output);
-        Assert.Equal("/input", transport.Request.RequestUri);
+        Assert.Equal("output", await getForecast.InvokeAsync("second"));
+        Assert.Equal("/second", transport.Request.RequestUri);
+        Assert.Equal(CancellationToken.None, transport.CancellationToken);
     }
 
     [Fact]
@@ -124,13 +129,14 @@ public sealed class SmithyClientRuntimeTests
             [new RecordingInterceptor("one", calls)],
             endpoint: new Uri("https://api.example.com/base")
         );
-        var binding = new SmithyOperationBinding<string, string>(
+        var handle = new ClientOperation<string, string>(
+            runtime,
             ShapeId.Parse("example.weather#Weather"),
             ShapeId.Parse("example.weather#Watch"),
             new OutputStreamProtocol()
         );
 
-        var output = await runtime.InvokeAsync(binding, "input");
+        var output = await handle.InvokeAsync("input");
 
         Assert.Equal("stream-output", output);
         Assert.Equal(
@@ -170,7 +176,7 @@ public sealed class SmithyClientRuntimeTests
             endpoint: endpoint
         );
 
-        await runtime.InvokeAsync(Binding(new TextProtocol()), "input");
+        await Operation(runtime, new TextProtocol()).InvokeAsync("input");
 
         Assert.Equal([endpoint], endpoints);
     }
@@ -192,7 +198,7 @@ public sealed class SmithyClientRuntimeTests
             endpoint: new Uri("https://api.example.com/base")
         );
 
-        await runtime.InvokeAsync(Binding(new TextProtocol()), "input");
+        await Operation(runtime, new TextProtocol()).InvokeAsync("input");
 
         Assert.Equal("https://api.example.com/base/input", transport.Request.RequestUri);
     }
@@ -214,7 +220,7 @@ public sealed class SmithyClientRuntimeTests
             endpoint: new Uri("https://api.example.com")
         );
 
-        await runtime.InvokeAsync(Binding(new AbsoluteUriProtocol()), "input");
+        await Operation(runtime, new AbsoluteUriProtocol()).InvokeAsync("input");
 
         Assert.Equal("https://override.example/input", transport.Request.RequestUri);
     }
@@ -258,7 +264,7 @@ public sealed class SmithyClientRuntimeTests
             [new RecordingInterceptor("one", calls), new RecordingInterceptor("two", calls)]
         );
 
-        await runtime.InvokeAsync(Binding(new TextProtocol()), "input");
+        await Operation(runtime, new TextProtocol()).InvokeAsync("input");
 
         Assert.Equal(
             [
@@ -305,7 +311,7 @@ public sealed class SmithyClientRuntimeTests
             retryStrategy: new SmithySimpleRetryStrategy(maxAttempts: 2)
         );
 
-        var output = await runtime.InvokeAsync(Binding(new TextProtocol()), "input");
+        var output = await Operation(runtime, new TextProtocol()).InvokeAsync("input");
 
         Assert.Equal("output", output);
         Assert.Equal(2, transport.Attempts);
@@ -337,7 +343,7 @@ public sealed class SmithyClientRuntimeTests
             retryStrategy: new SmithySimpleRetryStrategy(maxAttempts: 2)
         );
 
-        await runtime.InvokeAsync(Binding(new TextProtocol()), "input");
+        await Operation(runtime, new TextProtocol()).InvokeAsync("input");
 
         Assert.Equal([1, 2], attempts);
     }
@@ -367,7 +373,7 @@ public sealed class SmithyClientRuntimeTests
             retryStrategy: new SmithySimpleRetryStrategy(maxAttempts: 2)
         );
 
-        await runtime.InvokeAsync(Binding(new TextProtocol()), "input");
+        await Operation(runtime, new TextProtocol()).InvokeAsync("input");
 
         Assert.Equal(
             ["/input?attempt=1", "/input?attempt=2"],
@@ -399,7 +405,7 @@ public sealed class SmithyClientRuntimeTests
             retryStrategy: new SmithySimpleRetryStrategy(maxAttempts: 2)
         );
         await Assert.ThrowsAsync<SmithyClientException>(() =>
-            runtime.InvokeAsync(Binding(new StreamingRequestProtocol()), "input")
+            Operation(runtime, new StreamingRequestProtocol()).InvokeAsync("input")
         );
 
         Assert.Equal(1, transport.Attempts);
@@ -423,7 +429,7 @@ public sealed class SmithyClientRuntimeTests
             retryStrategy: new SmithySimpleRetryStrategy(maxAttempts: 2)
         );
 
-        var output = await runtime.InvokeAsync(Binding(new TextProtocol()), "input");
+        var output = await Operation(runtime, new TextProtocol()).InvokeAsync("input");
 
         Assert.Equal("output", output);
         Assert.Equal(2, transport.Attempts);
@@ -439,7 +445,7 @@ public sealed class SmithyClientRuntimeTests
         var runtime = new SmithyClientRuntime(transport);
 
         await Assert.ThrowsAsync<HttpRequestException>(() =>
-            runtime.InvokeAsync(Binding(new TextProtocol()), "input")
+            Operation(runtime, new TextProtocol()).InvokeAsync("input")
         );
 
         Assert.Equal(1, transport.Attempts);
@@ -458,7 +464,7 @@ public sealed class SmithyClientRuntimeTests
         );
 
         await Assert.ThrowsAsync<HttpRequestException>(() =>
-            runtime.InvokeAsync(Binding(new TextProtocol()), "input")
+            Operation(runtime, new TextProtocol()).InvokeAsync("input")
         );
 
         Assert.Equal(2, transport.Attempts);
@@ -496,7 +502,7 @@ public sealed class SmithyClientRuntimeTests
             )
         );
 
-        var output = await runtime.InvokeAsync(Binding(new ContentTextErrorProtocol()), "input");
+        var output = await Operation(runtime, new ContentTextErrorProtocol()).InvokeAsync("input");
 
         Assert.Equal("output", output);
         var outcome = Assert.Single(outcomes);
@@ -521,7 +527,7 @@ public sealed class SmithyClientRuntimeTests
         var runtime = new SmithyClientRuntime(transport, [new RecordingInterceptor("one", calls)]);
 
         await Assert.ThrowsAsync<SmithyClientException>(() =>
-            runtime.InvokeAsync(Binding(new TextProtocol()), "input")
+            Operation(runtime, new TextProtocol()).InvokeAsync("input")
         );
 
         Assert.Equal("one:after-execution:SmithyClientException", calls[^1]);
@@ -545,7 +551,7 @@ public sealed class SmithyClientRuntimeTests
         );
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runtime.InvokeAsync(Binding(new TextProtocol()), "input")
+            Operation(runtime, new TextProtocol()).InvokeAsync("input")
         );
 
         Assert.Equal("before failed", error.Message);
@@ -571,7 +577,7 @@ public sealed class SmithyClientRuntimeTests
             retryStrategy: new SmithySimpleRetryStrategy(maxAttempts: 2)
         );
 
-        await runtime.InvokeAsync(Binding(new TextProtocol()), "input");
+        await Operation(runtime, new TextProtocol()).InvokeAsync("input");
 
         Assert.True(abandoned.Disposed);
     }
@@ -586,7 +592,7 @@ public sealed class SmithyClientRuntimeTests
         var runtime = new SmithyClientRuntime(transport);
 
         await Assert.ThrowsAsync<SmithyClientException>(() =>
-            runtime.InvokeAsync(Binding(new TextProtocol()), "input")
+            Operation(runtime, new TextProtocol()).InvokeAsync("input")
         );
 
         Assert.True(abandoned.Disposed);
@@ -600,7 +606,7 @@ public sealed class SmithyClientRuntimeTests
         var runtime = new SmithyClientRuntime(transport);
 
         await Assert.ThrowsAsync<FormatException>(() =>
-            runtime.InvokeAsync(Binding(new ThrowingDeserializationProtocol()), "input")
+            Operation(runtime, new ThrowingDeserializationProtocol()).InvokeAsync("input")
         );
 
         Assert.True(abandoned.Disposed);
@@ -613,7 +619,7 @@ public sealed class SmithyClientRuntimeTests
         var transport = new RecordingTransport(StreamingResponse(HttpStatusCode.OK, stream));
         var runtime = new SmithyClientRuntime(transport);
 
-        await runtime.InvokeAsync(Binding(new OutputStreamProtocol()), "input");
+        await Operation(runtime, new OutputStreamProtocol()).InvokeAsync("input");
 
         Assert.False(stream.Disposed);
     }
@@ -628,7 +634,7 @@ public sealed class SmithyClientRuntimeTests
             new RecordingTransport(StreamingResponse(HttpStatusCode.OK, stream))
         );
 
-        var output = await runtime.InvokeAsync(Binding(new BodyTextProtocol()), "input");
+        var output = await Operation(runtime, new BodyTextProtocol()).InvokeAsync("input");
 
         Assert.Equal("Bytes:body", output);
         Assert.True(stream.Disposed);
@@ -650,7 +656,7 @@ public sealed class SmithyClientRuntimeTests
             [new StreamingBodyInterceptor("body")]
         );
 
-        var output = await runtime.InvokeAsync(Binding(new BodyTextProtocol()), "input");
+        var output = await Operation(runtime, new BodyTextProtocol()).InvokeAsync("input");
 
         Assert.Equal("Bytes:body", output);
     }
@@ -666,7 +672,7 @@ public sealed class SmithyClientRuntimeTests
         );
 
         await Assert.ThrowsAsync<TimeoutException>(() =>
-            runtime.InvokeAsync(Binding(new TextProtocol()), "input")
+            Operation(runtime, new TextProtocol()).InvokeAsync("input")
         );
 
         Assert.Equal("one:after-execution:TimeoutException", calls[^1]);
@@ -681,7 +687,7 @@ public sealed class SmithyClientRuntimeTests
             operationTimeout: TimeSpan.FromSeconds(30)
         );
 
-        var invocation = runtime.InvokeAsync(Binding(new TextProtocol()), "input", cts.Token);
+        var invocation = Operation(runtime, new TextProtocol()).InvokeAsync("input", cts.Token);
         cts.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => invocation);
@@ -709,7 +715,7 @@ public sealed class SmithyClientRuntimeTests
         );
 
         await Assert.ThrowsAsync<TimeoutException>(() =>
-            runtime.InvokeAsync(Binding(new TextProtocol()), "input")
+            Operation(runtime, new TextProtocol()).InvokeAsync("input")
         );
 
         Assert.Equal(1, transport.Attempts);
@@ -754,10 +760,12 @@ public sealed class SmithyClientRuntimeTests
         return result;
     }
 
-    private static SmithyOperationBinding<string, string> Binding(
+    private static ClientOperation<string, string> Operation(
+        SmithyClientRuntime runtime,
         IClientOperationProtocol<string, string> protocol
     ) =>
         new(
+            runtime,
             ShapeId.Parse("example.weather#Weather"),
             ShapeId.Parse("example.weather#GetForecast"),
             protocol
@@ -767,6 +775,8 @@ public sealed class SmithyClientRuntimeTests
     {
         public SmithyHttpRequest Request { get; private set; } = null!;
 
+        public CancellationToken CancellationToken { get; private set; }
+
         public Task<SmithyHttpClientResponse> SendAsync(
             SmithyHttpRequest request,
             SmithyHttpClientResponseMode responseMode,
@@ -774,6 +784,7 @@ public sealed class SmithyClientRuntimeTests
         )
         {
             Request = request;
+            CancellationToken = cancellationToken;
             return Task.FromResult(response);
         }
     }

@@ -88,6 +88,11 @@ class ClientGeneratorTest {
     assertTrue(client.contains("type CafeClientConfig ="), client);
     assertTrue(client.contains("global.NSmithy.Protocols.RestJson.RestJson1Protocol()"), client);
     assertTrue(client.contains("interface ICafeClient with"), client);
+    assertTrue(client.contains("let operationOrder ="), client);
+    assertTrue(
+        client.contains("serviceClient.Operation(global.Example.Cafe.Schemas.OrderSchema.Schema"),
+        client);
+    assertTrue(client.contains("operationOrder.InvokeAsync(input,"), client);
   }
 
   @Test
@@ -125,7 +130,7 @@ class ClientGeneratorTest {
   void fillsInAMissingIdempotencyToken() {
     String client = generate(MODEL, true).expectFileString(CLIENT);
 
-    assertTrue(client.contains("config.IdempotencyTokenProvider"), client);
+    assertTrue(client.contains("serviceClient.CreateIdempotencyToken()"), client);
     assertTrue(client.contains("Token = (match input.Token with"), client);
   }
 

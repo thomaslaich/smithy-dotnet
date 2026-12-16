@@ -23,18 +23,15 @@ type ShopClientConfig =
     new(source: ShopClientConfig) = { inherit global.NSmithy.Client.SmithyClientConfig(source) }
 
 [<Sealed>]
-type ShopClient
-    private (parts: global.NSmithy.Client.SmithyHttpClientEnvironment * global.NSmithy.Client.SmithyClientConfig) =
+type ShopClient private (serviceClient: global.NSmithy.Client.SmithyServiceClient) =
     static let modeledAuthSchemes: global.System.Collections.Generic.IReadOnlyList<string> =
         global.System.Array.Empty<string>()
 
-    let environment, config = parts
-
-    let bindings =
+    let operationPlaceOrder =
         try
-            {| PlaceOrder = environment.Bind(global.Acme.Shop.Schemas.PlaceOrderSchema.Schema) |}
+            serviceClient.Operation(global.Acme.Shop.Schemas.PlaceOrderSchema.Schema)
         with _ ->
-            environment.Dispose()
+            serviceClient.Dispose()
             reraise ()
 
     /// <summary>A client that sends requests to <c>endpoint</c>.</summary>
@@ -52,19 +49,16 @@ type ShopClient
     new(runtime: global.NSmithy.Client.SmithyClientRuntime, ?config: ShopClientConfig) =
         new ShopClient(ShopClient.WithRuntime(runtime, config))
 
-    static member private Owned
-        (config: ShopClientConfig)
-        : global.NSmithy.Client.SmithyHttpClientEnvironment * global.NSmithy.Client.SmithyClientConfig =
+    static member private Owned(config: ShopClientConfig) : global.NSmithy.Client.SmithyServiceClient =
         global.System.ArgumentNullException.ThrowIfNull(config)
 
-        global.NSmithy.Client.SmithyHttpClientEnvironment.Create(
+        global.NSmithy.Client.SmithyServiceClient.Create(
             global.Acme.Shop.Schemas.ShopSchema.Schema,
             config,
             global.System.Func<global.NSmithy.Http.IProtocol>(fun () ->
                 global.NSmithy.Protocols.RestJson.RestJson1Protocol() :> global.NSmithy.Http.IProtocol),
             modeledAuthSchemes
-        ),
-        config :> global.NSmithy.Client.SmithyClientConfig
+        )
 
     static member private WithEndpoint
         (endpoint: global.System.Uri, config: ShopClientConfig option)
@@ -81,36 +75,34 @@ type ShopClient
 
     static member private WithHttpClient
         (httpClient: global.System.Net.Http.HttpClient, config: ShopClientConfig option)
-        : global.NSmithy.Client.SmithyHttpClientEnvironment * global.NSmithy.Client.SmithyClientConfig =
+        : global.NSmithy.Client.SmithyServiceClient =
         global.System.ArgumentNullException.ThrowIfNull(httpClient)
 
         let config =
             global.Microsoft.FSharp.Core.Option.defaultWith (fun () -> ShopClientConfig()) config
 
-        global.NSmithy.Client.SmithyHttpClientEnvironment.Create(
+        global.NSmithy.Client.SmithyServiceClient.Create(
             global.Acme.Shop.Schemas.ShopSchema.Schema,
             config,
             global.System.Func<global.NSmithy.Http.IProtocol>(fun () ->
                 global.NSmithy.Protocols.RestJson.RestJson1Protocol() :> global.NSmithy.Http.IProtocol),
             modeledAuthSchemes,
             httpClient = httpClient
-        ),
-        config :> global.NSmithy.Client.SmithyClientConfig
+        )
 
     static member private WithRuntime
         (runtime: global.NSmithy.Client.SmithyClientRuntime, config: ShopClientConfig option)
-        : global.NSmithy.Client.SmithyHttpClientEnvironment * global.NSmithy.Client.SmithyClientConfig =
+        : global.NSmithy.Client.SmithyServiceClient =
         let config =
             global.Microsoft.FSharp.Core.Option.defaultWith (fun () -> ShopClientConfig()) config
 
-        global.NSmithy.Client.SmithyHttpClientEnvironment.FromRuntime(
+        global.NSmithy.Client.SmithyServiceClient.FromRuntime(
             global.Acme.Shop.Schemas.ShopSchema.Schema,
             runtime,
             config,
             global.System.Func<global.NSmithy.Http.IProtocol>(fun () ->
                 global.NSmithy.Protocols.RestJson.RestJson1Protocol() :> global.NSmithy.Http.IProtocol)
-        ),
-        config :> global.NSmithy.Client.SmithyClientConfig
+        )
 
     /// <summary>
     /// Places an order.
@@ -126,8 +118,7 @@ type ShopClient
         task {
             try
                 let! output =
-                    environment.Runtime.InvokeAsync(
-                        bindings.PlaceOrder,
+                    operationPlaceOrder.InvokeAsync(
                         input,
                         global.Microsoft.FSharp.Core.Operators.defaultArg
                             cancellationToken
@@ -142,10 +133,10 @@ type ShopClient
                     )
         }
 
-    member _.Dispose() = environment.Dispose()
+    member _.Dispose() = serviceClient.Dispose()
 
     interface IShopClient with
-        member _.Dispose() = environment.Dispose()
+        member _.Dispose() = serviceClient.Dispose()
 
         member this.PlaceOrderAsync(input, ?cancellationToken) =
             this.PlaceOrderAsync(input, ?cancellationToken = cancellationToken)

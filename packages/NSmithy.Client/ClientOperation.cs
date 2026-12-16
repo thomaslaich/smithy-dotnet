@@ -5,16 +5,14 @@ using NSmithy.Http;
 namespace NSmithy.Client;
 
 /// <summary>
-/// A precomputed operation handle: the Smithy identifiers plus the operation-bound protocol.
-/// Generated clients bind each operation once at construction with
-/// <see cref="SmithyHttpClientEnvironment.Bind{TInput, TOutput}"/> and pass the binding to
-/// <see cref="SmithyClientRuntime.InvokeAsync{TInput, TOutput}"/> on every call. Pure data —
-/// request-mutating traits (<c>@requestCompression</c>, <c>@httpChecksumRequired</c>) are applied
-/// by the protocol during serialization.
+/// A reusable operation handle created by <see cref="SmithyServiceClient.Operation{TInput, TOutput}"/>.
 /// </summary>
-public sealed class SmithyOperationBinding<TInput, TOutput>
+public sealed class ClientOperation<TInput, TOutput>
 {
-    public SmithyOperationBinding(
+    private readonly SmithyClientRuntime runtime;
+
+    public ClientOperation(
+        SmithyClientRuntime runtime,
         ShapeId serviceId,
         ShapeId operationId,
         IClientOperationProtocol<TInput, TOutput> protocol,
@@ -23,6 +21,7 @@ public sealed class SmithyOperationBinding<TInput, TOutput>
         OperationSchema<TInput, TOutput>? operation = null
     )
     {
+        ArgumentNullException.ThrowIfNull(runtime);
         ArgumentException.ThrowIfNullOrWhiteSpace(serviceId.Name, nameof(serviceId));
         ArgumentException.ThrowIfNullOrWhiteSpace(operationId.Name, nameof(operationId));
         ArgumentNullException.ThrowIfNull(protocol);
@@ -30,10 +29,11 @@ public sealed class SmithyOperationBinding<TInput, TOutput>
         if (operation is not null && operation.Id != operationId)
         {
             throw new ArgumentException(
-                "Operation schema must match the binding's operation ID.",
+                "Operation schema must match the operation ID.",
                 nameof(operation)
             );
         }
+        this.runtime = runtime;
         Operation = operation;
         ServiceId = serviceId;
         OperationId = operationId;
@@ -44,6 +44,10 @@ public sealed class SmithyOperationBinding<TInput, TOutput>
         ServiceIdTag = serviceId.ToString();
     }
 
+    /// <summary>Invokes this operation on its client's runtime.</summary>
+    public Task<TOutput> InvokeAsync(TInput input, CancellationToken cancellationToken = default) =>
+        runtime.InvokeAsync(this, input, cancellationToken);
+
     /// <summary>The modeled operation, when available. Generated clients always supply it.</summary>
     public OperationSchema<TInput, TOutput>? Operation { get; }
 
@@ -53,19 +57,10 @@ public sealed class SmithyOperationBinding<TInput, TOutput>
 
     public IClientOperationProtocol<TInput, TOutput> Protocol { get; }
 
-    /// <summary>
-    /// The span name for this operation, built once here rather than interpolated per invocation.
-    /// <see cref="System.Diagnostics.ActivitySource.StartActivity(string, System.Diagnostics.ActivityKind)"/>
-    /// returns null when nothing is subscribed, but its argument is evaluated either way, so
-    /// interpolating at the call site allocated a string on every call to hand to a method that
-    /// usually discards it.
-    /// </summary>
+    // Cache both strings per operation. StartActivity's name is evaluated even
+    // without listeners, and ShapeId.ToString() allocates the service tag.
     internal string ActivityName { get; }
 
-    /// <summary>
-    /// The <c>rpc.service</c> metric dimension. <see cref="ShapeId.ToString"/> allocates, and the
-    /// value is constant per binding, so it is materialized once with the binding.
-    /// </summary>
     internal string ServiceIdTag { get; }
 
     /// <summary>

@@ -9,7 +9,7 @@ internal readonly struct OperationTelemetry : IDisposable
     private readonly long startTimestamp;
     private readonly TagList tags;
 
-    // Both strings are constant per binding and materialized with it, so no listener costs a
+    // Both strings are constant per operation and materialized with it, so no listener costs a
     // string interpolation or a ShapeId.ToString() per call.
     public OperationTelemetry(string activityName, string service, string method)
     {

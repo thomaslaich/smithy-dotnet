@@ -201,8 +201,8 @@ body outlives it.
 
 ## Responsibilities
 
-Generated clients bind operation schemas once and call the selected operation
-protocol; they never branch on protocol-specific streaming behavior.
+Generated clients invoke the same `ClientOperation` handles for unary and
+streaming calls. The selected protocol determines how streams travel on the wire.
 
 Protocols own request URI, method, and header binding; payload binding; event
 framing; response and error discrimination; trailer handling; and content
@@ -217,7 +217,8 @@ cancellation propagation, the response buffering mode, and stream ownership.
   `ReadEventStream` serializer calls.
 - `NSmithy.EventStream`: `vnd.amazon.eventstream` message framing and the
   shared Smithy event semantics.
-- `NSmithy.Http`: the body union, the transport, and the protocol interfaces.
+- `NSmithy.Http` defines the body union and the protocol interfaces.
+- `NSmithy.Client` provides the HTTP transport and runs each operation.
 - Protocol packages: everything wire-specific, such as gRPC's frame prefix and
   trailers, REST payload binding, and rpcv2Cbor's initial messages.
 

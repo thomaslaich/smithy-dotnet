@@ -5,26 +5,27 @@ using NSmithy.Http;
 namespace NSmithy.Client;
 
 /// <summary>
-/// The HTTP execution environment of a generated client: the runtime that invokes operations and
-/// the protocol bound to the client's service. Generated clients bind each operation once with
-/// <see cref="Bind{TInput, TOutput}"/>. Disposing the environment releases only the HttpClient it
-/// created; supplied clients and runtimes remain caller-owned.
+/// The runtime and protocol for one service. Disposing the client releases only the
+/// HttpClient it created. Supplied clients and runtimes remain caller-owned.
 /// </summary>
-public sealed class SmithyHttpClientEnvironment : IDisposable
+public sealed class SmithyServiceClient : IDisposable
 {
     private readonly ShapeId serviceId;
+    private readonly Func<string>? idempotencyTokenProvider;
     private readonly HttpClient? ownedHttpClient;
 
-    private SmithyHttpClientEnvironment(
+    private SmithyServiceClient(
         ShapeId serviceId,
         SmithyClientRuntime runtime,
         IServiceProtocol serviceProtocol,
+        Func<string>? idempotencyTokenProvider,
         HttpClient? ownedHttpClient = null
     )
     {
         this.serviceId = serviceId;
         Runtime = runtime;
         ServiceProtocol = serviceProtocol;
+        this.idempotencyTokenProvider = idempotencyTokenProvider;
         this.ownedHttpClient = ownedHttpClient;
     }
 
@@ -32,21 +33,22 @@ public sealed class SmithyHttpClientEnvironment : IDisposable
 
     public IServiceProtocol ServiceProtocol { get; }
 
-    /// <summary>
-    /// Binds an operation of this environment's service: the service id comes from the service
-    /// schema the environment was created with, the operation id and protocol from
-    /// <paramref name="operation"/>. Pass the result to <see cref="SmithyClientRuntime.InvokeAsync{TInput, TOutput}"/>.
-    /// </summary>
+    /// <summary>Provides a token for an omitted <c>@idempotencyToken</c> member.</summary>
+    public string CreateIdempotencyToken() =>
+        idempotencyTokenProvider is null ? Guid.NewGuid().ToString() : idempotencyTokenProvider();
+
+    /// <summary>Creates a reusable handle for an operation of this service.</summary>
     /// <param name="authSchemeIds">The operation's effective auth scheme ids, in priority order.</param>
     /// <param name="hostPrefix">Expands the operation's <c>@endpoint</c> host prefix, if any.</param>
-    public SmithyOperationBinding<TInput, TOutput> Bind<TInput, TOutput>(
+    public ClientOperation<TInput, TOutput> Operation<TInput, TOutput>(
         OperationSchema<TInput, TOutput> operation,
         IReadOnlyList<string>? authSchemeIds = null,
         Func<TInput, string>? hostPrefix = null
     )
     {
         ArgumentNullException.ThrowIfNull(operation);
-        return new SmithyOperationBinding<TInput, TOutput>(
+        return new ClientOperation<TInput, TOutput>(
+            Runtime,
             serviceId,
             operation.Id,
             ServiceProtocol.ForClientOperation(operation),
@@ -70,7 +72,7 @@ public sealed class SmithyHttpClientEnvironment : IDisposable
     /// Interceptors the generated client adds for its service, such as AWS checksums. They run
     /// after <c>Config.Interceptors</c> on the request side and before them on the response side.
     /// </param>
-    public static SmithyHttpClientEnvironment Create(
+    public static SmithyServiceClient Create(
         ServiceSchema service,
         SmithyClientConfig config,
         Func<IProtocol> defaultProtocol,
@@ -125,10 +127,11 @@ public sealed class SmithyHttpClientEnvironment : IDisposable
                 config.DisableHostPrefixInjection,
                 config.UserAgent
             );
-            return new SmithyHttpClientEnvironment(
+            return new SmithyServiceClient(
                 service.Id,
                 runtime,
                 serviceProtocol,
+                config.IdempotencyTokenProvider,
                 ownedClient
             );
         }
@@ -138,27 +141,6 @@ public sealed class SmithyHttpClientEnvironment : IDisposable
             throw;
         }
     }
-
-    // Kept for client libraries compiled against Create without serviceInterceptors.
-    public static SmithyHttpClientEnvironment Create(
-        ServiceSchema service,
-        SmithyClientConfig config,
-        Func<IProtocol> defaultProtocol,
-        IReadOnlyList<string> modeledAuthSchemes,
-        SmithyHttpVersionPreference? modeledHttpVersion,
-        HttpClient? httpClient,
-        Func<Uri?, IEndpointResolver>? modeledEndpointResolver
-    ) =>
-        Create(
-            service,
-            config,
-            defaultProtocol,
-            modeledAuthSchemes,
-            modeledHttpVersion,
-            httpClient,
-            modeledEndpointResolver,
-            null
-        );
 
     /// <summary>
     /// Applies protocol defaults to an owned or factory-created HttpClient. Factory registrations
@@ -182,10 +164,9 @@ public sealed class SmithyHttpClientEnvironment : IDisposable
     }
 
     /// <summary>
-    /// Binds the service to a caller-owned runtime. Only Protocol is read from config;
-    /// the supplied runtime already defines transport, authentication, retries and interceptors.
+    /// Uses a caller-owned runtime. Only Protocol and IdempotencyTokenProvider come from config.
     /// </summary>
-    public static SmithyHttpClientEnvironment FromRuntime(
+    public static SmithyServiceClient FromRuntime(
         ServiceSchema service,
         SmithyClientRuntime runtime,
         SmithyClientConfig config,
@@ -196,10 +177,11 @@ public sealed class SmithyHttpClientEnvironment : IDisposable
         ArgumentNullException.ThrowIfNull(runtime);
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(defaultProtocol);
-        return new SmithyHttpClientEnvironment(
+        return new SmithyServiceClient(
             service.Id,
             runtime,
-            (config.Protocol ?? defaultProtocol()).ForService(service)
+            (config.Protocol ?? defaultProtocol()).ForService(service),
+            config.IdempotencyTokenProvider
         );
     }
 

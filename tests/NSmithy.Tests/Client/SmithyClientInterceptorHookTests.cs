@@ -21,7 +21,7 @@ public sealed class SmithyClientInterceptorHookTests
         };
         var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
-        var output = await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
+        var output = await Operation(runtime, new BodyProtocol()).InvokeAsync("input");
 
         Assert.Equal("replaced", output);
     }
@@ -43,7 +43,8 @@ public sealed class SmithyClientInterceptorHookTests
         };
         var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
-        var output = await runtime.InvokeAsync(Binding(new BodyProtocol(streaming: true)), "input");
+        var output = await Operation(runtime, new BodyProtocol(streaming: true))
+            .InvokeAsync("input");
 
         Assert.Equal("STREAMED", output);
         Assert.NotNull(wrapper);
@@ -78,7 +79,7 @@ public sealed class SmithyClientInterceptorHookTests
             retryStrategy: new SmithySimpleRetryStrategy(maxAttempts: 2)
         );
 
-        var output = await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
+        var output = await Operation(runtime, new BodyProtocol()).InvokeAsync("input");
 
         Assert.Equal("ok", output);
         Assert.Equal(1, retryLoopCalls);
@@ -97,7 +98,7 @@ public sealed class SmithyClientInterceptorHookTests
         };
         var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
-        var output = await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
+        var output = await Operation(runtime, new BodyProtocol()).InvokeAsync("input");
 
         Assert.Equal("recovered", output);
     }
@@ -112,7 +113,7 @@ public sealed class SmithyClientInterceptorHookTests
             [new OrderInterceptor("first", calls), new OrderInterceptor("second", calls)]
         );
 
-        await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
+        await Operation(runtime, new BodyProtocol()).InvokeAsync("input");
 
         Assert.Equal(
             [
@@ -157,7 +158,7 @@ public sealed class SmithyClientInterceptorHookTests
         };
         var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
-        await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
+        await Operation(runtime, new BodyProtocol()).InvokeAsync("input");
 
         Assert.Equal("decided", observed);
     }
@@ -174,7 +175,7 @@ public sealed class SmithyClientInterceptorHookTests
         var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
         await Assert.ThrowsAsync<FormatException>(() =>
-            runtime.InvokeAsync(Binding(new BodyProtocol(streaming: true)), "input")
+            Operation(runtime, new BodyProtocol(streaming: true)).InvokeAsync("input")
         );
 
         Assert.True(body.Disposed);
@@ -189,7 +190,7 @@ public sealed class SmithyClientInterceptorHookTests
         var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runtime.InvokeAsync(Binding(new BodyProtocol(streaming: true)), "input")
+            Operation(runtime, new BodyProtocol(streaming: true)).InvokeAsync("input")
         );
 
         Assert.True(body.Disposed);
@@ -207,7 +208,7 @@ public sealed class SmithyClientInterceptorHookTests
         };
         var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
-        await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
+        await Operation(runtime, new BodyProtocol()).InvokeAsync("input");
 
         Assert.Equal("input-defaulted", serialized);
         Assert.Equal("/input-defaulted", Assert.Single(transport.Requests).RequestUri);
@@ -232,7 +233,7 @@ public sealed class SmithyClientInterceptorHookTests
         );
 
         await Assert.ThrowsAsync<FormatException>(() =>
-            runtime.InvokeAsync(Binding(new BodyProtocol(streaming: true)), "input")
+            Operation(runtime, new BodyProtocol(streaming: true)).InvokeAsync("input")
         );
 
         Assert.Single(transport.Requests);
@@ -251,7 +252,7 @@ public sealed class SmithyClientInterceptorHookTests
         var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
         await Assert.ThrowsAsync<FormatException>(() =>
-            runtime.InvokeAsync(Binding(new BodyProtocol(throwOnError: true)), "input")
+            Operation(runtime, new BodyProtocol(throwOnError: true)).InvokeAsync("input")
         );
 
         Assert.True(replacement.Disposed);
@@ -274,7 +275,7 @@ public sealed class SmithyClientInterceptorHookTests
         var runtime = new SmithyClientRuntime(transport, [first, second]);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runtime.InvokeAsync(Binding(new BodyProtocol()), "input")
+            Operation(runtime, new BodyProtocol()).InvokeAsync("input")
         );
 
         Assert.StartsWith(nameof(DelegateInterceptor), error.Message, StringComparison.Ordinal);
@@ -290,7 +291,7 @@ public sealed class SmithyClientInterceptorHookTests
         var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runtime.InvokeAsync(Binding(new BodyProtocol()), "input")
+            Operation(runtime, new BodyProtocol()).InvokeAsync("input")
         );
     }
 
@@ -301,7 +302,7 @@ public sealed class SmithyClientInterceptorHookTests
         var interceptor = new DelegateInterceptor { ModifyInput = (_, input) => input };
         var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
-        await runtime.InvokeAsync(Binding(new BodyProtocol()), null!);
+        await Operation(runtime, new BodyProtocol()).InvokeAsync(null!);
 
         Assert.Equal("/", Assert.Single(transport.Requests).RequestUri);
     }
@@ -314,7 +315,7 @@ public sealed class SmithyClientInterceptorHookTests
         var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runtime.InvokeAsync(Binding(new BodyProtocol()), "input")
+            Operation(runtime, new BodyProtocol()).InvokeAsync("input")
         );
         Assert.Empty(transport.Requests);
     }
@@ -327,7 +328,7 @@ public sealed class SmithyClientInterceptorHookTests
         var runtime = new SmithyClientRuntime(transport, [interceptor]);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runtime.InvokeAsync(Binding(new BodyProtocol()), "input")
+            Operation(runtime, new BodyProtocol()).InvokeAsync("input")
         );
         Assert.Empty(transport.Requests);
     }
@@ -352,20 +353,21 @@ public sealed class SmithyClientInterceptorHookTests
             new SequenceTransport(Buffered(HttpStatusCode.OK, "ok")),
             [interceptor]
         );
-        var binding = new SmithyOperationBinding<string, string>(
+        var handle = new ClientOperation<string, string>(
+            runtime,
             ShapeId.Parse("example.weather#Weather"),
             ShapeId.Parse("example.weather#GetForecast"),
             new BodyProtocol(),
             operation: schema
         );
 
-        await runtime.InvokeAsync(binding, "input");
+        await handle.InvokeAsync("input");
 
         Assert.True(hasTrait);
     }
 
     [Fact]
-    public async Task ContextHasNoOperationSchemaWhenTheBindingHasNone()
+    public async Task ContextHasNoOperationSchemaWhenTheHandleHasNone()
     {
         bool? found = null;
         var interceptor = new DelegateInterceptor
@@ -378,15 +380,17 @@ public sealed class SmithyClientInterceptorHookTests
             [interceptor]
         );
 
-        await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
+        await Operation(runtime, new BodyProtocol()).InvokeAsync("input");
 
         Assert.False(found);
     }
 
-    private static SmithyOperationBinding<string, string> Binding(
+    private static ClientOperation<string, string> Operation(
+        SmithyClientRuntime runtime,
         IClientOperationProtocol<string, string> protocol
     ) =>
         new(
+            runtime,
             ShapeId.Parse("example.weather#Weather"),
             ShapeId.Parse("example.weather#GetForecast"),
             protocol

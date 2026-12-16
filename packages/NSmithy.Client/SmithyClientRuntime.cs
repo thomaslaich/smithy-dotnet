@@ -52,24 +52,12 @@ public sealed class SmithyClientRuntime(
                 "Operation timeout must be positive."
             );
 
-    public Task<TOutput> InvokeAsync<TInput, TOutput>(
-        SmithyOperationBinding<TInput, TOutput> binding,
-        TInput input,
-        CancellationToken cancellationToken = default
-    )
-    {
-        ArgumentNullException.ThrowIfNull(binding);
-        return InvokeCoreAsync(binding, input, cancellationToken);
-    }
-
-    private bool CanInvokeDirect<TInput, TOutput>(
-        SmithyOperationBinding<TInput, TOutput> binding
-    ) =>
+    private bool CanInvokeDirect<TInput, TOutput>(ClientOperation<TInput, TOutput> handle) =>
         operationTimeout is null
         && retryStrategy is null
         && interceptors.Length == 0
         && (endpointResolver is null || endpointResolver.StaticEndpoint is not null)
-        && (binding.AuthSchemeIds.Count == 0 || authSchemes.Count == 0)
+        && (handle.AuthSchemeIds.Count == 0 || authSchemes.Count == 0)
         && !SmithyClientTelemetry.ActivitySource.HasListeners()
         && !SmithyClientTelemetry.Attempts.Enabled
         && !SmithyClientTelemetry.Errors.Enabled
@@ -80,15 +68,13 @@ public sealed class SmithyClientRuntime(
     // the response hooks, buffers a unary response and classifies an error. The direct path is this
     // method without an execution: one attempt with no wrappers. Attempts run inline rather than in
     // a helper so that the direct path is a single async state machine.
-    private async Task<TOutput> InvokeCoreAsync<TInput, TOutput>(
-        SmithyOperationBinding<TInput, TOutput> binding,
+    internal async Task<TOutput> InvokeAsync<TInput, TOutput>(
+        ClientOperation<TInput, TOutput> handle,
         TInput input,
         CancellationToken callerToken
     )
     {
-        using var execution = CanInvokeDirect(binding)
-            ? null
-            : BeginExecution(binding, callerToken);
+        using var execution = CanInvokeDirect(handle) ? null : BeginExecution(handle, callerToken);
         var bodies = new ResponseBodies();
         TOutput output;
         try
@@ -98,12 +84,12 @@ public sealed class SmithyClientRuntime(
             {
                 // The direct path makes one attempt, so its request is prepared as serialized.
                 var resolvedEndpoint = ApplyHostPrefix(
-                    binding,
+                    handle,
                     input,
                     endpointResolver?.StaticEndpoint
                 );
                 request = AttemptRequest.Prepare(
-                    binding.Protocol.SerializeRequest(input, callerToken),
+                    handle.Protocol.SerializeRequest(input, callerToken),
                     resolvedEndpoint,
                     userAgent,
                     clone: false
@@ -113,7 +99,7 @@ public sealed class SmithyClientRuntime(
             {
                 await ResolveEndpointAndAuthAsync(
                         execution,
-                        binding,
+                        handle,
                         input,
                         execution.CancellationToken
                     )
@@ -123,7 +109,7 @@ public sealed class SmithyClientRuntime(
                     input = BeforeSerialization(execution.Context!, input);
                 }
 
-                request = binding.Protocol.SerializeRequest(input, callerToken);
+                request = handle.Protocol.SerializeRequest(input, callerToken);
                 if (interceptors.Length > 0)
                 {
                     // The request hooks hand their result back through the execution, so these
@@ -232,7 +218,7 @@ public sealed class SmithyClientRuntime(
                     bodies.Receive(response.Body);
                 }
 
-                var responseError = await binding
+                var responseError = await handle
                     .Protocol.ReadErrorAsync(response, execution?.CancellationToken ?? callerToken)
                     .ConfigureAwait(false);
                 if (responseError is null)
@@ -261,7 +247,7 @@ public sealed class SmithyClientRuntime(
                 execution.EndAttempt();
             }
 
-            output = await binding
+            output = await handle
                 .Protocol.DeserializeResponseAsync(
                     response,
                     response.Body is SmithyHttpBody.Streaming
@@ -333,19 +319,19 @@ public sealed class SmithyClientRuntime(
         new($"{source.GetType().Name}.{member} returned null.");
 
     private ClientExecution BeginExecution<TInput, TOutput>(
-        SmithyOperationBinding<TInput, TOutput> binding,
+        ClientOperation<TInput, TOutput> handle,
         CancellationToken callerToken
     )
     {
         var needsContext =
             interceptors.Length > 0
             || retryStrategy is not null
-            || (binding.AuthSchemeIds.Count > 0 && authSchemes.Count > 0);
+            || (handle.AuthSchemeIds.Count > 0 && authSchemes.Count > 0);
         return new ClientExecution(
-            needsContext ? CreateContext(binding) : null,
-            binding.ActivityName,
-            binding.ServiceIdTag,
-            binding.OperationId.Name,
+            needsContext ? CreateContext(handle) : null,
+            handle.ActivityName,
+            handle.ServiceIdTag,
+            handle.OperationId.Name,
             operationTimeout,
             callerToken
         );
@@ -360,54 +346,49 @@ public sealed class SmithyClientRuntime(
     // machine, off the path entirely.
     private ValueTask ResolveEndpointAndAuthAsync<TInput, TOutput>(
         ClientExecution execution,
-        SmithyOperationBinding<TInput, TOutput> binding,
+        ClientOperation<TInput, TOutput> handle,
         TInput input,
         CancellationToken cancellationToken
     )
     {
         if (endpointResolver is null || endpointResolver.StaticEndpoint is not null)
         {
-            SelectEndpointAndAuth(execution, binding, input, endpointResolver?.StaticEndpoint);
+            SelectEndpointAndAuth(execution, handle, input, endpointResolver?.StaticEndpoint);
             return ValueTask.CompletedTask;
         }
 
-        return ResolveDynamicEndpointAndAuthAsync(execution, binding, input, cancellationToken);
+        return ResolveDynamicEndpointAndAuthAsync(execution, handle, input, cancellationToken);
     }
 
     private async ValueTask ResolveDynamicEndpointAndAuthAsync<TInput, TOutput>(
         ClientExecution execution,
-        SmithyOperationBinding<TInput, TOutput> binding,
+        ClientOperation<TInput, TOutput> handle,
         TInput input,
         CancellationToken cancellationToken
     )
     {
         var resolvedEndpoint = await endpointResolver!
             .ResolveEndpointAsync(
-                new SmithyEndpointParameters(
-                    binding.ServiceId,
-                    binding.OperationId,
-                    endpoint,
-                    input
-                )
+                new SmithyEndpointParameters(handle.ServiceId, handle.OperationId, endpoint, input)
                 {
-                    Operation = binding.Operation,
+                    Operation = handle.Operation,
                 },
                 cancellationToken
             )
             .ConfigureAwait(false);
-        SelectEndpointAndAuth(execution, binding, input, resolvedEndpoint);
+        SelectEndpointAndAuth(execution, handle, input, resolvedEndpoint);
     }
 
     private void SelectEndpointAndAuth<TInput, TOutput>(
         ClientExecution execution,
-        SmithyOperationBinding<TInput, TOutput> binding,
+        ClientOperation<TInput, TOutput> handle,
         TInput input,
         SmithyEndpoint? resolvedEndpoint
     )
     {
-        resolvedEndpoint = ApplyHostPrefix(binding, input, resolvedEndpoint);
+        resolvedEndpoint = ApplyHostPrefix(handle, input, resolvedEndpoint);
         var authScheme = SmithyAuthSchemeResolver.SelectScheme(
-            binding.AuthSchemeIds,
+            handle.AuthSchemeIds,
             resolvedEndpoint?.AuthSchemes,
             authSchemes
         );
@@ -427,11 +408,7 @@ public sealed class SmithyClientRuntime(
         execution.AuthScheme = authScheme;
         execution.IdentityProperties = authScheme is null
             ? null
-            : new SmithyIdentityProperties(
-                binding.ServiceId,
-                binding.OperationId,
-                resolvedEndpoint
-            );
+            : new SmithyIdentityProperties(handle.ServiceId, handle.OperationId, resolvedEndpoint);
     }
 
     // Runs OnBeforeExecution, ModifyBeforeSerialization and OnBeforeSerialization.
@@ -576,12 +553,12 @@ public sealed class SmithyClientRuntime(
             : ValueTask.CompletedTask;
 
     private SmithyEndpoint? ApplyHostPrefix<TInput, TOutput>(
-        SmithyOperationBinding<TInput, TOutput> binding,
+        ClientOperation<TInput, TOutput> handle,
         TInput input,
         SmithyEndpoint? resolvedEndpoint
     )
     {
-        if (disableHostPrefixInjection || binding.HostPrefix is null)
+        if (disableHostPrefixInjection || handle.HostPrefix is null)
         {
             return resolvedEndpoint;
         }
@@ -589,29 +566,27 @@ public sealed class SmithyClientRuntime(
         if (resolvedEndpoint is null)
         {
             throw new InvalidOperationException(
-                $"Operation '{binding.OperationId}' models an endpoint host prefix, but no endpoint was resolved."
+                $"Operation '{handle.OperationId}' models an endpoint host prefix, but no endpoint was resolved."
             );
         }
 
-        return SmithyHostPrefix.Apply(resolvedEndpoint, binding.HostPrefix(input));
+        return SmithyHostPrefix.Apply(resolvedEndpoint, handle.HostPrefix(input));
     }
 
     // Service/operation ids and names, operation schema, resolved endpoint/URI, auth scheme, and
     // attempt.
     private const int ContextKeyCount = 9;
 
-    private SmithyContext CreateContext<TInput, TOutput>(
-        SmithyOperationBinding<TInput, TOutput> binding
-    )
+    private SmithyContext CreateContext<TInput, TOutput>(ClientOperation<TInput, TOutput> handle)
     {
         var context = new SmithyContext(ContextKeyCount);
-        context.Set(SmithyContextKeys.ServiceId, binding.ServiceId);
-        context.Set(SmithyContextKeys.ServiceName, binding.ServiceId.Name);
-        context.Set(SmithyContextKeys.OperationId, binding.OperationId);
-        context.Set(SmithyContextKeys.OperationName, binding.OperationId.Name);
-        if (binding.Operation is { } operation)
+        context.Set(SmithyContextKeys.ServiceId, handle.ServiceId);
+        context.Set(SmithyContextKeys.ServiceName, handle.ServiceId.Name);
+        context.Set(SmithyContextKeys.OperationId, handle.OperationId);
+        context.Set(SmithyContextKeys.OperationName, handle.OperationId.Name);
+        if (handle.Operation is { } schema)
         {
-            context.Set<IOperationSchema>(SmithyContextKeys.Operation, operation);
+            context.Set<IOperationSchema>(SmithyContextKeys.Operation, schema);
         }
 
         if (endpoint is not null)

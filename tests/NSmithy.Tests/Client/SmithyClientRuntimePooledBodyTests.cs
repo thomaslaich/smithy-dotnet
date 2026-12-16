@@ -21,7 +21,7 @@ public sealed class SmithyClientRuntimePooledBodyTests
         var (response, buffer) = Pooled(HttpStatusCode.OK, "body");
         var runtime = Runtime(new SequenceTransport(response), interceptors);
 
-        var output = await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
+        var output = await Operation(runtime, new BodyProtocol()).InvokeAsync("input");
 
         Assert.Equal("body", output);
         Assert.True(IsReturned(buffer));
@@ -35,7 +35,7 @@ public sealed class SmithyClientRuntimePooledBodyTests
         var runtime = Runtime(new SequenceTransport(response), interceptors);
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runtime.InvokeAsync(Binding(new BodyProtocol()), "input")
+            Operation(runtime, new BodyProtocol()).InvokeAsync("input")
         );
 
         Assert.Equal("bad city", error.Message);
@@ -50,7 +50,7 @@ public sealed class SmithyClientRuntimePooledBodyTests
         var runtime = Runtime(new SequenceTransport(response), interceptors);
 
         await Assert.ThrowsAsync<SmithyClientException>(() =>
-            runtime.InvokeAsync(Binding(new BodyProtocol(modelsErrors: false)), "input")
+            Operation(runtime, new BodyProtocol(modelsErrors: false)).InvokeAsync("input")
         );
 
         Assert.True(IsReturned(buffer));
@@ -64,7 +64,7 @@ public sealed class SmithyClientRuntimePooledBodyTests
         var runtime = Runtime(new SequenceTransport(response), interceptors);
 
         await Assert.ThrowsAsync<FormatException>(() =>
-            runtime.InvokeAsync(Binding(new BodyProtocol(failOutput: true)), "input")
+            Operation(runtime, new BodyProtocol(failOutput: true)).InvokeAsync("input")
         );
 
         Assert.True(IsReturned(buffer));
@@ -88,10 +88,8 @@ public sealed class SmithyClientRuntimePooledBodyTests
             )
         );
 
-        var output = await runtime.InvokeAsync(
-            Binding(new BodyProtocol(modelsErrors: false)),
-            "input"
-        );
+        var output = await Operation(runtime, new BodyProtocol(modelsErrors: false))
+            .InvokeAsync("input");
 
         Assert.Equal("body", output);
         Assert.Equal(["busy"], seen);
@@ -109,7 +107,7 @@ public sealed class SmithyClientRuntimePooledBodyTests
             [new ReplacingInterceptor(new SmithyHttpBody.Bytes(replacement))]
         );
 
-        var output = await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
+        var output = await Operation(runtime, new BodyProtocol()).InvokeAsync("input");
 
         Assert.Equal("replacement", output);
         Assert.True(IsReturned(original));
@@ -131,7 +129,7 @@ public sealed class SmithyClientRuntimePooledBodyTests
             ]
         );
 
-        var output = await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
+        var output = await Operation(runtime, new BodyProtocol()).InvokeAsync("input");
 
         Assert.Equal("last", output);
         Assert.True(IsReturned(original));
@@ -148,7 +146,7 @@ public sealed class SmithyClientRuntimePooledBodyTests
             [new ReturningInterceptor()]
         );
 
-        await runtime.InvokeAsync(Binding(new SilentProtocol()), "input");
+        await Operation(runtime, new SilentProtocol()).InvokeAsync("input");
 
         Assert.True(IsReturned(buffer));
     }
@@ -163,7 +161,7 @@ public sealed class SmithyClientRuntimePooledBodyTests
         );
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runtime.InvokeAsync(Binding(new BodyProtocol()), "input")
+            Operation(runtime, new BodyProtocol()).InvokeAsync("input")
         );
 
         Assert.True(IsReturned(buffer));
@@ -176,7 +174,7 @@ public sealed class SmithyClientRuntimePooledBodyTests
         var reader = new ReadingInterceptor(() => IsReturned(buffer));
         var runtime = new SmithyClientRuntime(new SequenceTransport(response), [reader]);
 
-        await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
+        await Operation(runtime, new BodyProtocol()).InvokeAsync("input");
 
         Assert.Equal(["after deserialization: body", "after execution: body"], reader.Reads);
         Assert.True(IsReturned(buffer));
@@ -190,7 +188,7 @@ public sealed class SmithyClientRuntimePooledBodyTests
         var runtime = new SmithyClientRuntime(new SequenceTransport(response), [reader]);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runtime.InvokeAsync(Binding(new BodyProtocol()), "input")
+            Operation(runtime, new BodyProtocol()).InvokeAsync("input")
         );
 
         Assert.Equal(["after execution: bad city"], reader.Reads);
@@ -210,7 +208,7 @@ public sealed class SmithyClientRuntimePooledBodyTests
             [new ReplacingInterceptor(new SmithyHttpBody.Bytes(replacement)), reader]
         );
 
-        var output = await runtime.InvokeAsync(Binding(new BodyProtocol()), "input");
+        var output = await Operation(runtime, new BodyProtocol()).InvokeAsync("input");
 
         Assert.Equal("replacement", output);
         Assert.Equal(
@@ -237,10 +235,8 @@ public sealed class SmithyClientRuntimePooledBodyTests
             new SmithySimpleRetryStrategy(maxAttempts: 2, shouldRetry: _ => true)
         );
 
-        var output = await runtime.InvokeAsync(
-            Binding(new BodyProtocol(modelsErrors: false)),
-            "input"
-        );
+        var output = await Operation(runtime, new BodyProtocol(modelsErrors: false))
+            .InvokeAsync("input");
 
         Assert.Equal("body", output);
         Assert.True(returnedBeforeRetry);
@@ -261,7 +257,7 @@ public sealed class SmithyClientRuntimePooledBodyTests
         );
 
         await Assert.ThrowsAsync<SmithyClientException>(() =>
-            runtime.InvokeAsync(Binding(new BodyProtocol(modelsErrors: false)), "input")
+            Operation(runtime, new BodyProtocol(modelsErrors: false)).InvokeAsync("input")
         );
 
         Assert.True(IsReturned(firstBuffer));
@@ -276,7 +272,7 @@ public sealed class SmithyClientRuntimePooledBodyTests
         var (response, buffer) = Pooled(HttpStatusCode.OK, "body");
         var runtime = Runtime(new SequenceTransport(response), interceptors);
 
-        await runtime.InvokeAsync(Binding(new BodyProtocol(streamingOutput: true)), "input");
+        await Operation(runtime, new BodyProtocol(streamingOutput: true)).InvokeAsync("input");
 
         Assert.False(IsReturned(buffer));
     }
@@ -328,10 +324,12 @@ public sealed class SmithyClientRuntimePooledBodyTests
     private static IReadOnlyDictionary<string, IReadOnlyList<string>> EmptyHeaders { get; } =
         new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
 
-    private static SmithyOperationBinding<string, string> Binding(
+    private static ClientOperation<string, string> Operation(
+        SmithyClientRuntime runtime,
         IClientOperationProtocol<string, string> protocol
     ) =>
         new(
+            runtime,
             ShapeId.Parse("example.weather#Weather"),
             ShapeId.Parse("example.weather#GetForecast"),
             protocol

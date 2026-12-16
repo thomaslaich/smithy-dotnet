@@ -86,7 +86,7 @@ public interface IServerOperationProtocol<TInput, TOutput>
 
 /// <summary>
 /// A protocol bound to a single (service, operation) pair, usable from both call sides. Protocol
-/// implementations implement this combined interface; client-side code (operation bindings, the
+/// implementations implement this combined interface; client-side code (operation handles, the
 /// client runtime) depends only on <see cref="IClientOperationProtocol{TInput, TOutput}"/> and
 /// server-side code only on <see cref="IServerOperationProtocol{TInput, TOutput}"/>. Streaming is
 /// represented by event-stream members on <typeparamref name="TInput"/> or

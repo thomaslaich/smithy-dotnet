@@ -225,7 +225,7 @@ public final class CSharpSettings {
     return packageVersion;
   }
 
-  /** Whether to emit the client surface (client, operation bindings). Default true. */
+  /** Whether to emit the client surface (client, operation handles). Default true. */
   public boolean generateClient() {
     return generateClient;
   }

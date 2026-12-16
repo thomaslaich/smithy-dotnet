@@ -1,7 +1,7 @@
 /*
  * Renders the generated C# service client and client interface.
- * Protocol-specific wire behavior lives behind IServiceProtocol and the bound operation protocols;
- * this generator wires those protocols into idiomatic client methods and constructors.
+ * The client creates a handle for each supported operation and invokes it directly.
+ * Operation protocols own the wire behavior.
  */
 package io.github.thomaslaich.nsmithy.csharp.codegen.generators;
 
@@ -386,20 +386,13 @@ public final class ClientGenerator implements Runnable {
                 defaultProtocol,
                 ProtocolSupport.hasEventStreamOperations(model, service)));
     String serviceSchema = SchemaGenerator.serviceSchemaAccessor(writer, context, service);
-    // The idempotency-token provider is only stored/used when an operation has a nullable
-    // @idempotencyToken member; emitting the field unconditionally would be an unused private
-    // field.
-    boolean needsEnvironment = operations.stream().anyMatch(op -> canBindOperation(op));
-    boolean needsIdempotency =
-        operations.stream()
-            .anyMatch(op -> canBindOperation(op) && operationCanDefaultIdempotencyToken(model, op));
+    boolean needsServiceClient = operations.stream().anyMatch(this::canInvoke);
     writer.pushState();
     try {
       writer.putContext("client", typeName);
       writer.putContext("interfaceName", interfaceName);
       writer.putContext(
-          "fields",
-          writer.consumer(w -> writeFields(operations, needsEnvironment, needsIdempotency)));
+          "fields", writer.consumer(w -> writeFields(operations, needsServiceClient)));
       writer.putContext(
           "constructors",
           writer.consumer(w ->
@@ -408,8 +401,7 @@ public final class ClientGenerator implements Runnable {
                   serviceSchema,
                   primaryProtocol,
                   modeledHttpVersionPreference,
-                  needsEnvironment,
-                  needsIdempotency,
+                  needsServiceClient,
                   operations)));
       writer.putContext("readOnlyList", RuntimeTypes.I_READ_ONLY_LIST);
       // Include auth schemes introduced by operation-level overrides for constructor validation.
@@ -417,17 +409,9 @@ public final class ClientGenerator implements Runnable {
       writer.putContext(
           "lifecycle",
           writer.consumer(w -> {
-            if (needsIdempotency) {
-              w.write("");
-              w.write(
-                  "private static string DefaultIdempotencyToken() => $T.NewGuid().ToString();",
-                  RuntimeTypes.GUID);
-            }
-            w.write("");
-            // Only dispose resources owned by the environment; injected transports stay open.
             w.write(
-                needsEnvironment
-                    ? "public void Dispose() => environment.Dispose();"
+                needsServiceClient
+                    ? "public void Dispose() => serviceClient.Dispose();"
                     : "public void Dispose() { }");
             w.write("");
           }));
@@ -462,20 +446,15 @@ public final class ClientGenerator implements Runnable {
     writeConfigClass(typeName);
   }
 
-  private void writeFields(
-      List<OperationShape> operations, boolean needsEnvironment, boolean needsIdempotency) {
-    if (needsEnvironment) {
-      writer.write("private readonly $T environment;", RuntimeTypes.SMITHY_HTTP_CLIENT_ENVIRONMENT);
+  private void writeFields(List<OperationShape> operations, boolean needsServiceClient) {
+    if (needsServiceClient) {
+      writer.write("private readonly $T serviceClient;", RuntimeTypes.SMITHY_SERVICE_CLIENT);
     }
-    if (needsIdempotency) {
-      writer.write("private readonly $T<string> idempotencyTokenProvider;", RuntimeTypes.FUNC);
-    }
-    // Bind each operation's protocol once, during construction.
     for (OperationShape op : operations) {
-      if (canBindOperation(op)) {
+      if (canInvoke(op)) {
         writer.write(
-            "private readonly $T<$L, $L> $LBinding;",
-            RuntimeTypes.SMITHY_OPERATION_BINDING,
+            "private readonly $T<$L, $L> $LOperation;",
+            RuntimeTypes.CLIENT_OPERATION,
             SchemaGenerator.operationShapeType(writer, context, op.getInputShape()),
             SchemaGenerator.operationShapeType(writer, context, op.getOutputShape()),
             CSharpNaming.typeName(op.getId().getName()));
@@ -488,8 +467,7 @@ public final class ClientGenerator implements Runnable {
       String serviceSchema,
       String primaryProtocol,
       String modeledHttpVersionPreference,
-      boolean needsEnvironment,
-      boolean needsIdempotency,
+      boolean needsServiceClient,
       List<OperationShape> operations) {
     // Rendered up front, outside the constructor templates being written.
     serviceInterceptors();
@@ -499,7 +477,7 @@ public final class ClientGenerator implements Runnable {
       writer.putContext("uri", RuntimeTypes.URI);
       writer.putContext("httpClient", RuntimeTypes.HTTP_CLIENT);
       writer.putContext("runtime", RuntimeTypes.SMITHY_CLIENT_RUNTIME);
-      writer.putContext("environment", RuntimeTypes.SMITHY_HTTP_CLIENT_ENVIRONMENT);
+      writer.putContext("serviceClient", RuntimeTypes.SMITHY_SERVICE_CLIENT);
       writer.putContext("argumentNullException", RuntimeTypes.ARGUMENT_NULL_EXCEPTION);
       writer.putContext("serviceSchema", serviceSchema);
       writer.putContext("protocol", primaryProtocol);
@@ -510,17 +488,7 @@ public final class ClientGenerator implements Runnable {
           serviceInterceptors().isEmpty()
               ? ""
               : ", serviceInterceptors: ServiceInterceptors(config)");
-      // The private constructor reads config only for the idempotency-token provider.
-      writer.putContext("configArgument", needsIdempotency ? ", config" : "");
-      writer.putContext(
-          "configParameter", needsIdempotency ? ", " + typeName + "Config config" : "");
-      writer.putContext(
-          "fieldAssignments",
-          writer.consumer(w -> {
-            w.write("this.environment = environment;");
-            writeIdempotencyAssignment(needsIdempotency);
-          }));
-      writer.putContext("bindings", writer.consumer(w -> writeOperationBindings(operations)));
+      writer.putContext("handles", writer.consumer(w -> writeOperationHandles(operations)));
 
       // The explicit endpoint wins over config.Endpoint. The configuration constructor receives a
       // copy.
@@ -533,8 +501,8 @@ public final class ClientGenerator implements Runnable {
           """);
       writer.write("");
 
-      if (!needsEnvironment) {
-        // No operation can be bound, so there is no environment to create.
+      if (!needsServiceClient) {
+        // Without supported operations, the constructors only validate their arguments.
         writer.write(
             """
             public ${client:L}(${client:L}Config config)
@@ -549,50 +517,50 @@ public final class ClientGenerator implements Runnable {
             """);
         writer.write("");
       } else {
-        // Public constructors only create the environment; the private one binds every operation.
+        // Public constructors only create the service client; the private one creates the handles.
         // An injected runtime already owns its transport and interceptor pipeline, so only
         // Protocol and IdempotencyTokenProvider are read from config in that overload.
         writer.write(
             """
             public ${client:L}(${client:L}Config config)
-                : this(CreateEnvironment(config, null)${configArgument:L})
+                : this(CreateClientCore(config, null))
             {
             }
 
             public ${client:L}(${httpClient:T} httpClient, ${client:L}Config? config = null)
                 : this(
-                    CreateEnvironment(
-                        config ??= new ${client:L}Config(),
+                    CreateClientCore(
+                        config ?? new ${client:L}Config(),
                         httpClient ?? throw new ${argumentNullException:T}(nameof(httpClient))
-                    )${configArgument:L})
+                    ))
             {
             }
 
             public ${client:L}(${runtime:T} runtime, ${client:L}Config? config = null)
                 : this(
-                    ${environment:T}.FromRuntime(
-                        ${serviceSchema:L}, runtime, config ??= new ${client:L}Config(), static () => new ${protocol:L}())${configArgument:L})
+                    ${serviceClient:T}.FromRuntime(
+                        ${serviceSchema:L}, runtime, config ?? new ${client:L}Config(), static () => new ${protocol:L}()))
             {
             }
 
-            private ${client:L}(${environment:T} environment${configParameter:L})
+            private ${client:L}(${serviceClient:T} serviceClient)
             {
-                ${fieldAssignments:C|}
+                this.serviceClient = serviceClient;
                 try
                 {
-                    ${bindings:C|}
+                    ${handles:C|}
                 }
                 catch
                 {
-                    environment.Dispose();
+                    serviceClient.Dispose();
                     throw;
                 }
             }
 
-            private static ${environment:T} CreateEnvironment(${client:L}Config config, ${httpClient:T}? httpClient)
+            private static ${serviceClient:T} CreateClientCore(${client:L}Config config, ${httpClient:T}? httpClient)
             {
                 ${argumentNullException:T}.ThrowIfNull(config);
-                return ${environment:T}.Create(
+                return ${serviceClient:T}.Create(
                     ${serviceSchema:L}, config, static () => new ${protocol:L}(),
                     ModeledAuthSchemes, ${preference:L}, httpClient${endpointResolver:L}${serviceInterceptors:L});
             }
@@ -613,7 +581,7 @@ public final class ClientGenerator implements Runnable {
           """);
       writer.write("");
 
-      if (needsEnvironment && !serviceInterceptors().isEmpty()) {
+      if (needsServiceClient && !serviceInterceptors().isEmpty()) {
         writer.putContext("interceptor", RuntimeTypes.I_CLIENT_INTERCEPTOR);
         writer.putContext("list", RuntimeTypes.LIST);
         writer.putContext("readOnlyList", RuntimeTypes.I_READ_ONLY_LIST);
@@ -712,7 +680,7 @@ public final class ClientGenerator implements Runnable {
   }
 
   /**
-   * The trailing argument that hands the environment the generated endpoint resolver. A rule set
+   * The trailing argument that hands the service client the generated endpoint resolver. A rule set
    * without an {@code SDK::Endpoint} parameter cannot take a custom endpoint, so a configured one
    * bypasses the rules.
    */
@@ -780,39 +748,9 @@ public final class ClientGenerator implements Runnable {
         + " }";
   }
 
-  /**
-   * In a constructor body, binds the idempotency-token provider field when the service needs it.
-   */
-  private void writeIdempotencyAssignment(boolean needsIdempotency) {
-    if (needsIdempotency) {
-      writer.write(
-          "this.idempotencyTokenProvider = config.IdempotencyTokenProvider ??"
-              + " DefaultIdempotencyToken;");
-    }
-  }
-
-  private boolean operationNeedsIdempotencyToken(Model model, OperationShape op) {
-    if (ShapeSupport.isUnit(op.getInputShape())) {
-      return false;
-    }
-    StructureShape input = model.expectShape(op.getInputShape(), StructureShape.class);
-    return ShapeSupport.sortedMembers(input).stream()
-        .anyMatch(m -> m.hasTrait(IdempotencyTokenTrait.class) && ShapeSupport.isNullable(m));
-  }
-
-  private boolean operationCanDefaultIdempotencyToken(Model model, OperationShape op) {
-    return operationNeedsIdempotencyToken(model, op);
-  }
-
-  // ---------------- operation bindings ----------------
-
-  /**
-   * Binds each operation through the environment in the private constructor body. Anonymous
-   * operations leave out the auth scheme ids, which default to none.
-   */
-  private void writeOperationBindings(List<OperationShape> operations) {
+  private void writeOperationHandles(List<OperationShape> operations) {
     for (OperationShape op : operations) {
-      if (!canBindOperation(op)) {
+      if (!canInvoke(op)) {
         continue;
       }
       List<String> arguments = new ArrayList<>();
@@ -826,7 +764,7 @@ public final class ClientGenerator implements Runnable {
         arguments.add(anonymous ? "hostPrefix: " + hostPrefix : hostPrefix);
       }
       writer.write(
-          "this.$LBinding = environment.Bind($L);",
+          "this.$LOperation = serviceClient.Operation($L);",
           CSharpNaming.typeName(op.getId().getName()),
           String.join(", ", arguments));
     }
@@ -841,8 +779,8 @@ public final class ClientGenerator implements Runnable {
   /**
    * The operation's effective auth schemes in Smithy priority order: the service's effective
    * schemes, overridden by a per-operation {@code @auth} trait. Rendered as a C# array literal of
-   * shape-id strings for the operation binding (anonymous operations pass none); the runtime
-   * selects the configured auth scheme per invocation from this list.
+   * shape-id strings for the operation handle (anonymous operations pass none); the runtime selects
+   * the configured auth scheme per invocation from this list.
    */
   private String operationAuthSchemesLiteral(OperationShape op) {
     List<String> ids = effectiveAuthSchemeIds(op);
@@ -888,7 +826,7 @@ public final class ClientGenerator implements Runnable {
     writer.pushState();
     try {
       writer.putContext("signature", operationSignature(writer, context, op));
-      if (!canBindOperation(op)) {
+      if (!canInvoke(op)) {
         writer.putContext("notSupportedException", RuntimeTypes.NOT_SUPPORTED_EXCEPTION);
         writer.write(
             """
@@ -923,7 +861,7 @@ public final class ClientGenerator implements Runnable {
             public ${signature:L}
             {
                 ${prepareInput:C|}
-                return environment.Runtime.InvokeAsync(${operation:L}Binding, ${inputArgument:L}, cancellationToken);
+                return ${operation:L}Operation.InvokeAsync(${inputArgument:L}, cancellationToken);
             }
             """);
       } else {
@@ -932,7 +870,7 @@ public final class ClientGenerator implements Runnable {
             public async ${signature:L}
             {
                 ${prepareInput:C|}
-                await environment.Runtime.InvokeAsync(${operation:L}Binding, ${inputArgument:L}, cancellationToken)
+                await ${operation:L}Operation.InvokeAsync(${inputArgument:L}, cancellationToken)
                   .ConfigureAwait(false);
                 return;
             }
@@ -961,7 +899,8 @@ public final class ClientGenerator implements Runnable {
           writer.consumer(w -> {
             for (MemberShape member : idempotencyMembers) {
               String property = CSharpNaming.memberName(member);
-              w.write("$L = input.$L ?? this.idempotencyTokenProvider(),", property, property);
+              w.write(
+                  "$L = input.$L ?? serviceClient.CreateIdempotencyToken(),", property, property);
             }
           }));
       writer.write(
@@ -1066,7 +1005,7 @@ public final class ClientGenerator implements Runnable {
     return docs;
   }
 
-  private boolean canBindOperation(OperationShape op) {
+  private boolean canInvoke(OperationShape op) {
     if (!ShapeSupport.isEventStreamOperation(context.model(), op)) {
       return true;
     }

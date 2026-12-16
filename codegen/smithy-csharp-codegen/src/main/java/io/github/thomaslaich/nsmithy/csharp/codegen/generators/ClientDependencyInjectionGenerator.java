@@ -77,7 +77,7 @@ public final class ClientDependencyInjectionGenerator implements Runnable {
       writer.putContext("action", RuntimeTypes.ACTION);
       writer.putContext("httpClient", RuntimeTypes.HTTP_CLIENT);
       writer.putContext("argumentNullException", RuntimeTypes.ARGUMENT_NULL_EXCEPTION);
-      writer.putContext("httpClientEnvironment", RuntimeTypes.SMITHY_HTTP_CLIENT_ENVIRONMENT);
+      writer.putContext("serviceClient", RuntimeTypes.SMITHY_SERVICE_CLIENT);
       writer.write(
           """
           public static class ${client:L}ServiceCollectionExtensions
@@ -103,7 +103,7 @@ public final class ClientDependencyInjectionGenerator implements Runnable {
                           ${clientKey:L},
                           client =>
                           {
-                              ${httpClientEnvironment:T}.ConfigureHttpClient(client, config, static () => new ${protocol:T}(), ${httpVersionPreference:L});
+                              ${serviceClient:T}.ConfigureHttpClient(client, config, static () => new ${protocol:T}(), ${httpVersionPreference:L});
                               configureClient?.Invoke(client);
                           })
                       .AddTypedClient<${clientInterface:L}>((httpClient, _) => new ${client:L}(httpClient, config));
@@ -123,7 +123,7 @@ public final class ClientDependencyInjectionGenerator implements Runnable {
                       {
                           var config = new ${client:L}Config();
                           configure(serviceProvider, config);
-                          ${httpClientEnvironment:T}.ConfigureHttpClient(httpClient, config, static () => new ${protocol:T}(), ${httpVersionPreference:L});
+                          ${serviceClient:T}.ConfigureHttpClient(httpClient, config, static () => new ${protocol:T}(), ${httpVersionPreference:L});
                           configureClient?.Invoke(httpClient);
                           return new ${client:L}(httpClient, config);
                       });

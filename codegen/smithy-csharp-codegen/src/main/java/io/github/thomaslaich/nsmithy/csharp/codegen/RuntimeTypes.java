@@ -99,12 +99,10 @@ public final class RuntimeTypes {
   public static final Symbol SMITHY_CLIENT_RUNTIME = type("NSmithy.Client.SmithyClientRuntime");
   public static final Symbol SMITHY_HOST_LABEL = type("NSmithy.Client.SmithyHostLabel");
   public static final Symbol SMITHY_HOST_PREFIX = type("NSmithy.Client.SmithyHostPrefix");
-  public static final Symbol SMITHY_HTTP_CLIENT_ENVIRONMENT =
-      type("NSmithy.Client.SmithyHttpClientEnvironment");
+  public static final Symbol SMITHY_SERVICE_CLIENT = type("NSmithy.Client.SmithyServiceClient");
   public static final Symbol SMITHY_HTTP_VERSION_PREFERENCE =
       type("NSmithy.Http.SmithyHttpVersionPreference");
-  public static final Symbol SMITHY_OPERATION_BINDING =
-      type("NSmithy.Client.SmithyOperationBinding");
+  public static final Symbol CLIENT_OPERATION = type("NSmithy.Client.ClientOperation");
   public static final Symbol SMITHY_CLIENT_EXCEPTION = type("NSmithy.Client.SmithyClientException");
   public static final Symbol SMITHY_JMESPATH = type("NSmithy.Client.SmithyJmespath");
   public static final Symbol SMITHY_SMOKE_TEST = type("NSmithy.Client.SmithySmokeTest");

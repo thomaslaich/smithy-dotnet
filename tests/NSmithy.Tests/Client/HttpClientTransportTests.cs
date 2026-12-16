@@ -1,7 +1,8 @@
 using System.Net;
+using NSmithy.Client;
 using NSmithy.Http;
 
-namespace NSmithy.Tests.Http;
+namespace NSmithy.Tests.Client;
 
 public sealed class HttpClientTransportTests
 {

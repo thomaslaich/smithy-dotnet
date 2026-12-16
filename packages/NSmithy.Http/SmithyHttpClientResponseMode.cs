@@ -8,12 +8,3 @@ public enum SmithyHttpClientResponseMode
     /// <summary>Return the body as a <see cref="SmithyHttpBody.Streaming"/> for the caller to read.</summary>
     Stream,
 }
-
-public interface IHttpTransport
-{
-    Task<SmithyHttpClientResponse> SendAsync(
-        SmithyHttpRequest request,
-        SmithyHttpClientResponseMode responseMode,
-        CancellationToken cancellationToken = default
-    );
-}
