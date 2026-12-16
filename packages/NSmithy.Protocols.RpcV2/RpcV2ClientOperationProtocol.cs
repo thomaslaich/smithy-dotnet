@@ -133,10 +133,21 @@ internal sealed class RpcV2ClientOperationProtocol<TInput, TOutput>(
     private static bool IsProtocolResponse(RpcV2Format format, SmithyHttpClientResponse response)
     {
         ArgumentNullException.ThrowIfNull(response);
-        return response.Headers.TryGetValue(RpcV2Wire.ProtocolHeaderName, out var values)
-            && values.Any(value =>
-                string.Equals(value, format.ProtocolHeader, StringComparison.Ordinal)
-            );
+        if (!response.Headers.TryGetValue(RpcV2Wire.ProtocolHeaderName, out var values))
+        {
+            return false;
+        }
+
+        // Runs per response: an indexed loop allocates neither a closure nor an enumerator.
+        for (var i = 0; i < values.Count; i++)
+        {
+            if (string.Equals(values[i], format.ProtocolHeader, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void EnsureProtocolResponse(SmithyHttpClientResponse response)

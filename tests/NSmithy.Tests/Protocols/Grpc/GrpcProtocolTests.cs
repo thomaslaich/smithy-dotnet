@@ -10,9 +10,9 @@ using Nsmithy.Tests.Grpc.Schemas;
 namespace NSmithy.Tests.Protocols.Grpc;
 
 /// <summary>
-/// Exercises the native gRPC protocol end to end through the shared
-/// <see cref="IServiceProtocol"/> contract: client serialize → server deserialize → server serialize → client deserialize, plus the framing and
-/// error paths. No protoc, Grpc.Tools, or Grpc.Net is involved.
+/// Exercises the native gRPC protocol end to end through the shared <see cref="IServiceProtocol"/>
+/// contract: client serialize → server deserialize → server serialize → client deserialize, plus
+/// the framing and error paths. No protoc, Grpc.Tools, or Grpc.Net is involved.
 /// </summary>
 public sealed class GrpcProtocolTests
 {
