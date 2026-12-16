@@ -72,7 +72,10 @@ internal sealed class XmlShapePlan(ShapeKind kind)
     {
         for (var index = 0; index < Members.Length; index++)
         {
-            if (string.Equals(Members[index].ElementName, localName, StringComparison.Ordinal))
+            if (
+                !Members[index].IsAttribute
+                && string.Equals(Members[index].ElementName, localName, StringComparison.Ordinal)
+            )
             {
                 return index;
             }

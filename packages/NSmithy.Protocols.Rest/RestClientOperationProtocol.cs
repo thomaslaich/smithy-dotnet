@@ -104,7 +104,7 @@ internal sealed class RestClientOperationProtocol<TInput, TOutput, TInputBuilder
     {
         ArgumentNullException.ThrowIfNull(response);
         return ValueTask.FromResult(
-            RestResponseReader.Read(plan.Output, response, prepareBody: null)
+            RestResponseReader.Read(plan.Output, response, errorBody: null)
         );
     }
 

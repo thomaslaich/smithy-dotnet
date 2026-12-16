@@ -40,8 +40,7 @@ internal sealed class RestErrorReader(RestBodyFormat format) : IErrorReaderCompi
                 );
             }
 
-            var prepareBody = format.Codecs.PrepareErrorBody;
-            return response => RestResponseReader.Read(bound, response, prepareBody);
+            return response => RestResponseReader.Read(bound, response, format.Codecs);
         }
     }
 }

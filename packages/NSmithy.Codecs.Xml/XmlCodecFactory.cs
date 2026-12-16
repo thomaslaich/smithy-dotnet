@@ -13,7 +13,7 @@ public sealed class XmlCodecFactory(
 {
     public static XmlCodecFactory Default { get; } = new();
 
-    public ICodec<T> FromSchema<T>(Schema<T> schema, CodecFactoryOptions? options = null)
+    public IXmlCodec<T> FromSchema<T>(Schema<T> schema, CodecFactoryOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(schema);
         var resolved = options ?? CodecFactoryOptions.Default;
@@ -27,7 +27,7 @@ public sealed class XmlCodecFactory(
         );
     }
 
-    public ICodec<T> FromMember<T>(
+    public IXmlCodec<T> FromMember<T>(
         Schema<T> target,
         IReadOnlyDictionary<ShapeId, Trait> memberTraits,
         CodecFactoryOptions? options = null
@@ -45,7 +45,7 @@ public sealed class XmlCodecFactory(
         );
     }
 
-    public IProjectionCodec<T, TBuilder> FromProjection<T, TBuilder>(
+    public IXmlProjectionCodec<T, TBuilder> FromProjection<T, TBuilder>(
         StructProjection<T, TBuilder> projection,
         CodecFactoryOptions? options = null
     )
@@ -61,4 +61,18 @@ public sealed class XmlCodecFactory(
             defaultNamespacePrefix
         );
     }
+
+    ICodec<T> ICodecFactory.FromSchema<T>(Schema<T> schema, CodecFactoryOptions? options) =>
+        FromSchema(schema, options);
+
+    ICodec<T> ICodecFactory.FromMember<T>(
+        Schema<T> target,
+        IReadOnlyDictionary<ShapeId, Trait> memberTraits,
+        CodecFactoryOptions? options
+    ) => FromMember(target, memberTraits, options);
+
+    IProjectionCodec<T, TBuilder> IProjectionCodecFactory.FromProjection<T, TBuilder>(
+        StructProjection<T, TBuilder> projection,
+        CodecFactoryOptions? options
+    ) => FromProjection(projection, options);
 }

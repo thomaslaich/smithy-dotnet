@@ -1,5 +1,4 @@
-using System.Text;
-using System.Xml.Linq;
+using System.Xml;
 using NSmithy.Codecs.Xml;
 using NSmithy.Core;
 using NSmithy.Core.Serde;
@@ -72,7 +71,7 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
         private readonly string action;
         private readonly QueryFormSerializer<TInput> requestSerializer;
         private readonly Schema<TOutput> outputSchema;
-        private readonly ICodec<TOutput> responseCodec;
+        private readonly IXmlCodec<TOutput> responseCodec;
         private readonly bool outputIsSmithyUnit;
         private readonly bool outputIsUnit;
         private readonly QueryProtocolKind kind;
@@ -105,10 +104,7 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
                         .Select(error => error.Accept(QueryStatus.Instance)),
                 ],
                 new ErrorReader(kind),
-                response =>
-                    response.Content.Length == 0
-                        ? null
-                        : Child(ExtractErrorElement(response.Content, kind), "Code")?.Value,
+                response => response.Content.Length == 0 ? null : ReadCode(response.Content, kind),
                 ModeledErrorPolicy.DiscriminatorOrHttpStatus,
                 error => QueryErrorCode(QueryErrorTrait(error.UntypedSchema))
             );
@@ -144,12 +140,19 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
                 return ValueTask.FromResult(CreateEmptyOutput(outputSchema));
             }
 
-            var payload = ExtractResultPayload(response.Content, action, kind);
-            if (payload.Length == 0)
+            using var reader = XmlPayload.CreateReader(response.Content, ignoreWhitespace: true);
+            if (
+                kind == QueryProtocolKind.AwsQuery
+                && !XmlPayload.MoveToChild(reader, action + "Result")
+            )
             {
+                XmlPayload.ReadToEnd(reader);
                 return ValueTask.FromResult(CreateEmptyOutput(outputSchema));
             }
-            return ValueTask.FromResult(responseCodec.Deserialize(payload));
+
+            var output = responseCodec.Deserialize(reader);
+            XmlPayload.ReadToEnd(reader);
+            return ValueTask.FromResult(output);
         }
 
         // A query error without a body names no error and resolves to none, whatever its status.
@@ -189,7 +192,16 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
             {
                 var codec = CodecFactory.FromSchema(schema.Schema, ClientRead);
                 return response =>
-                    codec.Deserialize(ElementBytes(ExtractErrorElement(response.Content, kind)));
+                {
+                    using var reader = XmlPayload.CreateReader(
+                        response.Content,
+                        ignoreWhitespace: true
+                    );
+                    MoveToError(reader, kind);
+                    var error = codec.Deserialize(reader);
+                    XmlPayload.ReadToEnd(reader);
+                    return error;
+                };
             }
         }
 
@@ -213,47 +225,30 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
                 : null;
     }
 
-    private static byte[] ExtractResultPayload(
-        ReadOnlyMemory<byte> content,
-        string operationName,
-        QueryProtocolKind kind
-    )
+    private static void MoveToError(XmlReader reader, QueryProtocolKind kind)
     {
-        var root = XElement.Parse(Encoding.UTF8.GetString(content.Span));
-        if (kind == QueryProtocolKind.Ec2Query)
-        {
-            return ElementBytes(root);
-        }
-
-        var result = Child(root, operationName + "Result");
-        return result is null ? [] : ElementBytes(result);
-    }
-
-    private static XElement ExtractErrorElement(
-        ReadOnlyMemory<byte> content,
-        QueryProtocolKind kind
-    )
-    {
-        var root = XElement.Parse(Encoding.UTF8.GetString(content.Span));
-        var error =
+        var found =
             kind == QueryProtocolKind.AwsQuery
-                ? Child(root, "Error")
-                : Child(Child(root, "Errors"), "Error");
-        return error
-            ?? throw new InvalidOperationException(
+                ? XmlPayload.MoveToChild(reader, "Error")
+                : XmlPayload.MoveToChild(reader, "Errors")
+                    && XmlPayload.MoveToChild(reader, "Error");
+        if (!found)
+        {
+            XmlPayload.ReadToEnd(reader);
+            throw new InvalidOperationException(
                 "Response body was missing its query error element."
             );
+        }
     }
 
-    private static XElement? Child(XElement? parent, string localName) =>
-        parent
-            ?.Elements()
-            .FirstOrDefault(element =>
-                string.Equals(element.Name.LocalName, localName, StringComparison.Ordinal)
-            );
-
-    private static byte[] ElementBytes(XElement element) =>
-        Encoding.UTF8.GetBytes(element.ToString(SaveOptions.DisableFormatting));
+    private static string? ReadCode(ReadOnlyMemory<byte> content, QueryProtocolKind kind)
+    {
+        using var reader = XmlPayload.CreateReader(content, ignoreWhitespace: true);
+        MoveToError(reader, kind);
+        var code = XmlPayload.MoveToChild(reader, "Code") ? XmlPayload.ReadText(reader) : null;
+        XmlPayload.ReadToEnd(reader);
+        return code;
+    }
 
     private static T CreateEmptyOutput<T>(Schema<T> schema) =>
         schema.Resolved is IStructSchema<T> structure ? structure.BuildZeroValue() : default!;

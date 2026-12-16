@@ -175,6 +175,68 @@ public sealed class AwsQueryProtocolTests
         Assert.Equal("diagnostic only", renamed.Diagnostic);
     }
 
+    [Fact]
+    public async Task AwsQueryReadsAMissingResultAsEmpty()
+    {
+        var output = await ClientProtocol<AwsQueryProtocol>()
+            .DeserializeResponseAsync(
+                Response(HttpStatusCode.OK, "<SendGreetingResponse><Other/></SendGreetingResponse>")
+            );
+
+        Assert.Null(output.Greeting);
+    }
+
+    [Fact]
+    public async Task QueryResultReadsWhitespaceOnlyTextAsEmpty()
+    {
+        var output = await ClientProtocol<AwsQueryProtocol>()
+            .DeserializeResponseAsync(
+                Response(
+                    HttpStatusCode.OK,
+                    "<SendGreetingResponse><SendGreetingResult><Greeting>  </Greeting></SendGreetingResult></SendGreetingResponse>"
+                )
+            );
+
+        Assert.Equal("", output.Greeting);
+    }
+
+    [Fact]
+    public async Task QueryRejectsATruncatedDocument()
+    {
+        await Assert.ThrowsAsync<System.Xml.XmlException>(async () =>
+            await ClientProtocol<AwsQueryProtocol>()
+                .DeserializeResponseAsync(
+                    Response(
+                        HttpStatusCode.OK,
+                        "<SendGreetingResponse><SendGreetingResult><Greeting>Hi</Greeting></SendGreetingResult><ResponseMetadata>"
+                    )
+                )
+        );
+        await Assert.ThrowsAsync<System.Xml.XmlException>(async () =>
+            await ClientProtocol<AwsQueryProtocol>()
+                .ReadModeledErrorAsync(
+                    Response(
+                        HttpStatusCode.BadRequest,
+                        "<ErrorResponse><Error><Code>GreetingError</Code></Error><RequestId>"
+                    )
+                )
+        );
+    }
+
+    [Theory]
+    [InlineData(false, "<ErrorResponse><RequestId>1</RequestId></ErrorResponse>")]
+    [InlineData(true, "<Response><Error><Code>GreetingError</Code></Error></Response>")]
+    public async Task QueryRejectsAnErrorWithoutItsErrorElement(bool ec2, string body)
+    {
+        var protocol = ec2
+            ? ClientProtocol<Ec2QueryProtocol>()
+            : ClientProtocol<AwsQueryProtocol>();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await protocol.ReadModeledErrorAsync(Response(HttpStatusCode.BadRequest, body))
+        );
+    }
+
     private static IClientOperationProtocol<
         SendGreetingInput,
         SendGreetingOutput

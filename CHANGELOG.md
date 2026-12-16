@@ -11,6 +11,12 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Performance
+
+- **The XML codec reads directly from array-backed payloads with `XmlReader`.**
+  The one-item and 100-item benchmarks ran about twice as fast and allocated
+  69–77% fewer bytes. Query protocols and restXml read result and error elements in place.
+
 ### Added
 
 - **`ModeledErrorDeserializer.NormalizeErrorType` and `TryGetFirstHeaderValue`.** The error-type
@@ -104,6 +110,11 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   `ServerOperation` and `OperationDispatcher` replace the interfaces `IServerOperation` and
   `IServerOperationBinding`. Only NSmithy derives from them. Regenerate code built with an earlier
   version.
+- **`XmlCodecFactory` now returns `IXmlCodec<T>` and `IXmlProjectionCodec<T, TBuilder>`.**
+  Recompile callers of the concrete factory. The new overloads read from an `XmlReader`,
+  and `XmlPayload` opens and navigates one. The reader honors a byte order mark or declared
+  encoding and defaults to UTF-8. REST factories can override `ReadErrorBody` to read a wrapped
+  error directly. The default continues to call `PrepareErrorBody`.
 - **Codecs read from `ReadOnlyMemory<byte>`.** `ICodec<T>.Deserialize` and
   `IProjectionCodec<T, TBuilder>.ReadInto` take `ReadOnlyMemory<byte>`, so a caller can pass a
   slice or a pooled buffer. The `byte[]` overloads are gone: an array converts implicitly, and a
