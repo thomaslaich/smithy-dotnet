@@ -16,7 +16,7 @@ public sealed class RestJson1ProtocolTests
         FixturesSchema.Schema
     );
 
-    private static IOperationProtocol<TIn, TOut> Protocol<TIn, TOut>(
+    private static ProtocolSides<TIn, TOut> Protocol<TIn, TOut>(
         OperationSchema<TIn, TOut> operation
     ) => RestService.ForOperation(operation);
 
@@ -24,16 +24,7 @@ public sealed class RestJson1ProtocolTests
     // server operation reads no client responses.
     [Fact]
     public void RestJson1ProtocolBuildsSeparateClientAndServerOperations() =>
-        AssertSeparateSides(CountSchema.Schema);
-
-    private static void AssertSeparateSides<TIn, TOut>(OperationSchema<TIn, TOut> operation)
-    {
-        var client = RestService.ForClientOperation(operation);
-        var server = RestService.ForServerOperation(operation);
-
-        Assert.False(client is IServerOperationProtocol<TIn, TOut>);
-        Assert.False(server is IClientOperationProtocol<TIn, TOut>);
-    }
+        RestService.AssertSeparateSides(CountSchema.Schema);
 
     // A required member bound to a header or query string never reaches the body codec, and a
     // required value-type member has already defaulted by the time the validator runs, so this is

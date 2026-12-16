@@ -23,7 +23,9 @@ public interface IProtocol
 /// <summary>
 /// The client half of a protocol bound to a single (service, operation) pair: request
 /// serialization, response deserialization, and error handling. Every protocol-specific wire
-/// detail — URI scheme, framing, error discrimination — lives behind the implementation.
+/// detail — URI scheme, framing, error discrimination — lives behind the implementation. Streaming
+/// is represented by event-stream members on <typeparamref name="TInput"/> or
+/// <typeparamref name="TOutput"/>, not by a different protocol interface.
 /// </summary>
 public interface IClientOperationProtocol<TInput, TOutput>
 {
@@ -83,15 +85,3 @@ public interface IServerOperationProtocol<TInput, TOutput>
     /// </summary>
     bool TrySerializeError(Exception exception, out SmithyHttpServerResponse response);
 }
-
-/// <summary>
-/// A protocol bound to a single (service, operation) pair, usable from both call sides. Protocol
-/// implementations implement this combined interface; client-side code (operation handles, the
-/// client runtime) depends only on <see cref="IClientOperationProtocol{TInput, TOutput}"/> and
-/// server-side code only on <see cref="IServerOperationProtocol{TInput, TOutput}"/>. Streaming is
-/// represented by event-stream members on <typeparamref name="TInput"/> or
-/// <typeparamref name="TOutput"/>, not by a different protocol interface.
-/// </summary>
-public interface IOperationProtocol<TInput, TOutput>
-    : IClientOperationProtocol<TInput, TOutput>,
-        IServerOperationProtocol<TInput, TOutput>;

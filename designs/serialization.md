@@ -682,10 +682,20 @@ public interface IServerOperationProtocol<TInput, TOutput>
 }
 ```
 
-`IServiceProtocol` hands out each side on its own. A protocol implements both
-in one class through `IOperationProtocol<TInput, TOutput>` (rpcv2Cbor, gRPC),
-or in two, a client operation and a server operation that each compile only
-what their side uses (REST).
+`IServiceProtocol` hands out each side on its own, as two separate classes. What
+both sides need (codecs, the request path, the operation's modeled errors) is
+compiled into one operation plan, and each side adds only what it uses:
+
+| Protocol | Plan | Client | Server |
+| --- | --- | --- | --- |
+| REST | `RestOperationPlan` | `RestClientOperation` | `RestServerOperation` |
+| RPC v2 | `RpcV2OperationPlan` | `RpcV2ClientOperationProtocol` | `RpcV2ServerOperationProtocol` |
+| gRPC | `GrpcOperationPlan` | `GrpcClientOperationProtocol` | `GrpcServerOperationProtocol` |
+
+The client compiles the modeled-error deserializer and, for REST and RPC v2, the
+request transforms; the server compiles the modeled-error serializer. An RPC v2
+or gRPC plan holds, per direction, a codec for a single message or an
+event-stream plan. awsJson, awsQuery, and ec2Query have a client side only.
 
 Every protocol-specific wire decision lives behind these interfaces, so
 generated clients and servers have no protocol-specific branches:
