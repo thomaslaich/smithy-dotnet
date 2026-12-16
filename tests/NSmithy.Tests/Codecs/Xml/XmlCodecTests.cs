@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Xml;
 using NSmithy.Codecs.Xml;
@@ -122,6 +123,56 @@ public sealed class XmlCodecTests
     }
 
     [Fact]
+    public void InterleavedCollectionsDoNotCopyEarlierItems()
+    {
+        var codec = XmlCodecFactory.Default.FromSchema(BagSchema.Schema);
+        const int count = 1000;
+        var body = new StringBuilder("<Bag xmlns:xsi='urn:x'>");
+        for (var i = 0; i < count; i++)
+        {
+            body.Append(
+                CultureInfo.InvariantCulture,
+                $"<item>{i}</item><Entry><key>{i}</key><value>x</value></Entry>"
+            );
+        }
+
+        var payload = Encoding.UTF8.GetBytes(body.Append("</Bag>").ToString());
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var decoded = codec.Deserialize(payload);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal(count, decoded.Item!.Count);
+        Assert.Equal(count, decoded.Entries!.Count);
+        Assert.Equal("999", decoded.Item[^1]);
+        // Rebuilding both collections per run used about 50 MB for this payload.
+        Assert.InRange(allocated, 0, 4L * 1024 * 1024);
+    }
+
+    [Fact]
+    public void BufferedMapValueRetainsInheritedAttributeNamespaces()
+    {
+        var decoded = XmlCodecFactory
+            .Default.FromSchema(BagMapSchema.Schema)
+            .DeserializeText(
+                "<BagMap xmlns:xsi='urn:x' xmlns:x='urn:x'><entry><value x:kind='k'><item>a</item></value><key>b</key></entry></BagMap>"
+            );
+
+        Assert.Equal("k", decoded["b"].Kind);
+        Assert.Equal(["a"], decoded["b"].Item!);
+    }
+
+    [Fact]
+    public void RecursiveMemberStopsAtTheLastChild()
+    {
+        var decoded = XmlCodecFactory
+            .Default.FromSchema(ChainSchema.Schema)
+            .DeserializeText("<Chain><next><label>last</label></next></Chain>");
+
+        Assert.Equal("last", decoded.Next!.Label);
+        Assert.Null(decoded.Next.Next);
+    }
+
+    [Fact]
     public void ReadsMapEntriesWithTheValueFirst()
     {
         var codec = XmlCodecFactory.Default.FromSchema(BagSchema.Schema);
@@ -191,6 +242,29 @@ public sealed class XmlCodecTests
         Assert.True(XmlPayload.MoveToChild(reader, "Note"));
         Assert.Equal("hi", codec.Deserialize(reader).Message);
         Assert.Equal("after", reader.LocalName);
+    }
+
+    [Fact]
+    public void ReaderHelpersRequireAnElement()
+    {
+        using var reader = XmlPayload.CreateReader("<a><b/></a>"u8.ToArray());
+        Assert.True(XmlPayload.MoveToChild(reader, "b"));
+        Assert.Equal("", XmlPayload.ReadText(reader));
+        Assert.Throws<InvalidOperationException>(() => XmlPayload.ReadText(reader));
+        XmlPayload.ReadToEnd(reader);
+        Assert.Throws<InvalidOperationException>(() => XmlPayload.MoveToChild(reader, "b"));
+        Assert.Throws<InvalidOperationException>(() => XmlPayload.ReadText(reader));
+    }
+
+    [Fact]
+    public void ReadsMixedTextAndLeavesTheReaderOnTheNextSibling()
+    {
+        using var reader = XmlPayload.CreateReader(
+            "<a><b>one<c>two</c><![CDATA[three]]></b><d/></a>"u8.ToArray()
+        );
+        Assert.True(XmlPayload.MoveToChild(reader, "b"));
+        Assert.Equal("onetwothree", XmlPayload.ReadText(reader));
+        Assert.Equal("d", reader.LocalName);
     }
 
     [Fact]

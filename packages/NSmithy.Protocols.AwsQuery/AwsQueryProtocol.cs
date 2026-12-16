@@ -140,7 +140,7 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
                 return ValueTask.FromResult(CreateEmptyOutput(outputSchema));
             }
 
-            using var reader = OpenDocument(response.Content);
+            using var reader = XmlPayload.CreateReader(response.Content, ignoreWhitespace: true);
             if (
                 kind == QueryProtocolKind.AwsQuery
                 && !XmlPayload.MoveToChild(reader, action + "Result")
@@ -193,7 +193,11 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
                 var codec = CodecFactory.FromSchema(schema.Schema, ClientRead);
                 return response =>
                 {
-                    using var reader = OpenErrorElement(response.Content, kind);
+                    using var reader = XmlPayload.CreateReader(
+                        response.Content,
+                        ignoreWhitespace: true
+                    );
+                    MoveToError(reader, kind);
                     var error = codec.Deserialize(reader);
                     XmlPayload.ReadToEnd(reader);
                     return error;
@@ -221,17 +225,8 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
                 : null;
     }
 
-    // Whitespace-only text reads as empty in query responses.
-    private static XmlReader OpenDocument(ReadOnlyMemory<byte> content)
+    private static void MoveToError(XmlReader reader, QueryProtocolKind kind)
     {
-        var reader = XmlPayload.CreateReader(content, ignoreWhitespace: true);
-        reader.MoveToContent();
-        return reader;
-    }
-
-    private static XmlReader OpenErrorElement(ReadOnlyMemory<byte> content, QueryProtocolKind kind)
-    {
-        var reader = OpenDocument(content);
         var found =
             kind == QueryProtocolKind.AwsQuery
                 ? XmlPayload.MoveToChild(reader, "Error")
@@ -239,18 +234,17 @@ public abstract class QueryProtocol(bool ec2Query) : IProtocol
                     && XmlPayload.MoveToChild(reader, "Error");
         if (!found)
         {
-            reader.Dispose();
+            XmlPayload.ReadToEnd(reader);
             throw new InvalidOperationException(
                 "Response body was missing its query error element."
             );
         }
-
-        return reader;
     }
 
     private static string? ReadCode(ReadOnlyMemory<byte> content, QueryProtocolKind kind)
     {
-        using var reader = OpenErrorElement(content, kind);
+        using var reader = XmlPayload.CreateReader(content, ignoreWhitespace: true);
+        MoveToError(reader, kind);
         var code = XmlPayload.MoveToChild(reader, "Code") ? XmlPayload.ReadText(reader) : null;
         XmlPayload.ReadToEnd(reader);
         return code;

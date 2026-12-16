@@ -16,7 +16,7 @@ public static class XmlPayload
     private static readonly XmlReaderSettings IgnoreWhitespace = Settings(ignoreWhitespace: true);
 
     /// <summary>
-    /// Opens a reader over <paramref name="payload"/> without copying it. With
+    /// Opens a reader over <paramref name="payload"/>. Array-backed memory is read in place. With
     /// <paramref name="ignoreWhitespace"/>, text that is only whitespace is not read, so an element
     /// holding only whitespace reads as empty.
     /// </summary>
@@ -38,7 +38,7 @@ public static class XmlPayload
     /// </summary>
     public static bool MoveToChild(XmlReader reader, string localName)
     {
-        ArgumentNullException.ThrowIfNull(reader);
+        XmlWire.MoveToElement(reader);
         if (reader.IsEmptyElement)
         {
             reader.Read();
@@ -46,24 +46,32 @@ public static class XmlPayload
         }
 
         reader.Read();
-        while (reader.NodeType != XmlNodeType.EndElement)
+        while (AtChild(reader))
         {
-            if (reader.NodeType != XmlNodeType.Element)
-            {
-                reader.Read();
-            }
-            else if (string.Equals(reader.LocalName, localName, StringComparison.Ordinal))
+            if (string.Equals(reader.LocalName, localName, StringComparison.Ordinal))
             {
                 return true;
             }
-            else
-            {
-                reader.Skip();
-            }
+
+            reader.Skip();
         }
 
         reader.Read();
         return false;
+    }
+
+    // Skip mixed text between children, leaving the closing tag for the caller.
+    internal static bool AtChild(XmlReader reader)
+    {
+        while (reader.NodeType is not (XmlNodeType.Element or XmlNodeType.EndElement))
+        {
+            if (!reader.Read())
+            {
+                throw new XmlException("Unexpected end of XML element.");
+            }
+        }
+
+        return reader.NodeType == XmlNodeType.Element;
     }
 
     /// <summary>
@@ -82,7 +90,7 @@ public static class XmlPayload
     /// </summary>
     public static string ReadText(XmlReader reader)
     {
-        ArgumentNullException.ThrowIfNull(reader);
+        XmlWire.MoveToElement(reader);
         if (reader.IsEmptyElement)
         {
             reader.Read();
@@ -90,11 +98,16 @@ public static class XmlPayload
         }
 
         var depth = reader.Depth;
-        reader.Read();
         string? first = null;
         StringBuilder? builder = null;
-        while (reader.NodeType != XmlNodeType.EndElement || reader.Depth != depth)
+        while (reader.Read())
         {
+            if (reader.NodeType == XmlNodeType.EndElement && reader.Depth == depth)
+            {
+                reader.Read();
+                return builder?.ToString() ?? first ?? string.Empty;
+            }
+
             if (
                 reader.NodeType
                 is XmlNodeType.Text
@@ -113,12 +126,9 @@ public static class XmlPayload
                     builder.Append(reader.Value);
                 }
             }
-
-            reader.Read();
         }
 
-        reader.Read();
-        return builder?.ToString() ?? first ?? string.Empty;
+        throw new XmlException("Unexpected end of XML element.");
     }
 
     // What XElement.Parse reads with, less comments and processing instructions, which hold no

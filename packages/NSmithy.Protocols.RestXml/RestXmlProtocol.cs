@@ -40,12 +40,7 @@ public sealed class RestXmlProtocol : IProtocol
         // A wrapped error's code is in its Error element, or else in the wrapper itself.
         using (var reader = OpenDocument(response.Content))
         {
-            if (!IsWrapped(reader))
-            {
-                return ReadCode(reader);
-            }
-
-            if (XmlPayload.MoveToChild(reader, "Error"))
+            if (!IsWrapped(reader) || XmlPayload.MoveToChild(reader, "Error"))
             {
                 return ReadCode(reader);
             }

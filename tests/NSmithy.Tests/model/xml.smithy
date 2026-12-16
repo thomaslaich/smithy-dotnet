@@ -19,6 +19,8 @@ operation UseShapes {
         person: Person
         note: Note
         bag: Bag
+        bags: BagMap
+        chain: Chain
         echo: Echo
         tally: Tally
     }
@@ -95,6 +97,16 @@ structure Bag {
     map: StringMap
 
     choice: Choice
+}
+
+map BagMap {
+    key: String
+    value: Bag
+}
+
+structure Chain {
+    next: Chain
+    label: String
 }
 
 map StringMap {

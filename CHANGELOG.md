@@ -13,9 +13,9 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Performance
 
-- **The XML codec reads forward-only with an `XmlReader` over the payload**, without a string of
-  the payload or an `XElement` tree: about twice as fast, with a third to a quarter of the
-  allocations. The query protocols and restXml read result and error elements in place.
+- **The XML codec reads directly from array-backed payloads with `XmlReader`.**
+  The one-item and 100-item benchmarks ran about twice as fast and allocated
+  69–77% fewer bytes. Query protocols and restXml read result and error elements in place.
 
 ### Added
 
@@ -100,11 +100,11 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   `ServerOperation` and `ServerOperationBinding` replace the interfaces `IServerOperation` and
   `IServerOperationBinding`. Only NSmithy derives from them. Regenerate code built with an earlier
   version.
-- **`IRestBodyCodecFactory.PrepareErrorBody` is replaced by `ReadErrorBody`**, which reads
-  an error's body members into the builder with the factory's codec. `XmlCodecFactory` returns
-  `IXmlCodec<T>` and `IXmlProjectionCodec<T, TBuilder>`, which also read from an `XmlReader`, and
-  `XmlPayload` opens and navigates one. XML payloads are decoded by their byte order mark or
-  declared `encoding` rather than always as UTF-8.
+- **`XmlCodecFactory` now returns `IXmlCodec<T>` and `IXmlProjectionCodec<T, TBuilder>`.**
+  Recompile callers of the concrete factory. The new overloads read from an `XmlReader`,
+  and `XmlPayload` opens and navigates one. The reader honors a byte order mark or declared
+  encoding and defaults to UTF-8. REST factories can override `ReadErrorBody` to read a wrapped
+  error directly. The default continues to call `PrepareErrorBody`.
 - **Codecs read from `ReadOnlyMemory<byte>`.** `ICodec<T>.Deserialize` and
   `IProjectionCodec<T, TBuilder>.ReadInto` take `ReadOnlyMemory<byte>`, so a caller can pass a
   slice or a pooled buffer. The `byte[]` overloads are gone: an array converts implicitly, and a
@@ -130,7 +130,8 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
     still compiles; code that needs an array calls `ToArray()`.
   - `SmithyHttpBody.Bytes` is no longer a positional record: it has no `Deconstruct`, and
     `with { Content = ... }` no longer compiles; construct a new `Bytes` instead.
-  - `RpcV2Protocol.ReadErrorType` takes `ReadOnlyMemory<byte>`.
+  - `IRestBodyCodecFactory.PrepareErrorBody` and `RpcV2Protocol.ReadErrorType` take
+    `ReadOnlyMemory<byte>`.
   - A pooled body must not be read after the operation completes, for example by an interceptor
     or retry strategy that kept the response.
 

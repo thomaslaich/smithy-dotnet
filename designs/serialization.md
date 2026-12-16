@@ -420,34 +420,30 @@ so one deserializer owns the reader for the whole payload, and a nested value is
 read through the same instance (`ref this`) with the plan of its member swapped
 in. A union looks ahead on a copy of the reader, which is a cheap value copy.
 
-The XML deserializer also reads forward-only, off an `XmlReader` over the
-payload's memory, with no string of the payload and no `XElement` tree. A
-simple value is the text of its element or attribute, read before the value's
-deserializer is created; an aggregate is read from the element the reader is
-on, and every read leaves the reader past what it read. Elements match on local
-name only, in document order. The first element of a member wins, except that
-an error's `message` named exactly wins over one matched in any case, which may
-come earlier. Three cases need what forward-only reading has already passed:
+The XML deserializer reads an element at a time with an `XmlReader`. It reads
+simple values as text and walks aggregate values in document order. Element
+names match by local name. The first occurrence wins, except that an error's
+exact `message` name takes precedence over a case-insensitive match.
 
-- Items of a flattened list or map may be split by other elements. Each run of
-  items extends the collection the runs before it built, so the member is read
-  once per run. A flattened member with no items at all is read as empty once
-  the structure's element ends.
-- A map entry may hold its value before its key. That value element is buffered
-  into an `XElement` and read once the key is known.
-- A member named like its structure's own element is read from that element
-  when no child holds it. A structure with such a member is buffered into an
-  `XElement` and read twice.
+- Each flattened list or map has one builder. Interleaved items append to that
+  builder, and the enclosing structure completes each collection once, even
+  when it has no items.
+- When a map value precedes its key, the reader saves the text for a simple
+  value or buffers an aggregate in an `XElement`. It skips entries without keys.
+- When a member has the same name as the enclosing element, the reader buffers
+  that element. If no child matches, the element itself supplies the value.
+  A recursive member must consume a child to avoid rereading the same element
+  indefinitely.
 
-`IXmlCodec<T>` and `IXmlProjectionCodec<T, TBuilder>` also read from an
-`XmlReader` on an element inside a larger document, and `XmlPayload` opens and
-navigates one; `XmlCodecFactory` returns these types. The query protocols read
-a result or error element where it sits, and restXml reads an error inside
-`<ErrorResponse>` the same way. Every read goes on to the end of the document,
-so malformed or truncated XML after the value is still rejected.
+`XmlCodecFactory` returns `IXmlCodec<T>` and `IXmlProjectionCodec<T, TBuilder>`.
+Their `XmlReader` overloads leave the reader just past the selected element.
+`XmlPayload` opens and navigates the reader. The query protocols read a result
+or error in place, and restXml can read an error inside `<ErrorResponse>`.
+The protocols and the memory overloads finish reading the document so they
+still reject truncated or malformed XML after the value.
 
-The reader decodes the bytes as the XML specification says: a byte order mark
-or the declaration's `encoding` decides, and UTF-8 is the default.
+`XmlReader` honors a byte order mark or an XML encoding declaration and
+defaults to UTF-8.
 
 Collections and unions use the same calls. A list element is member 0 of the
 list, a map key and value are members 0 and 1, and a union writes its one case
@@ -583,13 +579,12 @@ var bodyCodec = JsonCodecFactory.Default.FromProjection(bodyProjection);
 var body = bodyCodec.Serialize(input);
 ```
 
-A codec reads from `ReadOnlyMemory<byte>`, so a caller passes a slice of a
-larger buffer, such as a gRPC frame's payload or an event stream message's,
-without copying it into an array of its own. Memory rather than a span is the
-one read type every format takes without a copy: `Utf8JsonReader` and the
-protobuf reader take the span, `XmlReader` reads a stream over the memory, and
-`CborReader` holds its input as memory. A `byte[]` converts to it implicitly, so a caller
-with an array passes it as is. The memory must stay unchanged until the read
+A codec accepts a `ReadOnlyMemory<byte>` slice of a larger buffer, such as a
+gRPC frame or event stream message. `Utf8JsonReader` and the protobuf reader
+take the span, and `CborReader` holds its input as memory. `XmlReader` reads
+a stream over an array segment and copies memory only when it has no backing
+array. A `byte[]` converts implicitly to `ReadOnlyMemory<byte>`.
+The memory must stay unchanged until the read
 returns. Decoded values do not alias it: every format copies a blob, strings
 are new, and a JSON document parses into its own copy. A caller can therefore
 read from a pooled buffer and return it once the read returns.
@@ -743,8 +738,9 @@ protocol's discriminator and a `ModeledErrorPolicy`, and `Read` answers which
 modeled error a response is and what code it carries. `CodecErrorReader` covers
 protocols whose error payload is the whole error structure in the body codec's
 format. A REST body codec factory reads an error's body through
-`IRestBodyCodecFactory.ReadErrorBody`, which restXml uses to read an error from
-inside `<ErrorResponse>`.
+`IRestBodyCodecFactory.ReadErrorBody`. Its default implementation passes
+`PrepareErrorBody`'s result to the projection codec. restXml overrides it to
+read an error directly from inside `<ErrorResponse>`.
 
 The policy names how a response resolves when its discriminator names no error:
 
