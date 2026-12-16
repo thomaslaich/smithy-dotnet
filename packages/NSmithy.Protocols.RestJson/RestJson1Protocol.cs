@@ -21,7 +21,7 @@ public sealed class RestJson1Protocol : IProtocol
     };
 
     /// <summary>
-    /// Binds the protocol to a service, yielding per-operation protocols. REST derives each
+    /// Applies the protocol to a service, yielding per-operation protocols. REST derives each
     /// operation's plan from its <c>@http</c> trait; the service contributes its errors.
     /// </summary>
     public IServiceProtocol ForService(ServiceSchema service) =>

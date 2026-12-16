@@ -24,7 +24,7 @@ public sealed class GrpcProtocol : IProtocol
 
     // gRPC has no native notion of a Smithy error shape id. NSmithy carries it in a custom trailer
     // so the client can dispatch to the modeled error type; this is an NSmithy convention pending a
-    // standard Smithy↔gRPC error binding.
+    // standard Smithy↔gRPC error mapping.
     internal const string ErrorShapeHeader = "x-smithy-grpc-error";
 
     /// <summary>Native gRPC requires HTTP/2 without downgrade.</summary>

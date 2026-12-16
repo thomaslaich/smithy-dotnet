@@ -7,7 +7,7 @@ How NSmithy speaks gRPC natively — its own proto codec and gRPC protocol, with
 
 Speak gRPC end to end without `protoc`, `Grpc.Tools`, or `Grpc.Net` — the same
 way NSmithy already speaks rpcv2Cbor and REST. gRPC becomes "just another
-protocol": a binary codec plus a transport binding that plugs into the existing
+protocol": a binary codec plus an HTTP/2 wire mapping that plugs into the existing
 `IServiceProtocol` abstraction, with one client and one server object per
 operation.
 
@@ -91,7 +91,7 @@ hand-computed proto3 encodings (e.g. `"hi", 300` → `0A 02 68 69 10 AC 02`), wh
 is the real proof of interoperability, plus zigzag/fixed/packed encodings and a
 rich nested/map/enum/timestamp round trip.
 
-### `packages/NSmithy.Protocols.Grpc` — gRPC transport binding
+### `packages/NSmithy.Protocols.Grpc` — the gRPC protocol
 
 - `GrpcMessageFraming.cs` — the 5-byte length-prefixed frame (1 compression byte
   + 4 big-endian length).
@@ -153,7 +153,7 @@ The full unary `alloy.proto#grpc` surface now works, verified end-to-end by the
   whose protocol is chosen through `{Service}ClientConfig`
   (`new {Service}Client(endpoint, new() { Protocol = new GrpcProtocol() })`,
   defaulting to the primary declared protocol) through the same runtime/protocol
-  machinery as the rpc client (gRPC is a `ProtocolSupport.Kind`), bound to
+  machinery as the rpc client (gRPC is a `ProtocolSupport.Kind`), running
   `GrpcProtocol` over an HTTP/2 `HttpClient` — no `GrpcChannel`/`Grpc.Net.Client`.
   The client configures HTTP/2 automatically when it owns the `HttpClient`. For a
   service that declares both an HTTP protocol and `@grpc`, the one client speaks

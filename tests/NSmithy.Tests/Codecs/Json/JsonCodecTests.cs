@@ -290,8 +290,8 @@ public sealed class JsonCodecTests
 
         var ex = Assert.Throws<MissingRequiredMemberException>(() => codec.DeserializeText("{}"));
 
-        // The wire name is "displayName"; the report uses the member name like every other codec,
-        // protocol binding and the constraint validator do.
+        // The wire name is "displayName"; the report uses the member name as every other codec,
+        // the protocols and the constraint validator do.
         Assert.Equal(["name"], ex.PathTokens);
     }
 

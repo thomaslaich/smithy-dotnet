@@ -26,16 +26,16 @@ input or output structure.
 
 ## Event Streams
 
-Event-stream operations bind through the same `IServiceProtocol` factories as
+Event-stream operations go through the same `IServiceProtocol` factories as
 unary operations, and one operation protocol covers unary, client-streaming,
 server-streaming, and duplex. Direction is a property of the modeled shapes: an
 input stream is an `IAsyncEnumerable<TEvent>` member on `TInput`, an output
 stream is one on `TOutput`, and a duplex operation has both. A protocol resolves
-each direction into framing delegates when it binds the operation.
+each direction into framing delegates when it compiles the operation.
 
 The event-stream member is serialized like any other member: the generated
 code calls `WriteEventStream(index, value.Events, ChatEventSchema.Schema)` and
-`ReadEventStream(ChatEventSchema.Schema)`. A protocol's binding serializer
+`ReadEventStream(ChatEventSchema.Schema)`. A protocol's serializer
 handles that call by framing each event through the event union's own
 `Serialize`, and handles every other member as an initial member. A body codec
 rejects an event-stream member when it builds its plan. A structure has at most
@@ -138,7 +138,7 @@ public abstract record SmithyHttpBody
 ```
 
 `SmithyHttpRequest` and `SmithyHttpClientResponse` carry a non-nullable body
-that defaults to `Empty`. A protocol binding a streaming blob uses `Streaming`.
+that defaults to `Empty`. A protocol sending a streaming blob uses `Streaming`.
 
 Generated model types expose the member as `Stream`, and the other members keep
 their normal header, label, and query bindings:

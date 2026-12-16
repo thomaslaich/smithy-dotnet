@@ -24,7 +24,7 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   for protocol authors who read an error discriminator from a header or body.
 - **Host adapters outside NSmithy.** `NSmithy.Server` no longer grants `NSmithy.Server.AspNetCore`
   and `NSmithy.Server.Mcp` access to its internals, so a host such as AWS Lambda or a test host can
-  do everything they do with its public API. `ServerOperationBinding.DescribeRequest` and
+  do everything they do with its public API. `OperationDispatcher.DescribeRequest` and
   `CompleteRequest`, and the same on `ServiceOperationCatalog` for decoded input, record a call's
   telemetry on the host's span.
 - **`SmithyGenerateMcp`.** The MSBuild property, `generateMcp` in `smithy-build.json`, gives a
@@ -33,6 +33,11 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- **"Binding" means only a Smithy HTTP binding (breaking).** Rebuild generated servers against the
+  new packages; the generated code itself is unchanged.
+  - `IServerOperationBinding` becomes the closed class `OperationDispatcher` (see below), also as
+    the parameter type of `SmithyAspNetCoreHost.DispatchAsync`.
+  - `ServiceOperationCatalog.Bind(protocol)` becomes `DispatchersFor(protocol)`.
 - **RPC v2 and gRPC operations are split by side (breaking).** Every protocol returns a client-only
   object from `ForClientOperation` and a server-only object from `ForServerOperation`. Removed
   `IOperationProtocol<TInput, TOutput>` from `NSmithy.Http`: custom protocols implement
@@ -101,8 +106,8 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   `ServicePromptDefinition` and `ServicePromptArgumentDefinition` move to `NSmithy.Server.Mcp`.
   `SmithyMcpTools.Create` and `WithSmithyTools` take an `ISmithyMcpMetadata` with the catalog.
   `WithSmithyService` fails for a definition generated without `SmithyGenerateMcp`.
-- **Server operations and bindings are closed classes.** **Breaking:** the abstract classes
-  `ServerOperation` and `ServerOperationBinding` replace the interfaces `IServerOperation` and
+- **Server operations and dispatchers are closed classes.** **Breaking:** the abstract classes
+  `ServerOperation` and `OperationDispatcher` replace the interfaces `IServerOperation` and
   `IServerOperationBinding`. Only NSmithy derives from them. Regenerate code built with an earlier
   version.
 - **`XmlCodecFactory` now returns `IXmlCodec<T>` and `IXmlProjectionCodec<T, TBuilder>`.**

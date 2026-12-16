@@ -183,7 +183,7 @@ public record CSharpProtocol(
     ShapeId trait,          // the protocol trait, such as aws.protocols#restJson1
     String name,            // used in generated identifiers, such as RestJson1
     Symbol runtimeType,     // the IProtocol implementation
-    boolean eventStreams,   // whether the runtime protocol binds event-stream operations
+    boolean eventStreams,   // whether the runtime protocol supports event-stream operations
     boolean server) {       // whether the runtime protocol also serves requests
 
   /** A runtime type from its full C# name, such as "Acme.Protocols.MsgPackProtocol". */
@@ -463,7 +463,7 @@ Generated code depends on .NET packages published to NuGet:
   catalogs and server framework
 - `NSmithy.Server.Mcp` — MCP tools and prompts projected from generated service
   definitions
-- `NSmithy.Codecs.Json/Xml/Cbor` — schema-bound body codec implementations
+- `NSmithy.Codecs.Json/Xml/Cbor` — schema-driven body codec implementations
 - `NSmithy.Protocols.Rest` — shared REST HTTP binding projection
 - `NSmithy.Protocols.*` — protocol adapters such as restJson1, restXml,
   rpcv2Cbor, and gRPC
@@ -491,7 +491,7 @@ Service files contain:
 
 - `<Service>.Schema.g.cs` — a `ServiceSchema` with the service shape id and
   service-level traits.
-- `<Service>.Client.g.cs` — typed async methods for each operation; binds
+- `<Service>.Client.g.cs` — typed async methods for each operation; selects
   protocol and transport at construction time.
 - `<Operation>.Handler.g.cs` — the operation's handler interface,
   `I{Operation}Handler`, one file per operation. It depends only on the
@@ -502,16 +502,16 @@ Service files contain:
   definitions generated from `smithy.ai#prompts`, JSON Schema 2020-12
   companions for unary operations, and `Map{Service}`.
 
-Generated client and server methods bind the service schema, operation schemas,
-typed input/output values, selected protocol adapter, and transport options into
+Generated client and server methods pass the service schema, operation schemas,
+typed input/output values, selected protocol adapter, and transport options to
 the runtime protocol pipeline. The protocol adapter projects each operation into
-transport fields and delegates body payloads to a schema-bound codec such as
+transport fields and delegates body payloads to a schema-driven codec such as
 `JsonCodecFactory`.
 
 The generated service definition is transport-neutral. Its operation table
 pairs each operation schema with a function that resolves the handler from a
 request's services, and contains no routes or protocol code. Every host
-adapter works from the same table: ASP.NET Core binds its operations to the
+adapter works from the same table: ASP.NET Core gets its dispatchers for the
 selected protocols and maps the protocols' routes, and the MCP adapter creates
 tools from it. What only MCP needs, the operations' JSON Schemas and the
 service's prompts, is generated with `generateMcp` alone, as the definition's
@@ -572,5 +572,6 @@ used by `smithy-python` and other Smithy generators.
 ## Related Docs
 
 - [shapes.md](shapes.md) — Smithy shape → C# type mapping
-- [serialization.md](serialization.md) — codec and protocol binding
+- [layering.md](layering.md) — the runtime layers generated code sits on
+- [serialization.md](serialization.md) — codecs and protocols
 - [MSBuild Reference](/smithy-dotnet/reference/msbuild/)

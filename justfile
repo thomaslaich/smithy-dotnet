@@ -182,7 +182,7 @@ bench-client-grpc:
 
 bench-client: bench-client-rest-json bench-client-grpc
 
-# Construction: binding a 60-operation service, client and server, per protocol.
+# Construction: compiling a 60-operation service, client and server, per protocol.
 bench-construction:
     dotnet run --project benchmarks/Benchmarks.Micro --configuration Release -- \
         --filter '*ConstructionBenchmarks*' \

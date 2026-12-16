@@ -11,7 +11,7 @@ namespace NSmithy.Server;
 /// adapters carry none of it. It takes a neutral <see cref="SmithyHttpRequest"/> and returns a
 /// neutral <see cref="SmithyHttpServerResponse"/>; a host adapter owns conversion to and from the host
 /// framework's types. Instance-based so server interceptors can attach here later, as they do on
-/// <c>SmithyClientRuntime</c>. Telemetry is the host's and the binding's, described on
+/// <c>SmithyClientRuntime</c>. Telemetry is the host's and the dispatcher's, described on
 /// <see cref="SmithyServerTelemetry"/>.
 /// </summary>
 public sealed class SmithyServerRuntime

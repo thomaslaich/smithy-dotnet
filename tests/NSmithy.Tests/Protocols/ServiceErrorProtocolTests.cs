@@ -19,7 +19,7 @@ namespace NSmithy.Tests.Protocols;
 
 /// <summary>
 /// An error listed on a service applies to its operations, whose schemas do not list it: every
-/// protocol takes it from the service schema it is bound to.
+/// protocol takes it from the service schema it is applied to.
 /// </summary>
 public sealed class ServiceErrorProtocolTests
 {

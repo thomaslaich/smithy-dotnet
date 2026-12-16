@@ -131,7 +131,7 @@ public sealed class RestServiceProtocol : IServiceProtocol
         public IClientOperationProtocol<TInput, TOutput> Visit<TInputBuilder, TOutputBuilder>(
             RestOperationPlan<TInput, TOutput, TInputBuilder, TOutputBuilder> plan
         ) =>
-            new RestClientOperation<TInput, TOutput, TInputBuilder, TOutputBuilder>(
+            new RestClientOperationProtocol<TInput, TOutput, TInputBuilder, TOutputBuilder>(
                 plan,
                 errors,
                 requestTransform
@@ -147,7 +147,7 @@ public sealed class RestServiceProtocol : IServiceProtocol
         public IServerOperationProtocol<TInput, TOutput> Visit<TInputBuilder, TOutputBuilder>(
             RestOperationPlan<TInput, TOutput, TInputBuilder, TOutputBuilder> plan
         ) =>
-            new RestServerOperation<TInput, TOutput, TInputBuilder, TOutputBuilder>(
+            new RestServerOperationProtocol<TInput, TOutput, TInputBuilder, TOutputBuilder>(
                 plan,
                 format,
                 errors,

@@ -6,7 +6,7 @@ namespace NSmithy.Protocols.Rest;
 /// The client side of a REST operation: writes the request by the operation's plan and reads the
 /// response, or the modeled error, by it. Its codecs read leniently.
 /// </summary>
-internal sealed class RestClientOperation<TInput, TOutput, TInputBuilder, TOutputBuilder>(
+internal sealed class RestClientOperationProtocol<TInput, TOutput, TInputBuilder, TOutputBuilder>(
     RestOperationPlan<TInput, TOutput, TInputBuilder, TOutputBuilder> plan,
     ModeledErrorDeserializer errors,
     Action<SmithyHttpRequest>? requestTransform

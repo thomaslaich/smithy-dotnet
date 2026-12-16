@@ -10,7 +10,7 @@ How NSmithy abstracts the HTTP transport layer.
 - The transport interface must be minimal: one method, one request type, one
   response type.
 - Request and response types must carry enough information for any Smithy HTTP
-  protocol binding (headers, body, status code, URI).
+  protocol (headers, body, status code, URI).
 - The interface should be async-first and cancellation-aware.
 
 ## Transport Interface
@@ -147,11 +147,11 @@ Smithy HTTP traits.
 
 ## Protocol Layering
 
-`NSmithy.Http` defines neutral HTTP messages and schema-bound
+`NSmithy.Http` defines neutral HTTP messages and schema-driven
 protocol interfaces. Concrete protocol packages interpret Smithy traits; the
 transport does not.
 
-REST-specific Smithy bindings live in `NSmithy.Protocols.Rest`. That package
+Smithy HTTP bindings live in `NSmithy.Protocols.Rest`. That package
 projects operation input and output schemas into HTTP method, URI labels, query
 parameters, headers, payload members, response status, and body members.
 restJson1, simpleRestJson, and restXml reuse that projection. Each is a
@@ -160,27 +160,28 @@ format (`JsonCodecFactory` or `XmlCodecFactory` behind an
 `IRestBodyCodecFactory`), the error discriminator, whether string payloads are
 raw text, the error type header a server writes, and whether a server requires
 a request body to declare its `Content-Type`. `RestJson1Protocol`,
-`SimpleRestJsonProtocol`, and `RestXmlProtocol` each define a dialect and bind
-it to a service as a `RestServiceProtocol`. The first operation bound on each
-side creates the codec factory shared by that side's operations.
+`SimpleRestJsonProtocol`, and `RestXmlProtocol` each define a dialect and
+apply it to a service as a `RestServiceProtocol`. The first operation compiled
+on each side creates the codec factory shared by that side's operations.
 
 The REST package has the shape of a codec package: `RestServiceProtocol` is the
-factory, `RestOperationPlan` and `RestStructPlan` are the compiled plans, and a
-client operation and a server operation are the two sides that use them. Each
+factory, `RestOperationPlan` and `RestStructPlan` are the compiled plans, and
+`RestClientOperationProtocol` and `RestServerOperationProtocol` are the two
+sides that use them. Each
 side compiles its own plan with its own read mode (lenient on the client,
 strict on the server) and only the error handling it uses: the client a
 `ModeledErrorDeserializer`, the server a `ModeledErrorSerializer` and the
 malformed-request writer for dialects that serialize errors. Plan compilation
 recovers the input and output builder types once. The internal operation
-classes retain those types. The public interfaces expose only the input and
+protocol classes retain those types. The public interfaces expose only the input and
 output types.
 
 This split lets other protocols share the HTTP transport when appropriate
-without inheriting REST binding semantics. A protocol that serializes the whole
+without inheriting HTTP binding semantics. A protocol that serializes the whole
 operation input into one body can ignore REST traits even if the schema graph
 carries them.
 
-## Protocol Binding Lifetimes
+## Protocol Lifetimes
 
 Protocol construction has three stages:
 
@@ -191,10 +192,10 @@ IProtocol
         -> IServerOperationProtocol<TInput, TOutput>
 ```
 
-The unbound protocol carries configuration. The service-bound protocol compiles
-and caches service information. Operation protocols compile bindings, codecs,
-validation, and error behavior once per operation and call side. Keep these
-stages unless measurement shows that a service-bound layer has no meaningful
+`IProtocol` carries configuration. `IServiceProtocol` compiles and caches
+service information. Operation protocols compile HTTP bindings, codecs, and
+error behavior once per operation and call side. Keep these
+stages unless measurement shows that the service level has no meaningful
 shared state. No interface combines the two sides: `ForClientOperation` builds
 only the client side and `ForServerOperation` only the server side, each around
 its own compiled operation plan. See
@@ -214,5 +215,6 @@ The wire format, framing, proto codec, and error model are covered in
 ## Related Docs
 
 - [native-grpc.md](native-grpc.md) — native gRPC protocol and proto codec
-- [serialization.md](serialization.md) — codec and protocol binding
+- [layering.md](layering.md) — the layers, and which may reference which
+- [serialization.md](serialization.md) — codecs and protocols
 - [codegen-architecture.md](codegen-architecture.md) — codegen pipeline

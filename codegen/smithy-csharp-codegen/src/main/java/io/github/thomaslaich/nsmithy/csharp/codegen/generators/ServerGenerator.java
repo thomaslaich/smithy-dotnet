@@ -2,15 +2,15 @@
  * Server-side code generator. Emits:
  *   - aggregate `I{Service}ServiceHandler`, combining the `I{Operation}Handler` interfaces that
  *     OperationHandlerGenerator writes to a file per operation
- *   - a DI-registered service definition that binds each independently registered operation
+ *   - a DI-registered service definition that collects each independently registered operation
  *     handler into a protocol-neutral executable catalog
  *   - `{Service}ServiceServerExtensions` with AddXxxHandler<THandler>(IServiceCollection)
- *   - `{Service}ServiceProtocols` flags and `Map{Service}Service(..., protocols)` that bind
+ *   - `{Service}ServiceProtocols` flags and `Map{Service}Service(..., protocols)` that map
  *     selected protocol routes to the shared handler
  *
- * Endpoints are thin: each maps a route to a handler method and the operation's bound protocol and
- * delegates to SmithyAspNetCoreHost, which runs the shared SmithyServerRuntime dispatch. No
- * per-operation deserialize/invoke/catch/serialize/write is generated.
+ * Endpoints are thin: each maps a route to the operation's dispatcher and delegates to
+ * SmithyAspNetCoreHost, which runs the shared SmithyServerRuntime dispatch. No per-operation
+ * deserialize/invoke/catch/serialize/write is generated.
  */
 package io.github.thomaslaich.nsmithy.csharp.codegen.generators;
 

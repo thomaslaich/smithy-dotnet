@@ -16,7 +16,7 @@ public interface ProtocolInfo {
   /** The full name of the .NET {@code IProtocol} implementation. */
   String runtimeTypeName();
 
-  /** Whether the runtime protocol binds event-stream operations. */
+  /** Whether the runtime protocol supports event-stream operations. */
   boolean eventStreams();
 
   /** Whether the runtime protocol also serves requests. */

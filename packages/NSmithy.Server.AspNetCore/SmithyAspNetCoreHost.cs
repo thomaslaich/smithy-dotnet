@@ -11,7 +11,7 @@ using NSmithy.Server;
 namespace NSmithy.Server.AspNetCore;
 
 /// <summary>
-/// Binds ASP.NET Core to the shared <see cref="SmithyServerRuntime"/>. Generated endpoints call one
+/// Connects ASP.NET Core to the shared <see cref="SmithyServerRuntime"/>. Generated endpoints call one
 /// of the <c>Dispatch…</c> methods; this adapter owns the only two host-specific conversions —
 /// building a neutral <see cref="SmithyHttpRequest"/> from an <see cref="HttpContext"/> and writing
 /// a <see cref="SmithyHttpServerResponse"/> back — and holds the framework dependency. It carries no
@@ -53,13 +53,13 @@ public static class SmithyAspNetCoreHost
     }
 
     /// <summary>
-    /// Dispatches a request to an operation bound to a protocol. The runtime is the one the
+    /// Dispatches a request through an operation's dispatcher. The runtime is the one the
     /// request's services provide, or a default runtime when none is registered; the handler comes
     /// from the request's services.
     /// </summary>
     public static async Task DispatchAsync(
         HttpContext httpContext,
-        ServerOperationBinding operation,
+        OperationDispatcher operation,
         CancellationToken cancellationToken = default
     )
     {
@@ -102,7 +102,7 @@ public static class SmithyAspNetCoreHost
     // startTimestamp, taken before the request was read, to the response's last byte.
     internal static async Task DispatchBuiltRequestAsync(
         HttpContext httpContext,
-        ServerOperationBinding operation,
+        OperationDispatcher operation,
         SmithyHttpRequest request,
         long startTimestamp,
         CancellationToken cancellationToken
@@ -139,7 +139,7 @@ public static class SmithyAspNetCoreHost
     }
 
     // The request's own span, the one ASP.NET Core records, whatever middleware started inside it.
-    private static Activity? Describe(HttpContext httpContext, ServerOperationBinding operation)
+    private static Activity? Describe(HttpContext httpContext, OperationDispatcher operation)
     {
         if (
             httpContext.Features.Get<IHttpActivityFeature>()?.Activity

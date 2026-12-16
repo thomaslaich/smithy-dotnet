@@ -530,4 +530,5 @@ protocols, runtime, and interceptor model as unary operations. Event streams
 surface as `IAsyncEnumerable<TEvent>` members and streaming blobs as `Stream`
 members.
 
-See [streaming.md](streaming.md) for the dedicated streaming architecture.
+See [streaming.md](streaming.md) for the dedicated streaming architecture, and
+[layering.md](layering.md) for where the client sits among the runtime layers.

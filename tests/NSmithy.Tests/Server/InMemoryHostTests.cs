@@ -18,7 +18,7 @@ namespace NSmithy.Tests.Server;
 public sealed class InMemoryHostTests
 {
     [Fact]
-    public async Task DispatchesARequestThroughABoundOperation()
+    public async Task DispatchesARequestThroughAnOperationDispatcher()
     {
         var host = Host((input, _) => Task.FromResult(new CreateUserOutput(input.Name)));
 
@@ -116,8 +116,7 @@ public sealed class InMemoryHostTests
     /// </summary>
     private sealed class InMemoryHost
     {
-        private readonly Dictionary<(string Method, string Path), ServerOperationBinding> routes =
-        [];
+        private readonly Dictionary<(string Method, string Path), OperationDispatcher> routes = [];
         private readonly IServiceProvider services;
         private readonly ActivitySource? source;
 
@@ -131,13 +130,13 @@ public sealed class InMemoryHostTests
             this.services = services;
             this.source = source;
             var catalog = definition.Operations;
-            var bindings = catalog.Bind(protocol);
+            var dispatchers = catalog.DispatchersFor(protocol);
             var routing = protocol
                 .ForService(catalog.Schema)
                 .GetServerRouting([.. catalog.Operations.Select(operation => operation.Schema)]);
             foreach (var route in Assert.IsType<ServerRouting.ByRoute>(routing).Routes)
             {
-                routes.Add((route.Method, route.Path), bindings[route.Operation]);
+                routes.Add((route.Method, route.Path), dispatchers[route.Operation]);
             }
         }
 

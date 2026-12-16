@@ -93,7 +93,7 @@ public sealed class RestJson1ProtocolTests
             }
         );
 
-        // The client's own binding: a payload codec takes its read mode from the side it serves.
+        // The client's operation protocol: a payload codec takes its read mode from the side it serves.
         var output = RestService
             .ForClientOperation(GetBadgeSchema.Schema)
             .DeserializeResponse(response);

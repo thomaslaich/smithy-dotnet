@@ -52,7 +52,7 @@ support. Both can come from a package outside NSmithy.
 
 ## Protocols
 
-A protocol is a runtime object, such as `RestJson1Protocol`. It binds an
+A protocol is a runtime object, such as `RestJson1Protocol`. It maps an
 operation's schema to HTTP requests and responses: how input is encoded, which
 route an operation answers on, and how a modeled error is represented and
 recognized. Generated code never branches on a protocol, so the generated
@@ -63,7 +63,7 @@ same handlers over several at once, as
 
 ## A client call
 
-`client.GetCityAsync(input)` passes the input and the operation's binding to
+`client.GetCityAsync(input)` passes the input and the operation's protocol to
 the client runtime, which runs every call the same way:
 
 ```text
