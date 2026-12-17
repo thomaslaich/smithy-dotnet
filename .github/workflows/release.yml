@@ -78,7 +78,14 @@ jobs:
         id: maven
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: devenv shell -- just maven-central-status "$VERSION"
+        # The publish step runs on `unpublished` and NuGet follows either way, so a missing or
+        # unexpected state must fail here rather than read as "skip Maven".
+        run: |
+          devenv shell -- just maven-central-status "$VERSION"
+          if ! grep -qxE 'state=(published|unpublished)' "$GITHUB_OUTPUT"; then
+            echo "::error::The Maven Central check passed without reporting a state."
+            exit 1
+          fi
       - name: Publish codegen JARs to Maven Central
         if: steps.maven.outputs.state == 'unpublished'
         env:

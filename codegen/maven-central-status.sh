@@ -7,13 +7,15 @@
 # Probes each module's POM and writes `state=published` (all present: skip Maven, go on to NuGet)
 # or `state=unpublished` (all confirmed missing: publish) to stdout and $GITHUB_OUTPUT. Anything
 # else fails, because a Central coordinate cannot be replaced: exit 1 for a partial set, exit 2
-# when a probe gave no clear answer. Only 200 counts as present and only 404 as missing.
+# when a probe gave no clear answer. Only 200 counts as present and only 404 as missing. It only
+# reads: publishing is the caller's step.
 #
 # `just maven-central-status` passes the modules that `just publish-codegen` publishes.
 set -euo pipefail
 
-if [[ $# -lt 2 || -z "$1" ]]; then
-  echo "usage: maven-central-status.sh VERSION MODULE..." >&2
+# A version starts with a digit, so an empty or shifted argument cannot pass for one.
+if [[ $# -lt 2 || ! "$1" =~ ^[0-9][0-9A-Za-z.+-]*$ ]]; then
+  echo "::error::usage: maven-central-status.sh VERSION MODULE... (got version '${1:-}')" >&2
   exit 2
 fi
 
@@ -49,16 +51,16 @@ if [[ ${#unknown[@]} -gt 0 ]]; then
 fi
 
 if [[ ${#present[@]} -gt 0 && ${#missing[@]} -gt 0 ]]; then
-  error "Maven Central has only ${#present[@]} of $# codegen modules at $version. Missing: ${missing[*]}. Present: ${present[*]}."
+  error "Maven Central has only ${#present[@]} of $# codegen modules at $version. Missing: ${missing[*]}. Present: ${present[*]}. Central lists a fresh publish module by module over a few minutes: check again before treating $version as incomplete."
   exit 1
 fi
 
 if [[ ${#missing[@]} -eq 0 ]]; then
   state=published
-  echo "Maven Central already has all $# codegen modules at $version; skipping the Maven publish."
+  echo "Maven Central has all $# codegen modules at $version (a release run skips the Maven publish)."
 else
   state=unpublished
-  echo "Maven Central has none of the $# codegen modules at $version; publishing."
+  echo "Maven Central has none of the $# codegen modules at $version (a release run publishes them)."
 fi
 echo "state=$state"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then

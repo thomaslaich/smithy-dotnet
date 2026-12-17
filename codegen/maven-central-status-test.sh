@@ -41,7 +41,9 @@ cases=0
 
 # run_case NAME EXPECTED_EXIT EXPECTED_STATE DEFAULT_ANSWER [MODULE=ANSWER...]
 # EXPECTED_STATE `-` means no state may be written. Sets $output for further checks.
+# $version and $expected_probes default to a valid version and one probe per module.
 run_case() {
+  local version="${version-$VERSION}" expected_probes="${expected_probes-${#MODULES[@]}}"
   local name="$1" expected_exit="$2" expected_state="$3" default="$4"
   shift 4
   cases=$((cases + 1))
@@ -57,7 +59,7 @@ run_case() {
 
   local actual_exit=0
   output="$(PATH="$WORK/bin:$PATH" GITHUB_OUTPUT="$STUB_DIR/github-output" \
-    bash "$HERE/maven-central-status.sh" "$VERSION" "${MODULES[@]}" 2>&1)" || actual_exit=$?
+    bash "$HERE/maven-central-status.sh" "$version" "${MODULES[@]}" 2>&1)" || actual_exit=$?
 
   local problem=""
   if [[ "$actual_exit" -ne "$expected_exit" ]]; then
@@ -72,8 +74,8 @@ run_case() {
   fi
   local probes
   probes="$(wc -l < "$STUB_DIR/probed" | tr -d ' ')"
-  if [[ "$probes" -ne ${#MODULES[@]} ]]; then
-    problem="${problem:+$problem; }probed $probes URLs, expected ${#MODULES[@]}"
+  if [[ "$probes" -ne "$expected_probes" ]]; then
+    problem="${problem:+$problem; }probed $probes URLs, expected $expected_probes"
   fi
   report "$name" "$problem"
 }
@@ -119,9 +121,15 @@ run_case "forbidden is unknown" 2 - 404 "$LAST=403"
 run_case "redirect is unknown" 2 - 200 "${MODULES[0]}=302"
 run_case "unknown wins over a partial set" 2 - 200 "${MODULES[0]}=404" "$LAST=500"
 
+# A version that is not one must not be probed: the answer would be 404s, read as unpublished.
+version="" expected_probes=0 run_case "empty version is rejected" 2 - 404
+version=" " expected_probes=0 run_case "blank version is rejected" 2 - 404
+version="${MODULES[0]}" expected_probes=0 run_case "module name as version is rejected" 2 - 404
+version="0.0.0-SNAPSHOT" run_case "prerelease version is accepted" 0 unpublished 404
+
 # The probe must ask for this version's POM at the Central coordinates.
 expected_url="https://repo1.maven.org/maven2/io/github/thomaslaich/nsmithy/$LAST/$VERSION/$LAST-$VERSION.pom"
-output="$(cat "$STUB_DIR/probed")"
+output="$(cat "$WORK/case-1/probed")"
 expect_output "probes the versioned POM URL" "$expected_url"
 
 echo

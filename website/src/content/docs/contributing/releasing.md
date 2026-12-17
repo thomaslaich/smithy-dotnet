@@ -62,15 +62,21 @@ module `just publish-codegen` publishes (the `codegen_modules` list in the `just
 To retry, first check what each registry already has: `just maven-central-status <version>`
 runs the same read-only check locally, and NuGet shows the packages per version. Then:
 
+Maven Central lists a fresh publish module by module over a few minutes. If the failed
+run got as far as the Maven publish, "nothing" or "some modules" may only mean the listing
+is behind: check the deployment in the Central Portal, wait, and run the check again
+before acting on either answer.
+
 - **Nothing on Maven Central, or everything:** rerun the failed job, or run the Release
   workflow from `main` with the release's tag if the fix is in the workflow itself. The
-  NuGet push skips packages that are already there.
+  NuGet push skips packages that are already there. A rerun while a completed publish is
+  still unlisted attempts it again and Central rejects it; wait for the check to report
+  every module and rerun.
 - **No clear answer:** nothing was published by that run. Rerun once Maven Central
-  responds. A module can take a few minutes to appear after a publish; a rerun in that
-  window attempts the publish again and Central rejects it, so wait until the check
-  reports every module.
-- **Some modules:** that version cannot be completed. Never try to overwrite a coordinate.
-  Fix the cause and release a new patch version.
+  responds.
+- **Some modules:** if the set is still partial after waiting and the Central Portal shows
+  no deployment in progress, that version cannot be completed. Never try to overwrite a
+  coordinate. Fix the cause and release a new patch version.
 
 `just test-maven-central-status` exercises these decisions against stubbed responses,
 without network access or credentials; `just test` runs it.
