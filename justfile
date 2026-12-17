@@ -36,12 +36,25 @@ codegen:
     find packages/NSmithy.MSBuild/tools/maven-repo -mindepth 1 -not -name .gitignore -delete
     cp -R codegen/build/maven-bundle/. packages/NSmithy.MSBuild/tools/maven-repo/
 
+# The codegen modules a release publishes to Maven Central: the one list `publish-codegen` and the
+
+# release workflow's already-published check (`maven-central-status`) both read.
+codegen_modules := "smithy-dotnet-codegen-core smithy-csharp-codegen smithy-csharp-aws-codegen smithy-fsharp-codegen smithy-proto-codegen smithy-contracts-jar"
+
 # Publish the codegen JARs to Maven Central via the Sonatype Central Portal.
 publish-codegen VERSION:
     # Used by the release workflow; expects MAVEN_CENTRAL_USERNAME / MAVEN_CENTRAL_PASSWORD and
     # ORG_GRADLE_PROJECT_signingInMemoryKey / ORG_GRADLE_PROJECT_signingInMemoryKeyPassword to be
     # set in the environment.
-    cd codegen && gradle -Pversion={{ VERSION }} :smithy-dotnet-codegen-core:publishAndReleaseToMavenCentral :smithy-csharp-codegen:publishAndReleaseToMavenCentral :smithy-csharp-aws-codegen:publishAndReleaseToMavenCentral :smithy-fsharp-codegen:publishAndReleaseToMavenCentral :smithy-proto-codegen:publishAndReleaseToMavenCentral :smithy-contracts-jar:publishAndReleaseToMavenCentral
+    cd codegen && gradle -Pversion={{ VERSION }} $(printf ':%s:publishAndReleaseToMavenCentral ' {{ codegen_modules }})
+
+# Report whether Maven Central has VERSION of every codegen module, none, or something in between.
+maven-central-status VERSION:
+    @bash codegen/maven-central-status.sh {{ VERSION }} {{ codegen_modules }}
+
+# Run the Maven Central check against stubbed responses: no network, no credentials.
+test-maven-central-status:
+    @bash codegen/maven-central-status-test.sh {{ codegen_modules }}
 
 build: codegen restore
     dotnet build NSmithy.slnx --configuration Release --no-restore --disable-build-servers ${VERSION:+-p:Version=$VERSION}
@@ -50,6 +63,7 @@ test:
     # The golden tests format their output with the formatters pinned in dotnet-tools.json.
     dotnet tool restore
     cd codegen && gradle test
+    just test-maven-central-status
     # A test that hangs fails the run after 5 minutes and names itself, instead of stalling CI.
     dotnet test NSmithy.slnx --configuration Release --no-build --disable-build-servers --blame-hang-timeout 5m
 
