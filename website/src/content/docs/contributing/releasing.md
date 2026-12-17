@@ -45,3 +45,22 @@ Example:
 
 Publishing the GitHub release triggers the workflow in `.github/workflows/release.yml`,
 which builds, tests, packs, and pushes the NuGet packages using the version from the tag.
+
+## Template smoke test
+
+After packing and before anything is published, the workflow runs
+`just smoke-templates-release`. It scaffolds the C# and F# quick starts (contracts, server,
+and client) from the packed `NSmithy.Templates` and builds them unchanged, outside the
+repository. NSmithy packages restore into an empty packages folder from the packed
+candidates alone, so a stale template pin or a missing package fails instead of resolving
+from a package cache or nuget.org. It also checks that every restored NSmithy package and
+loaded codegen plugin is the candidate (`NSmithy.SmithyCli` carries the Smithy version).
+Other dependencies, such as `smithy-validation-model`, still come from nuget.org and Maven
+Central.
+
+To run it before tagging, set `VERSION` to the candidate, with the repo-root `VERSION` file
+on the same release line:
+
+```sh
+VERSION=0.6.0 just release-ci smoke-templates-release
+```
