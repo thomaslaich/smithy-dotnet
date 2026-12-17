@@ -11,11 +11,15 @@ The following areas remain under development or consideration.
 
 ### 1. Expand AWS protocol coverage and AWS readiness
 
-- Keep the fully conformant AWS Query and EC2 Query clients green while
-  expanding real-service coverage.
-- Keep `aws.protocols#restJson1` and `smithy.protocols#rpcv2Cbor` fully
-  conformant, and continue hardening
-  `aws.protocols#restXml` as a preview implementation.
+- Keep the AWS Query and EC2 Query client request suites fully passing, close
+  their known response gaps (modeled errors whose fixtures expect the error
+  code), and expand real-service coverage.
+- Keep `aws.protocols#restJson1` fully conformant on both surfaces. Close the
+  remaining `@awsQueryCompatible` client response gaps of
+  `smithy.protocols#rpcv2Cbor`, `smithy.protocols#rpcv2Json`, and AWS JSON 1.0.
+- Continue hardening `aws.protocols#restXml` as a preview implementation,
+  including the S3 request cases that need client configuration the
+  conformance runner does not apply yet.
 - Build on modeled endpoint rules, profile/SSO/IMDS credentials, presigning,
   and published AWS signing test vectors with additional credential sources
   and SigV4a.

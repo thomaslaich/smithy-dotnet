@@ -159,6 +159,10 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   vulnerability in 10.0.15 and earlier
   ([GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)).
 
+- **Protocol status matches the conformance suites.** The page still listed the RPC v2 gaps that
+  0.24.0 closed. rpcv2Cbor and rpcv2Json now show their measured totals, and the roadmap no longer
+  calls suites with known response gaps fully conformant.
+
 ## [0.24.0]
 
 Clients compute and check AWS checksums, interceptors can replace the input, request and response,
