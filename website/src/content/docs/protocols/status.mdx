@@ -15,8 +15,8 @@ test totals.
 | --- | --- | --- | --- |
 | [`restJson1`](../rest-json/) | <Badge text="Preview" variant="note" /> | Requests 142/142 (100%)<br />Responses 108/108 (100%) | Requests 132/132 (100%)<br />Responses 92/92 (100%)<br />Malformed 655/655 (100%) |
 | [`simpleRestJson`](../rest-json/) | <Badge text="Preview" variant="note" /> | Requests 23/23 (100%)<br />Responses 20/20 (100%) | Requests 23/23 (100%)<br />Responses 20/20 (100%) |
-| [`rpcv2Cbor`](../rpc-v2-cbor/) | <Badge text="Preview" variant="note" /> | Requests 30/31 (96.8%)<br />Responses 43/45 (95.6%) | Requests 39/39 (100%)<br />Responses 28/29 (96.6%) |
-| [`rpcv2Json`](../rpc-v2-json/) | <Badge text="Preview" variant="note" /> | Requests 140/163 (85.9%)<br />Responses 149/172 (86.6%) | Requests 141/165 (85.5%)<br />Responses 131/151 (86.8%) |
+| [`rpcv2Cbor`](../rpc-v2-cbor/) | <Badge text="Preview" variant="note" /> | Requests 31/31 (100%)<br />Responses 43/45 (95.6%) | Requests 39/39 (100%)<br />Responses 29/29 (100%) |
+| [`rpcv2Json`](../rpc-v2-json/) | <Badge text="Preview" variant="note" /> | Requests 162/163 (99.4%)<br />Responses 170/172 (98.8%) | Requests 164/164 (100%)<br />Responses 150/151 (99.3%) |
 | [`grpc`](../grpc/) | <Badge text="Experimental" variant="danger" /> | End-to-end examples | End-to-end examples |
 | [`awsJson1_1`](../aws-json/) | <Badge text="Early preview" variant="caution" /> | Requests 57/57 (100%)<br />Responses 62/62 (100%) | Client only |
 | [`awsJson1_0`](../aws-json/) | <Badge text="Early preview" variant="caution" /> | Requests 29/29 (100%)<br />Responses 39/41 (95.1%) | Client only |
@@ -53,6 +53,12 @@ Client and server totals are separate because Smithy test cases declare an
 `appliesTo` direction. A server-only case does not enter the client denominator,
 and a client-only case does not enter the server denominator.
 
+A request case without `appliesTo` counts for both directions, with two
+exceptions the shared harness treats as client-only: cases of operations tagged
+`client-only`, and cases of `@requestCompression` operations, whose fixtures
+leave out the compressed wire body a server would read. A response case without
+`appliesTo` always counts for both.
+
 Cases listed in a conformance project's known-gap set remain in the denominator
 but not the numerator. Local regression fixtures run in the suites but do not
 count as official conformance.
@@ -69,27 +75,30 @@ count as official conformance.
   excluded from the official totals.
 - simpleRestJson passes every case in Alloy's protocol suite on both generated
   surfaces.
-- rpcv2Cbor runs the protocol service and the AWS `@awsQueryCompatible` fixture services.
-  Its known gaps are query-compatible: the client does not send `x-amzn-query-mode`, the server
-  does not send `x-amzn-query-error`, and modeled errors do not expose the error code the client
-  cases expect.
+- rpcv2Cbor runs the protocol service and the AWS `@awsQueryCompatible` fixture services. It
+  passes every applicable official client request case and every server case: clients send
+  `x-amzn-query-mode` to query-compatible services, and servers answer with
+  `x-amzn-query-error`. Its two known gaps are client response cases of query-compatible
+  services whose fixtures expect the response's error code on the thrown error. Generated error
+  types do not carry that code; the responses themselves are read correctly.
 - rpcv2Json runs the protocol service, the `RpcV2JsonCorpusTests` corpus, and the AWS
-  query-compatible corpus services. Its known gaps are the same query-compatible ones as
-  rpcv2Cbor's, document values, discriminated unions, blobs nested in lists and maps, `bigDecimal`
-  beyond C# `decimal` precision, and a few runner limitations (idempotency tokens, request
-  compression, empty bodies). The official suite has no event-stream cases; JSON event streams
-  are covered by unit tests.
+  query-compatible corpus services. Its known gaps are the same two query-compatible client
+  response cases as rpcv2Cbor's, and one client request case and one server response case that
+  write a `bigDecimal` beyond C# `decimal` precision. The request-compression case counts for
+  the client only. The official suite has no event-stream cases; JSON event streams are covered
+  by unit tests.
 - AWS Query and EC2 Query pass every applicable official client request case. Their known
-  response gaps are modeled errors whose fixtures expect an error code, which modeled errors do
-  not expose.
+  response gaps, three for AWS Query and two for EC2 Query, are modeled errors whose fixtures
+  expect the response's error code on the thrown error, which generated error types do not
+  carry.
 - restXml passes every applicable official client response case. Its S3 request cases run
   against the S3 endpoint rules with the region, addressing style, dual-stack and accelerate
   settings each configures. The known request gap is the S3 case that sets the addressing style
   for one operation, which a generated client cannot configure.
 - AWS JSON 1.1 passes every applicable official client request and response case.
 - AWS JSON 1.0 passes every applicable official client request case. Two response cases are
-  known gaps: modeled errors of `@awsQueryCompatible` services do not expose the awsQuery error
-  code that `x-amzn-query-error` carries.
+  known gaps: generated error types of `@awsQueryCompatible` services do not carry the awsQuery
+  error code that `x-amzn-query-error` delivers.
 - The endpoint rules fixtures are the `smithy-rules-engine-tests` models, the
   `aws.*` function test models of `smithy-aws-endpoints`, and the published
   models of five AWS services chosen for their built-ins and auth scheme

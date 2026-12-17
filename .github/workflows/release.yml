@@ -69,32 +69,32 @@ jobs:
           name: nuget-packages
           path: artifacts/packages/*.nupkg
           if-no-files-found: error
-      - name: Publish codegen JAR to Maven Central
-        # Skipped when Central already has this version, so a rerun after a later step failed can
-        # still reach NuGet. Central refuses a version twice; a partial publish needs a new one.
+      - name: Check Maven Central
+        # Probes every module `just publish-codegen` publishes (one list, in the justfile) and
+        # sets `state`: `published` skips the Maven publish so a rerun can still reach NuGet,
+        # `unpublished` allows it. A partial set or an unclear answer (network error, throttling,
+        # unexpected status) fails here, before anything is published: Central refuses a version
+        # twice, so a partial publish needs a new one.
+        id: maven
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        # The publish step runs on `unpublished` and NuGet follows either way, so a missing or
+        # unexpected state must fail here rather than read as "skip Maven".
+        run: |
+          devenv shell -- just maven-central-status "$VERSION"
+          if ! grep -qxE 'state=(published|unpublished)' "$GITHUB_OUTPUT"; then
+            echo "::error::The Maven Central check passed without reporting a state."
+            exit 1
+          fi
+      - name: Publish codegen JARs to Maven Central
+        if: steps.maven.outputs.state == 'unpublished'
         env:
           VERSION: ${{ steps.version.outputs.version }}
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
           ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
-        run: |
-          published=0
-          modules="smithy-dotnet-codegen-core smithy-csharp-codegen smithy-csharp-aws-codegen smithy-fsharp-codegen smithy-proto-codegen"
-          for module in $modules; do
-            url="https://repo1.maven.org/maven2/io/github/thomaslaich/nsmithy/${module}/${VERSION}/${module}-${VERSION}.pom"
-            if curl --silent --fail --head --output /dev/null "$url"; then
-              published=$((published + 1))
-            fi
-          done
-          if [ "$published" -eq 5 ]; then
-            echo "Maven Central already has ${VERSION}; skipping."
-          elif [ "$published" -eq 0 ]; then
-            devenv shell -- just publish-codegen "$VERSION"
-          else
-            echo "::error::Maven Central has ${published} of 5 codegen modules at ${VERSION}."
-            exit 1
-          fi
+        run: devenv shell -- just publish-codegen "$VERSION"
       - name: Log in to NuGet
         # Trusted publishing: the key is valid for an hour, so log in after the long build.
         id: nuget
