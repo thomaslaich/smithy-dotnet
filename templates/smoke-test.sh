@@ -76,15 +76,18 @@ if [[ -n "$RELEASE" ]]; then
   FEED="$WORK/feed"
   mkdir -p "$FEED"
   ln -s "$PACKAGES"/*."$RELEASE".nupkg "$PACKAGES/NSmithy.SmithyCli.$SMITHY_VERSION.nupkg" "$FEED/"
+  # These override NuGet.config, and a fallback folder serves packages no source has.
+  unset NUGET_PACKAGES NUGET_FALLBACK_PACKAGES RestoreFallbackFolders RestoreAdditionalProjectFallbackFolders
 fi
 
 # nuget_config <dir> <feed> [packages-folder]
 # With a packages folder, NSmithy packages restore into it and from the feed alone: a version the
-# feed lacks cannot come from the machine's package cache or from nuget.org.
+# feed lacks cannot come from the machine's package cache, a fallback folder, or nuget.org.
 nuget_config() {
   local isolation="" mapping=""
   if [[ -n "${3:-}" ]]; then
-    isolation="<config><add key=\"globalPackagesFolder\" value=\"$3\" /></config>"
+    isolation="<config><add key=\"globalPackagesFolder\" value=\"$3\" /></config>
+  <fallbackPackageFolders><clear /></fallbackPackageFolders>"
     mapping="<packageSourceMapping>
     <packageSource key=\"local\">
       <package pattern=\"NSmithy.*\" />
@@ -236,6 +239,16 @@ check_resolved() { # check_resolved <label> <project-dir> <plugin>
       return
     fi
   done
+  # Each one from the isolated folder, whose archives restored-packages compares to the candidates.
+  local archive
+  while IFS= read -r package; do
+    archive="$(lower "${package%%/*}")"
+    archive="$WORK/packages/$archive/$(lower "${package#*/}")/$archive.$(lower "${package#*/}").nupkg"
+    if [[ ! -f "$archive" ]]; then
+      fail "$label" "$package was not restored into $WORK/packages"
+      return
+    fi
+  done <<< "$packages"
 
   # The effective build file names the plugins, and the CLI's Maven cache holds the ones it loaded.
   # They must be the jars NSmithy.MSBuild bundles: the build file also lists Maven Central.
@@ -256,8 +269,13 @@ check_resolved() { # check_resolved <label> <project-dir> <plugin>
     fail "$label" "the Smithy CLI did not load $plugin $RELEASE"
     return
   fi
+  # Every module, also the ones only a plugin's POM names, such as smithy-dotnet-codegen-core.
   while IFS= read -r jar; do
     module="${jar#"$cache/"}"
+    if [[ "$module" != */"$RELEASE"/* ]]; then
+      fail "$label" "codegen ran ${module##*/}, not $RELEASE"
+      return
+    fi
     if ! cmp -s "$jar" "$bundled/$module"; then
       fail "$label" "codegen ran ${module##*/}, which is not the jar NSmithy.MSBuild $RELEASE bundles"
       return
@@ -288,14 +306,21 @@ only_candidates() { # only_candidates <packages-folder>: prints the count, or fa
 
 # The checks above mean nothing if a restore can find NSmithy packages elsewhere, so run two
 # restores that must not get what they ask for. Each starts from an empty packages folder.
-# expect_no_fallback <label> <project-dir> <feed> <pattern the restore log must contain>
+# expect_no_fallback <label> <project-dir> <feed> <NuGet codes> <package>...
+# The restore must report one of the codes for each package.
 expect_no_fallback() {
-  local label="$1" dir="$2" log="$WORK/$1.log" restored
+  local label="$1" dir="$2" codes="$4" log="$WORK/$1.log" restored package unreported=""
   nuget_config "$dir" "$3" "$WORK/packages-$label"
+  shift 4
   if dotnet restore "$dir" --verbosity quiet --nologo > "$log" 2>&1 && ! grep -q 'warning NU16' "$log"; then
     fail "$label" "restore succeeded"
-  elif ! grep -qE "$4" "$log"; then
-    fail "$label" "restore did not report $4"
+    return
+  fi
+  for package in "$@"; do
+    grep -qE "($codes): .* ${package//./\\.}[ .]" "$log" || unreported="$unreported $package"
+  done
+  if [[ -n "$unreported" ]]; then
+    fail "$label" "restore did not report $codes for$unreported"
     tail -n 20 "$log"
   elif ! restored="$(only_candidates "$WORK/packages-$label")"; then
     fail "$label" "restored $restored, which is not a candidate package"
@@ -346,15 +371,17 @@ release_smoke() {
   cp -R "$SRC/stale-pin" "$SRC/missing-candidate"
   sed -i.bak "s/\"${RELEASE//./\\.}\"/\"$stale\"/g" "$SRC/stale-pin/Hello.Contracts.csproj"
   rm -f "$SRC/stale-pin/Hello.Contracts.csproj.bak"
-  # Pinned at a released version: the pin check sees it, and NuGet cannot restore that version.
+  # Pinned at a released version: the pin check sees it, and NuGet cannot restore that version. It
+  # offers a stable candidate instead (NU1603) and finds no stable match for a preview (NU1103).
   if [[ -z "$(stale_pins "$SRC/stale-pin")" ]]; then
     fail stale-pin "the pin check accepted $stale"
   else
-    expect_no_fallback stale-pin "$SRC/stale-pin" "$FEED" 'NU1603|NU1102'
+    expect_no_fallback stale-pin "$SRC/stale-pin" "$FEED" 'NU1603|NU1103|NU1102' NSmithy.Core NSmithy.MSBuild
   fi
   # Candidate missing from the feed: nuget.org is not asked for it.
   mkdir -p "$WORK/feed-empty"
-  expect_no_fallback missing-candidate "$SRC/missing-candidate" "$WORK/feed-empty" 'NU1101.*NSmithy\.'
+  expect_no_fallback missing-candidate "$SRC/missing-candidate" "$WORK/feed-empty" NU1101 \
+    NSmithy.Core NSmithy.MSBuild NSmithy.SmithyCli
 }
 
 snapshot_matrix() {
