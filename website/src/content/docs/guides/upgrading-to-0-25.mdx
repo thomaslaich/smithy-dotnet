@@ -1,0 +1,418 @@
+---
+title: Upgrading from 0.24 to 0.25
+description: Upgrade C# and F# projects and NSmithy extensions from 0.24 to 0.25.
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components';
+
+0.25 changes the runtime API that generated code and extensions call. Code that
+only uses generated clients and servers needs new package versions and a
+rebuild. Code that calls the runtime directly, such as a custom transport, an
+interceptor that keeps response bodies, a custom host, or a custom protocol,
+needs the edits under [Extension authors](#extension-authors). The
+[changelog](/smithy-dotnet/reference/changelog/) lists every change.
+
+## Upgrade the packages
+
+1. Set every `NSmithy.*` package reference to `0.25.0` in every project,
+   including `NSmithy.MSBuild`. Generated code and the runtime packages must be
+   the same version, so do not upgrade some projects first.
+2. Leave `NSmithy.SmithyCli` as it is. Its version is the Smithy version
+   (`1.75.0`), not the NSmithy version, and 0.25 uses the same one.
+3. Set NSmithy codegen coordinates that you pin yourself to `0.25.0`: a
+   `smithy-contracts-jar` or codegen dependency in `smithy-build.json`, or an
+   integration's Gradle build.
+4. Build. `dotnet build` regenerates the C# or F# code with the new generator;
+   there is no separate step and nothing to clean.
+
+```xml title="Hello.Server.csproj" del={1,3} ins={2,4}
+<PackageReference Include="NSmithy.Server.AspNetCore" Version="0.24.0" />
+<PackageReference Include="NSmithy.Server.AspNetCore" Version="0.25.0" />
+<PackageReference Include="NSmithy.Protocols.RestJson" Version="0.24.0" />
+<PackageReference Include="NSmithy.Protocols.RestJson" Version="0.25.0" />
+<PackageReference Include="NSmithy.SmithyCli" Version="1.75.0" />
+```
+
+A library with generated code that was compiled against 0.24, such as a
+contracts or client package you publish, does not run on the 0.25 runtime.
+Rebuild and republish it, and upgrade its consumers together with it.
+
+To scaffold new projects on 0.25, update the templates with
+`dotnet new install NSmithy.Templates@0.25.0`.
+
+## What stays the same
+
+Generated code changed inside, not at its call sites. These compile unchanged in
+C# and F#:
+
+- Client constructors (endpoint, `HttpClient`, `SmithyClientRuntime`), operation
+  methods, `{Service}ClientConfig`, paginators, waiters, and
+  `Add{Service}Client`.
+- Handler interfaces, `Add{Service}Handler`, `Map{Service}`, and the protocols
+  enum.
+- Model types, schemas, and F# `Result` signatures.
+- `new RestJson1Protocol()`, `new SimpleRestJsonProtocol()`,
+  `new RestXmlProtocol()` and the other protocol constructors.
+- The Smithy model, `smithy-build.json` settings, and MSBuild properties.
+
+Clients throw the same exceptions for the same responses, and the wire format is
+unchanged.
+
+## MCP
+
+Servers no longer embed JSON Schemas and prompts unless MCP generation is on.
+Referencing `NSmithy.Server.Mcp` turns it on for that project, so a project that
+both generates the server and hosts MCP needs no change.
+
+When the service definition is generated in a different project from the MCP
+host, the build succeeds and startup fails:
+
+```text
+InvalidOperationException: Generated service definition 'Example.Hello.HelloServiceDefinition'
+carries no MCP metadata. Generate it with SmithyGenerateMcp set to true, or generateMcp in
+smithy-build.json.
+```
+
+Reference `NSmithy.Server.Mcp` in the project that generates the server. The
+generated definition implements an interface from that package, and the
+package sets `SmithyGenerateMcp` there:
+
+```xml title="Hello.Server.csproj" ins={2}
+<PackageReference Include="NSmithy.Server.AspNetCore" Version="0.25.0" />
+<PackageReference Include="NSmithy.Server.Mcp" Version="0.25.0" />
+```
+
+A `smithy-build.json` that configures `csharp-codegen` or `fsharp-codegen` in
+several projections keeps its own settings: set `"generateMcp": true` on the
+plugin there. See [MCP](/smithy-dotnet/servers/mcp/).
+
+Code that used the MCP metadata directly changes as follows:
+
+| 0.24 | 0.25 |
+| --- | --- |
+| `IServiceDefinition.Prompts` | `ISmithyMcpMetadata.Prompts`, implemented by the generated definition |
+| `IServerOperation.JsonSchemas` | `ISmithyMcpMetadata.GetJsonSchemas(operationId)` |
+| `WithSmithyTools(catalog)`, `SmithyMcpTools.Create(catalog)` | `WithSmithyTools(catalog, metadata)`, `SmithyMcpTools.Create(catalog, metadata)` |
+| `OperationJsonSchemas`, `ServicePromptDefinition`, `ServicePromptArgumentDefinition` in `NSmithy.Server` | The same types in `NSmithy.Server.Mcp` |
+
+## RestXml and RestJson
+
+`NSmithy.Protocols.RestXml` no longer brings in `NSmithy.Protocols.RestJson` and
+`NSmithy.Codecs.Json`. A project that used either through RestXml fails with
+`CS0234: The type or namespace name 'RestJson' does not exist in the namespace
+'NSmithy.Protocols'`. Reference the package it uses:
+
+```xml title="MyService.Client.csproj" ins={2}
+<PackageReference Include="NSmithy.Protocols.RestXml" Version="0.25.0" />
+<PackageReference Include="NSmithy.Protocols.RestJson" Version="0.25.0" />
+```
+
+## Extension authors
+
+The rest of this page is for code that calls the runtime packages directly.
+
+### Transport namespace
+
+`IHttpTransport` and `HttpClientTransport` moved from the `NSmithy.Http`
+namespace and package to `NSmithy.Client`. `SmithyHttpClientResponseMode`,
+`SmithyHttpRequest` and `SmithyHttpClientResponse` stay in `NSmithy.Http`.
+
+<Tabs syncKey="lang">
+  <TabItem label="C#">
+    ```csharp ins={1}
+    using NSmithy.Client;
+    using NSmithy.Http;
+
+    var runtime = new SmithyClientRuntime(new HttpClientTransport(httpClient), endpoint: endpoint);
+    var client = new HelloServiceClient(runtime);
+    ```
+  </TabItem>
+  <TabItem label="F#">
+    ```fsharp ins={1}
+    open NSmithy.Client
+    open NSmithy.Http
+
+    let runtime = SmithyClientRuntime(HttpClientTransport(httpClient), endpoint = endpoint)
+    let client = new HelloServiceClient(runtime)
+    ```
+  </TabItem>
+</Tabs>
+
+A file that already imports both namespaces compiles unchanged. A project that
+referenced only `NSmithy.Http` for the transport types now references
+`NSmithy.Client`.
+
+### SmithyServiceClient and ClientOperation
+
+`SmithyHttpClientEnvironment` is now `SmithyServiceClient`, and
+`SmithyOperationBinding<TInput, TOutput>` is now `ClientOperation<TInput, TOutput>`.
+The service client creates the operation handle, and the handle invokes itself.
+
+```csharp title="0.24"
+using var environment = SmithyHttpClientEnvironment.Create(
+    HelloServiceSchema.Schema,
+    config,
+    static () => new RestJson1Protocol(),
+    modeledAuthSchemes
+);
+var binding = new SmithyOperationBinding<SayHelloInput, SayHelloOutput>(
+    HelloServiceSchema.Schema.Id,
+    SayHelloSchema.Schema.Id,
+    environment.ServiceProtocol.ForClientOperation(SayHelloSchema.Schema),
+    operation: SayHelloSchema.Schema
+);
+var output = await environment.Runtime.InvokeAsync(binding, input, cancellationToken);
+```
+
+```csharp title="0.25"
+using var serviceClient = SmithyServiceClient.Create(
+    HelloServiceSchema.Schema,
+    config,
+    static () => new RestJson1Protocol(),
+    modeledAuthSchemes
+);
+var operation = serviceClient.Operation(SayHelloSchema.Schema);
+var output = await operation.InvokeAsync(input, cancellationToken);
+```
+
+- `Operation` takes the operation's auth scheme ids and host prefix as optional
+  arguments, as the `SmithyOperationBinding` constructor did.
+- `SmithyClientRuntime.InvokeAsync` is no longer public. Call `InvokeAsync` on
+  the handle.
+- The `ClientOperation` constructor is public and takes the
+  `SmithyClientRuntime` as a new first argument. Prefer
+  `serviceClient.Operation`.
+- `Create` has one overload. Its `serviceInterceptors` parameter is optional, so
+  source that passed seven arguments still compiles.
+- `serviceClient.CreateIdempotencyToken()` returns a token from
+  `config.IdempotencyTokenProvider`, or a new GUID.
+
+### OperationDispatcher
+
+`IServerOperation` and `IServerOperationBinding` are now the abstract classes
+`ServerOperation` and `OperationDispatcher`. Only NSmithy derives from them, so
+this is a rename for code that holds or calls them, as a custom host does.
+
+```csharp title="0.24"
+IReadOnlyDictionary<ShapeId, IServerOperationBinding> bindings =
+    definition.Operations.Bind(new RestJson1Protocol());
+
+Task HandleAsync(HttpContext context, IServerOperationBinding operation) =>
+    SmithyAspNetCoreHost.DispatchAsync(context, operation);
+```
+
+```csharp title="0.25"
+IReadOnlyDictionary<ShapeId, OperationDispatcher> dispatchers =
+    definition.Operations.DispatchersFor(new RestJson1Protocol());
+
+Task HandleAsync(HttpContext context, OperationDispatcher operation) =>
+    SmithyAspNetCoreHost.DispatchAsync(context, operation);
+```
+
+`ServiceOperationCatalog.Operations`, `GetOperation` and `TryGetOperation`
+return `ServerOperation`. `ServerOperation.Create` no longer takes
+`jsonSchemas`; see [MCP](#mcp). A host outside NSmithy can record a call's
+telemetry with `OperationDispatcher.DescribeRequest` and `CompleteRequest`.
+
+### Validation
+
+The server runtime validates input, not the protocol. Dispatching through an
+`OperationDispatcher` or the generated `Map{Service}` needs no change. A direct
+call to `SmithyServerRuntime.DispatchAsync<TInput, TOutput>` or
+`SmithyAspNetCoreHost.DispatchAsync<TInput, TOutput>` passes the validator after
+the protocol:
+
+```csharp title="0.24"
+var response = await SmithyServerRuntime.Default.DispatchAsync(
+    protocol,
+    request,
+    handler.SayHelloAsync
+);
+```
+
+```csharp title="0.25"
+// Once per operation. Null when the input has no constraints.
+static readonly ISmithyValidator<SayHelloInput>? Validator =
+    SmithyValidator.FromSchema(SayHelloSchema.Schema.Input);
+
+var response = await SmithyServerRuntime.Default.DispatchAsync(
+    protocol,
+    Validator,
+    request,
+    handler.SayHelloAsync
+);
+```
+
+Passing `null` skips validation. `ISmithyValidator<T>` and `SmithyValidator` are
+in `NSmithy.Core.Validation`. A custom server protocol deletes its
+`InputValidator` property.
+
+### Split protocols
+
+`IOperationProtocol<TInput, TOutput>` is removed. A custom protocol implements
+`IClientOperationProtocol<TInput, TOutput>` and
+`IServerOperationProtocol<TInput, TOutput>`, in one class or in two, and returns
+them from `ForClientOperation` and `ForServerOperation`. The built-in protocols
+return a different object for each side, so do not cast one side's object to
+the other's interface.
+
+```csharp title="0.24"
+sealed class AcmeOperation<TInput, TOutput> : IOperationProtocol<TInput, TOutput>
+{
+    public ISmithyValidator<TInput>? InputValidator { get; }
+    // client and server members
+}
+```
+
+```csharp title="0.25"
+sealed class AcmeClientOperation<TInput, TOutput> : IClientOperationProtocol<TInput, TOutput>
+{
+    // SerializeRequest, DeserializeResponseAsync, ReadErrorAsync
+}
+
+sealed class AcmeServerOperation<TInput, TOutput> : IServerOperationProtocol<TInput, TOutput>
+{
+    // StreamsRequestBody, DeserializeRequestAsync, SerializeResponse, TrySerializeError
+}
+```
+
+A protocol built on `RestServiceProtocol` passes a `RestDialect` in place of the
+separate constructor arguments:
+
+```csharp title="0.24"
+new RestServiceProtocol(
+    service,
+    AcmeBodyFormat,
+    ReadAcmeErrorType,
+    rawStringPayloads: true,
+    errorTypeHeader: "X-Acme-Error"
+);
+```
+
+```csharp title="0.25"
+new RestServiceProtocol(
+    service,
+    new RestDialect
+    {
+        BodyFormat = (_, readMode) => AcmeBodyFormat(readMode),
+        ReadErrorType = ReadAcmeErrorType,
+        WritesStringPayloadsAsText = true,
+        ErrorTypeHeader = "X-Acme-Error",
+    }
+);
+```
+
+`requiresDeclaredContentType` is `RequiresRequestContentType`.
+`RestOperationProtocol`, `RestProtocol`, `RestOperationBinding` and `RestBody`
+are no longer public.
+
+### ReadErrorAsync
+
+`IsErrorResponse`, `DeserializeErrorAsync` and `ReadErrorCode` on
+`IClientOperationProtocol<TInput, TOutput>` are one method. `ReadErrorAsync`
+returns null for a response that is not an error, else a `ResponseError` with
+the modeled exception, if the response resolves to one, and the error code.
+
+```csharp title="0.24"
+public bool IsErrorResponse(SmithyHttpClientResponse response) =>
+    (int)response.StatusCode >= 400;
+
+public ValueTask<Exception?> DeserializeErrorAsync(
+    SmithyHttpClientResponse response,
+    CancellationToken cancellationToken = default
+) => /* find the modeled error and deserialize it */;
+
+public string? ReadErrorCode(SmithyHttpClientResponse response) => ReadErrorHeader(response);
+```
+
+```csharp title="0.25"
+// Once per operation.
+private readonly ModeledErrorDeserializer errors = ModeledErrorDeserializer.Compile(
+    service.ErrorsOf(operation),
+    new CodecErrorReader(JsonCodecFactory.Default, response => response.Content),
+    ReadErrorHeader,
+    ModeledErrorPolicy.DiscriminatorOrHttpStatus
+);
+
+public ValueTask<ResponseError?> ReadErrorAsync(
+    SmithyHttpClientResponse response,
+    CancellationToken cancellationToken = default
+) => ValueTask.FromResult(errors.ReadHttpError(response));
+```
+
+- `ReadHttpError` treats a status of 400 or above as an error. A protocol with
+  another rule decides for itself and calls `errors.Read(response)`.
+- `ModeledErrorPolicy.DiscriminatorRequired` is for protocols whose errors
+  always name their type.
+- `HttpOperationError` and `OperationProtocolErrors` are removed;
+  `ModeledErrorDeserializer` replaces them.
+- A protocol that wraps another forwards the one method:
+  `inner.ReadErrorAsync(response, cancellationToken)`.
+
+### ReadOnlyMemory&lt;byte&gt; and pooled bodies
+
+Buffered bodies are `ReadOnlyMemory<byte>` instead of `byte[]`, and the
+transport and the ASP.NET Core host read them into pooled buffers.
+
+| Member | Change |
+| --- | --- |
+| `SmithyHttpClientResponse.Content`, `SmithyHttpBody.BufferedContent`, `SmithyHttpBody.Bytes.Content` | Return `ReadOnlyMemory<byte>`. Read with `.Span`; call `.ToArray()` for an array. |
+| `ICodec<T>.Deserialize`, `IProjectionCodec<T, TBuilder>.ReadInto` | Take `ReadOnlyMemory<byte>`. Callers that pass an array compile unchanged; a custom codec implements the memory overload. |
+| `SmithyHttpBody.Bytes` | No longer a positional record. `new SmithyHttpBody.Bytes(array)` compiles; deconstruction and `with { Content = ... }` do not. |
+| `GrpcMessageFraming.ReadSingle`, `IRestBodyCodecFactory.PrepareErrorBody`, `RpcV2Protocol.ReadErrorType`, the `CodecErrorReader` payload function | Take or return `ReadOnlyMemory<byte>`. |
+
+```csharp del={1} ins={2}
+var text = Encoding.UTF8.GetString(response.Content);
+var text = Encoding.UTF8.GetString(response.Content.Span);
+```
+
+`response.ContentText` is unchanged.
+
+The client runtime returns a response's buffer to the pool when the operation
+completes, after `OnAfterExecution`, or when the attempt that received it is
+retried. The memory is then reused by a later response. An interceptor or retry
+strategy may read the body in any hook without copying. It must copy when the
+bytes outlive that window:
+
+- It stores the body, or anything that refers to it such as a `JsonDocument`
+  parsed from it, in a field, cache, log queue or exception.
+- It hands the body to work that runs after the operation returns.
+- It keeps the body of a failed attempt to read after a retry.
+
+```csharp title="0.24"
+public void OnAfterTransmit(SmithyContext context, SmithyHttpClientResponse response) =>
+    lastBody = response.Content;
+```
+
+```csharp title="0.25"
+public void OnAfterTransmit(SmithyContext context, SmithyHttpClientResponse response) =>
+    lastBody = response.Content.ToArray();
+```
+
+Without the copy the code compiles when `lastBody` is a `ReadOnlyMemory<byte>`,
+and later shows another response's bytes.
+
+An `OnBeforeDeserializationAsync` hook that replaces the body with its own
+array needs no extra copy, and the runtime still returns the original buffer:
+
+```csharp
+return response with { Body = new SmithyHttpBody.Bytes(decrypted) };
+```
+
+The same rule applies elsewhere:
+
+- A custom codec must not return values that refer to the payload memory. Copy
+  blobs and strings out of it.
+- A custom server protocol must not keep a request body after the request
+  completes.
+- A custom transport can return any `SmithyHttpBody`. To pool,
+  `SmithyHttpBody.BufferAsync` reads a stream into a pooled body, and
+  `new SmithyHttpBody.Bytes(SmithyPooledBuffer)` takes ownership of a buffer
+  you filled. In `Buffer` mode return `Bytes` or `Empty`; the runtime buffers a
+  streaming body returned for a non-streaming operation.
+
+### XML codecs
+
+`XmlCodecFactory` returns `IXmlCodec<T>` and `IXmlProjectionCodec<T, TBuilder>`.
+Recompile code that calls the concrete factory; code that uses it through
+`ICodecFactory` is unaffected.

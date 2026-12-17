@@ -22,6 +22,8 @@ Smaller extensions need no code generation. Generated clients take custom
 :::caution[Unstable API]
 `CSharpIntegration` and the types it receives are `@SmithyUnstableApi`. Build an
 integration against the NSmithy version it runs with.
+[Upgrading from 0.24 to 0.25](/smithy-dotnet/guides/upgrading-to-0-25/#extension-authors)
+lists the runtime API changes in 0.25.
 :::
 
 ## Integrations

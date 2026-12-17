@@ -11,6 +11,9 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+Upgrading from 0.24: see the
+[upgrade guide](https://thomaslaich.github.io/smithy-dotnet/guides/upgrading-to-0-25/).
+
 ### Performance
 
 - **The XML codec reads directly from array-backed payloads with `XmlReader`.**

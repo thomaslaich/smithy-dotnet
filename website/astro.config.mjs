@@ -159,6 +159,7 @@ export default defineConfig({
 						{ label: 'Extending NSmithy', slug: 'reference/extending' },
 						{ label: 'Generated code', slug: 'reference/generated-code' },
 						{ label: 'Known limitations', slug: 'reference/known-limitations' },
+						{ label: 'Upgrading to 0.25', slug: 'guides/upgrading-to-0-25' },
 						{ label: 'Changelog', slug: 'reference/changelog' },
 						{ label: 'Design docs', slug: 'reference/design' },
 					],
