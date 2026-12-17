@@ -110,6 +110,12 @@ smoke-templates:
 smoke-templates-sdk11:
     SMOKE_SDK=11.0.100-rc.1 bash templates/smoke-test.sh
 
+# Build the C# and F# quick starts exactly as scaffolded, against only the packages that
+# `VERSION=<candidate> just release-ci` packed. Fails on a pin, package, or codegen plugin at
+# another version; NSmithy packages cannot come from a package cache or nuget.org.
+smoke-templates-release:
+    SMOKE_RELEASE_VERSION="${VERSION:?set VERSION to the packed release version}" bash templates/smoke-test.sh
+
 # Build against the packed packages once per way of providing the Smithy CLI.
 smoke-smithy-cli:
     bash packages/NSmithy.SmithyCli/smoke-test.sh
@@ -123,7 +129,8 @@ ci: check-format build test aot-smoke pack refresh-examples smoke-templates smok
 # dev-loop check, and `ci` gates them on every pull request, where VERSION is unset and the pins
 # match what `just pack` produced.
 
-# What a release build runs: everything in `ci` except the examples refresh.
+# What a release build runs: everything in `ci` except the examples refresh. The release workflow
+# follows it with `smoke-templates-release`, the consumer check that works at a release version.
 release-ci: check-format build test aot-smoke pack
 
 bench-build:

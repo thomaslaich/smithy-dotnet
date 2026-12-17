@@ -63,6 +63,14 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: devenv shell -- just release-ci
+      - name: Smoke-test the templates against the packed packages
+        # Also before any publish step: scaffolds the C# and F# quick starts and builds them as
+        # packed, from the candidate packages alone. Pull requests build the templates with the
+        # pins rewritten to the dev version, which cannot catch a release whose pins, packages,
+        # or bundled codegen plugins disagree.
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: devenv shell -- just smoke-templates-release
       - name: Upload packages
         uses: actions/upload-artifact@v7
         with:
