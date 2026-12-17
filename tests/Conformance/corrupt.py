@@ -49,19 +49,19 @@ def change(v):
     return str(v) + "x"
 
 
-def mutate_leaf(node):
-    """Change the first non-null scalar under node in place. Returns whether one was changed."""
+def mutate_leaf(node, last=False, change=change):
+    """Change the first (or last) non-null scalar under node in place. Returns whether one was changed."""
     if isinstance(node, dict):
-        items = node.items()
+        items = list(node.items())
     elif isinstance(node, list):
-        items = enumerate(node)
+        items = list(enumerate(node))
     else:
         return (
             False  # A scalar body, such as a bare JSON string, has no member to change.
         )
-    for k, v in items:
+    for k, v in reversed(items) if last else items:
         if isinstance(v, (dict, list)):
-            if mutate_leaf(v):
+            if mutate_leaf(v, last, change):
                 return True
         elif v is not None:
             node[k] = change(v)
@@ -135,6 +135,22 @@ def mutate_host(case):
     return True
 
 
+# A setting with a closed set of values gets another valid one: an invalid one fails the case
+# before it sends a request, which shows nothing about the request the setting leads to.
+OTHER_SETTING = {"path": "virtual", "virtual": "path"}
+
+
+def mutate_vendor_params(case):
+    # The last setting, since the first is the region, which an S3 Accelerate host does not have.
+    return mutate_leaf(
+        case.get("vendorParams") or {},
+        last=True,
+        change=lambda v: (
+            OTHER_SETTING.get(v, change(v)) if isinstance(v, str) else change(v)
+        ),
+    )
+
+
 def mutate_params(case):
     return mutate_leaf(case.get("params") or {})
 
@@ -161,6 +177,7 @@ MUTATIONS = {
         "req-query": (mutate_query, "client"),
         "req-body": (mutate_body, "client"),
         "req-host": (mutate_host, "client"),
+        "req-vendor-params": (mutate_vendor_params, "client"),
         "req-params": (mutate_params, "server"),
         "req-extra-key": (mutate_extra_key, "server"),
     },
@@ -210,10 +227,11 @@ def run(suite, trx):
     ]
 
 
-def survivors(results, trait, side, mutated):
-    found = []
-    for name, outcome in results:
-        if outcome != "Passed":
+def cases(results, trait, side, mutated, outcome=None):
+    """The mutated cases the trait's side ran, with the given outcome if any."""
+    found = set()
+    for name, actual in results:
+        if outcome is not None and actual != outcome:
             continue
         m = CASE.search(name)
         if not m or side_of(m.group(1)) != (trait, side):
@@ -224,7 +242,7 @@ def survivors(results, trait, side, mutated):
             hits = [i for i in mutated if i.startswith(case_id[: -len("···")])]
             case_id = hits[0] if len(hits) == 1 else None
         if case_id in mutated:
-            found.append(case_id)
+            found.add(case_id)
     return sorted(found)
 
 
@@ -264,12 +282,19 @@ def check(suite, workdir):
                             mutated.add(case["id"])
                 if not mutated:
                     continue
+                # A corrupted case the side does not run, such as a known gap, shows nothing.
+                ran = cases(baseline, trait, side, mutated)
+                not_run = len(mutated) - len(ran)
+                skipped = f", {not_run} more not run" if not_run else ""
+                if not ran:
+                    print(f"{suite} {label}: 0 corrupted{skipped}")
+                    continue
                 with open(path, "w") as f:
                     json.dump(model, f)
                 results = run(suite, os.path.join(workdir, f"{suite}-{label}.trx"))
-                survived = survivors(results, trait, side, mutated)
+                survived = cases(results, trait, side, mutated, "Passed")
                 print(
-                    f"{suite} {label}: {len(mutated)} corrupted, {len(survived)} still pass"
+                    f"{suite} {label}: {len(ran)} corrupted, {len(survived)} still pass{skipped}"
                 )
                 for case_id in survived:
                     print(f"  {side} {case_id}")

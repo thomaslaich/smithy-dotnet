@@ -9,6 +9,8 @@ namespace Conformance.Shared;
 /// </summary>
 internal static class ConformanceClients
 {
+    private const string DefaultRegion = "us-east-1";
+
     private static readonly Lazy<IReadOnlyList<Type>> Types = new(() =>
         [
             .. typeof(ConformanceClients)
@@ -52,40 +54,35 @@ internal static class ConformanceClients
 
     /// <summary>
     /// Constructs a generated client through its HttpClient constructor, using the default
-    /// protocol.
+    /// protocol. Without an endpoint, the client's endpoint rules resolve one.
     /// </summary>
     public static object Build(
         Type clientType,
         HttpClient httpClient,
-        Uri endpoint,
+        Uri? endpoint,
         Func<string>? idempotencyTokenProvider = null,
-        IClientInterceptor? interceptor = null
+        IClientInterceptor? interceptor = null,
+        AwsScopedConfig? awsConfig = null
     )
     {
         // Use the HttpClient constructor (endpoint comes from BaseAddress) so the recording handler
         // is honoured; this is also the constructor IHttpClientFactory uses. The optional knobs
-        // live on the per-client {Service}ClientConfig; build one reflectively only when needed.
+        // live on the per-client {Service}ClientConfig.
         httpClient.BaseAddress = endpoint;
-        object? config = null;
-        if (idempotencyTokenProvider is not null || interceptor is not null)
-        {
-            var configType =
-                clientType.Assembly.GetType(clientType.FullName + "Config")
-                ?? throw new InvalidOperationException(
-                    $"Config type {clientType.FullName}Config not found."
-                );
-            config = Activator.CreateInstance(configType)!;
-            if (idempotencyTokenProvider is not null)
-            {
-                configType
-                    .GetProperty("IdempotencyTokenProvider")!
-                    .SetValue(config, idempotencyTokenProvider);
-            }
-            if (interceptor is not null)
-            {
-                ((SmithyClientConfig)config).Interceptors.Add(interceptor);
-            }
-        }
+        var configType =
+            clientType.Assembly.GetType(clientType.FullName + "Config")
+            ?? throw new InvalidOperationException(
+                $"Config type {clientType.FullName}Config not found."
+            );
+        var config = (SmithyClientConfig)Activator.CreateInstance(configType)!;
+        if (idempotencyTokenProvider is not null)
+            config.IdempotencyTokenProvider = idempotencyTokenProvider;
+        if (interceptor is not null)
+            config.Interceptors.Add(interceptor);
+        // A configuration with a region defaults it from the environment, which a test must not
+        // depend on.
+        configType.GetProperty("Region")?.SetValue(config, DefaultRegion);
+        awsConfig?.Apply(config);
         return Activator.CreateInstance(clientType, [httpClient, config])!;
     }
 

@@ -31,6 +31,20 @@ public sealed class HttpRequestConformanceTests
         await HttpRequestRunner.RunAsync(testCase);
     }
 
+    public static IEnumerable<object[]> KnownGaps() =>
+        RestXmlAllowlist.KnownRequestGaps.Select(id => new object[] { id });
+
+    /// <summary>A gap that starts to pass has to leave the list.</summary>
+    [Theory]
+    [MemberData(nameof(KnownGaps))]
+    public async Task KnownRequestGapStillFails(string gapId)
+    {
+        var testCase = Model
+            .EnumerateHttpRequestTests(RestXmlAllowlist.Protocol)
+            .Single(tc => tc.Id == gapId);
+        await Assert.ThrowsAnyAsync<Exception>(() => HttpRequestRunner.RunAsync(testCase));
+    }
+
     [Fact]
     public void HttpRequestAllowlistMatchesAvailableCases()
     {

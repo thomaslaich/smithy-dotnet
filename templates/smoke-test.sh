@@ -77,7 +77,8 @@ if [[ -n "$RELEASE" ]]; then
   mkdir -p "$FEED"
   ln -s "$PACKAGES"/*."$RELEASE".nupkg "$PACKAGES/NSmithy.SmithyCli.$SMITHY_VERSION.nupkg" "$FEED/"
   # These override NuGet.config, and a fallback folder serves packages no source has.
-  unset NUGET_PACKAGES NUGET_FALLBACK_PACKAGES RestoreFallbackFolders RestoreAdditionalProjectFallbackFolders
+  unset NUGET_PACKAGES NUGET_FALLBACK_PACKAGES RestorePackagesPath RestoreFallbackFolders \
+    RestoreAdditionalProjectFallbackFolders RestoreSources RestoreAdditionalProjectSources
 fi
 
 # nuget_config <dir> <feed> [packages-folder]
@@ -89,6 +90,7 @@ nuget_config() {
     isolation="<config><add key=\"globalPackagesFolder\" value=\"$3\" /></config>
   <fallbackPackageFolders><clear /></fallbackPackageFolders>"
     mapping="<packageSourceMapping>
+    <clear />
     <packageSource key=\"local\">
       <package pattern=\"NSmithy.*\" />
       <package pattern=\"dotnet-nsmithy\" />
