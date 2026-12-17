@@ -120,7 +120,9 @@ internal sealed record HttpRequestTestCase(
     string? ResolvedHost,
     JsonNode? Params,
     string AppliesTo,
-    string Protocol
+    string Protocol,
+    string? VendorParamsShape,
+    JsonObject? VendorParams
 )
 {
     /// <summary>The expected body's bytes; see <see cref="FixtureBody"/>.</summary>
@@ -155,7 +157,9 @@ internal sealed record HttpRequestTestCase(
             (string?)c["resolvedHost"],
             c["params"],
             ResolveAppliesTo(c, operationTraits),
-            (string)c["protocol"]!
+            (string)c["protocol"]!,
+            (string?)c["vendorParamsShape"],
+            c["vendorParams"] as JsonObject
         );
 
     private static string ResolveAppliesTo(JsonObject testCase, JsonObject? operationTraits)
