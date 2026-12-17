@@ -45,3 +45,38 @@ Example:
 
 Publishing the GitHub release triggers the workflow in `.github/workflows/release.yml`,
 which builds, tests, packs, and pushes the NuGet packages using the version from the tag.
+
+## Retrying a Failed Release
+
+A Maven Central coordinate cannot be replaced or withdrawn, so the workflow builds, tests,
+and packs before it publishes anything, then asks Maven Central for the POM of every
+module `just publish-codegen` publishes (the `codegen_modules` list in the `justfile`):
+
+| Maven Central has | The workflow |
+| --- | --- |
+| every module | skips the Maven publish and goes on to NuGet |
+| no module | publishes the modules, then goes on to NuGet |
+| some modules | stops and names the missing ones |
+| no clear answer (network error, throttling, unexpected status) | stops without publishing |
+
+To retry, first check what each registry already has: `just maven-central-status <version>`
+runs the same read-only check locally, and NuGet shows the packages per version. Then:
+
+Maven Central lists a fresh publish module by module over a few minutes. If the failed
+run got as far as the Maven publish, "nothing" or "some modules" may only mean the listing
+is behind: check the deployment in the Central Portal, wait, and run the check again
+before acting on either answer.
+
+- **Nothing on Maven Central, or everything:** rerun the failed job, or run the Release
+  workflow from `main` with the release's tag if the fix is in the workflow itself. The
+  NuGet push skips packages that are already there. A rerun while a completed publish is
+  still unlisted attempts it again and Central rejects it; wait for the check to report
+  every module and rerun.
+- **No clear answer:** nothing was published by that run. Rerun once Maven Central
+  responds.
+- **Some modules:** if the set is still partial after waiting and the Central Portal shows
+  no deployment in progress, that version cannot be completed. Never try to overwrite a
+  coordinate. Fix the cause and release a new patch version.
+
+`just test-maven-central-status` exercises these decisions against stubbed responses,
+without network access or credentials; `just test` runs it.
