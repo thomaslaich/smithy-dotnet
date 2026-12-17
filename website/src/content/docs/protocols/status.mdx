@@ -53,10 +53,11 @@ Client and server totals are separate because Smithy test cases declare an
 `appliesTo` direction. A server-only case does not enter the client denominator,
 and a client-only case does not enter the server denominator.
 
-A case without `appliesTo` counts for both directions, with two exceptions the
-shared harness treats as client-only: cases of operations tagged `client-only`,
-and cases of `@requestCompression` operations, whose fixtures leave out the
-compressed wire body a server would read.
+A request case without `appliesTo` counts for both directions, with two
+exceptions the shared harness treats as client-only: cases of operations tagged
+`client-only`, and cases of `@requestCompression` operations, whose fixtures
+leave out the compressed wire body a server would read. A response case without
+`appliesTo` always counts for both.
 
 Cases listed in a conformance project's known-gap set remain in the denominator
 but not the numerator. Local regression fixtures run in the suites but do not
@@ -84,9 +85,8 @@ count as official conformance.
   query-compatible corpus services. Its known gaps are the same two query-compatible client
   response cases as rpcv2Cbor's, and one client request case and one server response case that
   write a `bigDecimal` beyond C# `decimal` precision. The request-compression case counts for
-  the client only, which is why the server request total is 164 rather than the 165 an earlier
-  version of this page reported. The official suite has no event-stream cases; JSON event
-  streams are covered by unit tests.
+  the client only. The official suite has no event-stream cases; JSON event streams are covered
+  by unit tests.
 - AWS Query and EC2 Query pass every applicable official client request case. Their known
   response gaps, three for AWS Query and two for EC2 Query, are modeled errors whose fixtures
   expect the response's error code on the thrown error, which generated error types do not
