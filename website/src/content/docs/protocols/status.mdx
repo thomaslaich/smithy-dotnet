@@ -22,7 +22,7 @@ test totals.
 | [`awsJson1_0`](../aws-json/) | <Badge text="Early preview" variant="caution" /> | Requests 29/29 (100%)<br />Responses 39/41 (95.1%) | Client only |
 | [`awsQuery`](../aws-query/) | <Badge text="Preview" variant="note" /> | Requests 38/38 (100%)<br />Responses 36/39 (92.3%) | Client only |
 | [`ec2Query`](../aws-ec2-query/) | <Badge text="Preview" variant="note" /> | Requests 30/30 (100%)<br />Responses 27/29 (93.1%) | Client only |
-| [`restXml`](../rest-xml/) | <Badge text="Preview" variant="note" /> | Requests 99/109 (90.8%)<br />Responses 84/84 (100%) | Client only |
+| [`restXml`](../rest-xml/) | <Badge text="Preview" variant="note" /> | Requests 108/109 (99.1%)<br />Responses 84/84 (100%) | Client only |
 
 ## Endpoint rules
 
@@ -82,9 +82,10 @@ count as official conformance.
 - AWS Query and EC2 Query pass every applicable official client request case. Their known
   response gaps are modeled errors whose fixtures expect an error code, which modeled errors do
   not expose.
-- restXml passes every applicable official client response case. Its known request gaps are S3
-  cases that configure the client (region, addressing style, dual-stack, accelerate), which the
-  runner does not apply yet.
+- restXml passes every applicable official client response case. Its S3 request cases run
+  against the S3 endpoint rules with the region, addressing style, dual-stack and accelerate
+  settings each configures. The known request gap is the S3 case that sets the addressing style
+  for one operation, which a generated client cannot configure.
 - AWS JSON 1.1 passes every applicable official client request and response case.
 - AWS JSON 1.0 passes every applicable official client request case. Two response cases are
   known gaps: modeled errors of `@awsQueryCompatible` services do not expose the awsQuery error

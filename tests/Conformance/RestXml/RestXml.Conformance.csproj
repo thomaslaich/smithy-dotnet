@@ -4,6 +4,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../../packages/NSmithy.Aws/NSmithy.Aws.csproj" />
     <ProjectReference Include="../../../packages/NSmithy.Protocols.RestXml/NSmithy.Protocols.RestXml.csproj" />
     <ProjectReference Include="../../../packages/NSmithy.Codecs.Xml/NSmithy.Codecs.Xml.csproj" />
   </ItemGroup>

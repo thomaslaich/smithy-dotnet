@@ -16,17 +16,9 @@ internal static class RestXmlAllowlist
         StringComparer.Ordinal
     )
     {
-        // S3 cases whose scopedConfig (region, addressing style, dual-stack, accelerate) the runner does not apply.
-        "S3DefaultAddressing",
-        "S3EscapeObjectKeyInUriLabel",
-        "S3EscapePathObjectKeyInUriLabel",
+        // Sets the addressing style for one operation, and a generated client has no
+        // per-operation configuration.
         "S3OperationAddressingPreferred",
-        "S3PreservesEmbeddedDotSegmentInUriLabel",
-        "S3PreservesLeadingDotSegmentInUriLabel",
-        "S3VirtualHostAccelerateAddressing",
-        "S3VirtualHostAddressing",
-        "S3VirtualHostDualstackAccelerateAddressing",
-        "S3VirtualHostDualstackAddressing",
     };
 
     public static readonly IReadOnlySet<string> ExecutableRequestCases = LoadRequestCases();

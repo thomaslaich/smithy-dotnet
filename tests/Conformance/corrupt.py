@@ -49,19 +49,19 @@ def change(v):
     return str(v) + "x"
 
 
-def mutate_leaf(node):
-    """Change the first non-null scalar under node in place. Returns whether one was changed."""
+def mutate_leaf(node, last=False):
+    """Change the first (or last) non-null scalar under node in place. Returns whether one was changed."""
     if isinstance(node, dict):
-        items = node.items()
+        items = list(node.items())
     elif isinstance(node, list):
-        items = enumerate(node)
+        items = list(enumerate(node))
     else:
         return (
             False  # A scalar body, such as a bare JSON string, has no member to change.
         )
-    for k, v in items:
+    for k, v in reversed(items) if last else items:
         if isinstance(v, (dict, list)):
-            if mutate_leaf(v):
+            if mutate_leaf(v, last):
                 return True
         elif v is not None:
             node[k] = change(v)
@@ -135,6 +135,11 @@ def mutate_host(case):
     return True
 
 
+def mutate_vendor_params(case):
+    # The last setting, since the first is the region, which an S3 Accelerate host does not have.
+    return mutate_leaf(case.get("vendorParams") or {}, last=True)
+
+
 def mutate_params(case):
     return mutate_leaf(case.get("params") or {})
 
@@ -161,6 +166,7 @@ MUTATIONS = {
         "req-query": (mutate_query, "client"),
         "req-body": (mutate_body, "client"),
         "req-host": (mutate_host, "client"),
+        "req-vendor-params": (mutate_vendor_params, "client"),
         "req-params": (mutate_params, "server"),
         "req-extra-key": (mutate_extra_key, "server"),
     },

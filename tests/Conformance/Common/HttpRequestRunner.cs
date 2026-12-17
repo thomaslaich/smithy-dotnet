@@ -23,14 +23,17 @@ internal static class HttpRequestRunner
         var inputType = method.GetParameters()[0].ParameterType;
         var input = ParamBinder.Bind(inputType, testCase.Params ?? new JsonObject())!;
 
+        var awsConfig = AwsScopedConfig.From(testCase.VendorParamsShape, testCase.VendorParams);
+
         var handler = new RecordingHttpMessageHandler(_ => RecordingHttpMessageHandler.EmptyOk());
         using var httpClient = new HttpClient(handler);
         var client = ConformanceClients.Build(
             clientType,
             httpClient,
-            ResolveEndpoint(testCase),
+            ResolveEndpoint(testCase, awsConfig),
             static () => DefaultIdempotencyToken,
-            interceptor
+            interceptor,
+            awsConfig
         );
 
         try
@@ -59,10 +62,14 @@ internal static class HttpRequestRunner
 
     /// <summary>
     /// The fixture's <c>host</c>, so a host prefix (<c>@endpoint</c>) lands where
-    /// <c>resolvedHost</c> expects it.
+    /// <c>resolvedHost</c> expects it. A case that configures a region gets no endpoint: its
+    /// <c>host</c> is the region's, which the client's endpoint rules have to resolve themselves.
     /// </summary>
-    private static Uri ResolveEndpoint(HttpRequestTestCase testCase)
+    private static Uri? ResolveEndpoint(HttpRequestTestCase testCase, AwsScopedConfig? awsConfig)
     {
+        if (awsConfig?.Region is not null)
+            return null;
+
         if (string.IsNullOrWhiteSpace(testCase.Host))
             return new Uri("http://localhost");
 
