@@ -33,7 +33,7 @@ internal sealed class SmithyCliAotCache
         var bin = Path.GetDirectoryName(Path.GetFullPath(cliPath))!;
         _java = Path.Combine(bin, OperatingSystem.IsWindows() ? "java.exe" : "java");
         _lib = Path.Combine(Path.GetDirectoryName(bin)!, "lib");
-        _fingerprint = Fingerprint(_lib);
+        _fingerprint = Fingerprint(_lib, bin);
     }
 
     private string FailureMarker => Path.Combine(_directory, $"{_fingerprint}.failed");
@@ -43,9 +43,19 @@ internal sealed class SmithyCliAotCache
     {
         if (!Directory.Exists(_directory))
             return null;
-        return Directory
-            .EnumerateFiles(_directory, $"{_fingerprint}-*.aot")
-            .FirstOrDefault(file => Path.GetFileName(file) == FileName(file));
+        foreach (var file in Directory.EnumerateFiles(_directory, $"{_fingerprint}-*.aot"))
+        {
+            try
+            {
+                if (Path.GetFileName(file) == FileName(file))
+                    return file;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // An unreadable cache must not block its replacement under the recording lock.
+            }
+        }
+        return null;
     }
 
     /// <summary>
@@ -208,10 +218,16 @@ internal sealed class SmithyCliAotCache
     }
 
     // In the order the directory lists the files, which is also the order of the JVM's classpath.
-    private static string Fingerprint(string lib)
+    private static string Fingerprint(string lib, string bin)
     {
         var files = new StringBuilder();
-        foreach (var file in new DirectoryInfo(lib).EnumerateFiles())
+        var server = new DirectoryInfo(
+            Path.Combine(OperatingSystem.IsWindows() ? bin : lib, "server")
+        );
+        var inputs = new DirectoryInfo(lib).EnumerateFiles();
+        if (server.Exists)
+            inputs = inputs.Concat(server.EnumerateFiles("*jvm.*"));
+        foreach (var file in inputs)
         {
             var modified = new DateTimeOffset(file.LastWriteTimeUtc).ToUnixTimeSeconds();
             files.Append(CultureInfo.InvariantCulture, $"{file.Name}|{file.Length}|{modified}\n");

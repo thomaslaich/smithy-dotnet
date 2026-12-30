@@ -47,6 +47,7 @@ public sealed class SmithyCliAotCacheTests : IDisposable
         )
         {
             WriteFile($"cli/{platform}/lib/smithy.jar", "jar");
+            WriteFile($"cli/{platform}/lib/server/libjvm.so", "jvm");
             WriteScript(
                 $"cli/{platform}/bin/smithy",
                 $"""
@@ -80,6 +81,8 @@ public sealed class SmithyCliAotCacheTests : IDisposable
 
     [Theory]
     [InlineData("damaged")]
+    [InlineData("unreadable")]
+    [InlineData("other JVM")]
     [InlineData("other JARs")]
     public async Task CacheThatNoLongerMatchesIsNotUsedButReplaced(string reason)
     {
@@ -92,16 +95,22 @@ public sealed class SmithyCliAotCacheTests : IDisposable
         {
             File.WriteAllText(old, "damaged");
         }
+        else if (reason == "unreadable")
+        {
+            // A dangling symlink also fails to open when the tests run as root.
+            File.Delete(old);
+            File.CreateSymbolicLink(old, old + ".missing");
+        }
         else
         {
             foreach (
-                var jar in Directory.EnumerateFiles(
+                var input in Directory.EnumerateFiles(
                     Path.Combine(_directory, "cli"),
-                    "smithy.jar",
+                    reason == "other JVM" ? "libjvm.so" : "smithy.jar",
                     SearchOption.AllDirectories
                 )
             )
-                File.SetLastWriteTimeUtc(jar, DateTime.UtcNow.AddDays(-2));
+                File.SetLastWriteTimeUtc(input, DateTime.UtcNow.AddDays(-2));
         }
 
         await GenerateAsync();
