@@ -46,7 +46,8 @@ import software.amazon.smithy.model.node.StringNode;
  * settings; {@code csharp} and {@code fsharp} members add settings for one language only.
  *
  * <p>The output is formatted the way the plugins format it, with the formatter pinned in the
- * repository's {@code dotnet-tools.json}, so the checked-in files are what users get.
+ * repository's {@code dotnet-tools.json}, so the checked-in files are what users get with {@code
+ * formatGeneratedCode}.
  */
 public final class Golden {
 

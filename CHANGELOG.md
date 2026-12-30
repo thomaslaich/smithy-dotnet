@@ -13,6 +13,9 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- Generated code is no longer formatted by default, so a build does not start CSharpier or Fantomas.
+  The code compiles the same. Set the new `SmithyFormatGeneratedCode` property to `true` to format
+  it again.
 - Projects share one Maven cache per NSmithy version, in the user's local application data directory
   instead of `obj/`, so a clean build no longer resolves the codegen plugins again. Set
   `SmithyMavenCachePath` to put it elsewhere.
@@ -20,6 +23,8 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 - The Smithy CLI from `NSmithy.SmithyCli` starts faster. The first code generation on a machine
   records a Java AOT cache of about 40 MB in the user's local application data directory, which takes
   one to two seconds, and later ones use it. Set `SmithyCliAotCache` to `false` to turn it off.
+- Generating C# from large models is faster: the generator no longer goes through the whole model for
+  every file it writes.
 
 ## [0.25.0]
 

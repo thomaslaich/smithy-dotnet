@@ -108,9 +108,11 @@ It uses the packed packages, so run `just build pack` first. Build servers stay
 on and an untimed build warms them up, as on a developer's machine.
 
 The benchmark fails when other projects than those in the table run the Smithy
-CLI. CI checks this on every pull request and shows the times in the job
-summary. It has no time limit, because times on shared runners vary too much. To
-judge a change, compare it with a release on the same machine:
+CLI, or when a no-change build or model edit of `0.0.0-SNAPSHOT` refills a
+project's Maven cache. It names the projects. CI checks this on every pull
+request and shows the times in the job summary. It has no time limit, because
+times on shared runners vary too much. To judge a change, compare it with a
+release on the same machine:
 
 ```sh
 just bench-build-time --versions 0.24.0 0.0.0-SNAPSHOT
@@ -121,7 +123,9 @@ created or filled again, which means they resolved the code generator's
 dependencies from scratch.
 Only `0.0.0-SNAPSHOT`, and releases up to 0.25.0, have such a cache. Later
 releases share one per user, which the untimed build fills, so their clean
-builds resolve from a warm cache.
+builds resolve from a warm cache and the count is always 0. The count is checked
+only for `0.0.0-SNAPSHOT`: its clean builds fill all ten caches by design, and
+releases up to 0.25.0 refill one on a model edit.
 
 `--output benchmarks/results/build-time/build-time-report-github.md` updates the
 report in the repository.

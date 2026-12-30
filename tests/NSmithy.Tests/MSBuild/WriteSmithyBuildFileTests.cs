@@ -428,6 +428,110 @@ public sealed class WriteSmithyBuildFileTests : IDisposable
         Assert.Null(file["plugins"]!["csharp-codegen"]!["generateMcp"]);
     }
 
+    [Theory]
+    [InlineData("csharp-codegen", true)]
+    [InlineData("csharp-codegen", false)]
+    [InlineData("csharp-codegen", null)]
+    [InlineData("fsharp-codegen", true)]
+    [InlineData("fsharp-codegen", false)]
+    [InlineData("fsharp-codegen", null)]
+    public void FormatGeneratedCodeIsPassedOnlyWhenOn(string plugin, bool? format)
+    {
+        var (file, errors) = Write(task =>
+        {
+            task.Plugin = plugin;
+            task.Service = "example#Service";
+            if (format is { } value)
+                task.FormatGeneratedCode = value;
+        });
+
+        Assert.Empty(errors);
+        Assert.Equal(
+            format == true ? true : null,
+            Plugin(file, "source", plugin)["formatGeneratedCode"]?.GetValue<bool>()
+        );
+    }
+
+    [Fact]
+    public void FormatGeneratedCodeReachesAProjectsOwnShapes()
+    {
+        var project = WriteFile(
+            "smithy-build.json",
+            """{ "version": "1.0", "sources": ["model"] }"""
+        );
+
+        var (file, errors) = Write(task =>
+        {
+            task.ProjectBuildFile = project;
+            task.FormatGeneratedCode = true;
+        });
+
+        Assert.Empty(errors);
+        Assert.True(
+            Plugin(file, "source", "csharp-codegen")["formatGeneratedCode"]!.GetValue<bool>()
+        );
+    }
+
+    [Theory]
+    [InlineData("", true)]
+    // The build file's own setting wins.
+    [InlineData(", \"formatGeneratedCode\": false", false)]
+    public void FormatGeneratedCodeReachesAPluginTheBuildFileConfigures(
+        string setting,
+        bool expected
+    )
+    {
+        var project = WriteFile(
+            "smithy-build.json",
+            $$"""
+            {
+              "version": "1.0",
+              "plugins": { "csharp-codegen": { "service": "example#Service"{{setting}} } },
+              "projections": { "public": { "transforms": [] } }
+            }
+            """
+        );
+
+        var (file, errors) = Write(task =>
+        {
+            task.ProjectBuildFile = project;
+            task.FormatGeneratedCode = true;
+        });
+
+        Assert.Empty(errors);
+        var csharp =
+            file["projections"]!["source"]?["plugins"]?["csharp-codegen"]
+            ?? file["plugins"]!["csharp-codegen"];
+        Assert.Equal("example#Service", csharp!["service"]!.GetValue<string>());
+        Assert.Equal(expected, csharp["formatGeneratedCode"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public void FormatGeneratedCodeDoesNotAddAGenerator()
+    {
+        var project = WriteFile(
+            "smithy-build.json",
+            """
+            {
+              "version": "1.0",
+              "projections": {
+                "public": { "plugins": { "csharp-codegen": { "service": "example#Service" } } }
+              }
+            }
+            """
+        );
+
+        var (file, errors) = Write(task =>
+        {
+            task.ProjectBuildFile = project;
+            task.FormatGeneratedCode = true;
+        });
+
+        Assert.Empty(errors);
+        Assert.Null(file["projections"]!["source"]);
+        Assert.Null(Plugin(file, "public", "csharp-codegen")["formatGeneratedCode"]);
+    }
+
     [Fact]
     public void FSharpProjectGivesTheServiceToFSharpCodegen()
     {

@@ -33,7 +33,7 @@ list recipes. Key ones:
 | `just golden` | Regenerate the checked-in generator output under `codegen/golden` (see below). |
 | `just pack` | Pack NuGet packages to `artifacts/packages` (used by examples). |
 | `just refresh-examples` | Re-restore/rebuild the `examples/` against freshly packed packages. |
-| `just bench-build-time` | Time clean, no-change, and model-edit builds against the packed packages; fails if a build generates more than it needs. |
+| `just bench-build-time` | Time clean, no-change, and model-edit builds against the packed packages; fails if a build generates more than it needs or refills a Maven cache without need. |
 | `just ci` | `check-format build test pack refresh-examples`, the smoke tests, and `bench-build-time` — the full CI pipeline locally. |
 | `just docs` | Install and run the docs site (`website/`) dev server. |
 
@@ -94,7 +94,7 @@ stale or missing staged JAR produces confusing codegen errors.
   intended generator change, run `just golden` and commit the result. The tests
   format the output with the csharpier and Fantomas versions pinned in
   `dotnet-tools.json` (run `dotnet tool restore` first), so the files are what users
-  get; treefmt leaves them alone.
+  get with `SmithyFormatGeneratedCode`; treefmt leaves them alone.
 - **Conformance numbers** on the docs Protocol Status page come from the
   `ConformanceRateTests.ReportConformanceRate` test output in each
   `tests/Conformance/*` project; regenerate them from there rather than editing by
