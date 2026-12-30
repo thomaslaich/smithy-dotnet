@@ -11,6 +11,11 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+### Changed
+
+- A model edit no longer makes the build resolve the codegen plugins again: the Maven cache in
+  `obj/` is dropped only when a bundled JAR changes.
+
 ## [0.25.0]
 
 Clients and servers allocate less: buffered bodies come from a pool, codec plans are shared across
