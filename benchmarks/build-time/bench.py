@@ -4,8 +4,9 @@ Usage: python3 -I benchmarks/build-time/bench.py [--runs N] [--versions V ...] [
 
 Scaffolds the solution in a temporary directory against the packages `just pack` produced, or
 against the released versions given with --versions. Times vary with the machine, so the script
-only reports them. How many projects run the Smithy CLI does not: it exits 1 when that differs
-from what each kind of build needs.
+only reports them. Which projects run the Smithy CLI or refill their Maven cache does not: it
+exits 1 when other projects generate than each kind of build needs, or when a no-change build or
+model edit of the local packages refills a cache.
 """
 
 import argparse
@@ -42,6 +43,9 @@ EXPECTED = {
         f"{SERVICES[0]}.{kind}" for kind in ("Contracts", "Client", "Server")
     },
 }
+
+# Clean builds are left out: they delete obj/, where the local version keeps its cache.
+KEEPS_CACHES = {"no change", "model edit"}
 
 COMMON_MODEL = """$version: "2"
 namespace bench.common
@@ -382,15 +386,20 @@ def failures(version, results):
     found = []
     for scenario, builds in results.items():
         for run, build in enumerate(builds, 1):
-            if build["generated"] == EXPECTED[scenario]:
-                continue
-            unexpected = sorted(build["generated"] - EXPECTED[scenario])
-            missing = sorted(EXPECTED[scenario] - build["generated"])
-            found.append(
-                f"NSmithy {version}, {scenario} build, run {run}: "
-                f"generated without need: {', '.join(unexpected) or 'none'}; "
-                f"did not generate: {', '.join(missing) or 'none'}"
-            )
+            prefix = f"NSmithy {version}, {scenario} build, run {run}: "
+            if build["generated"] != EXPECTED[scenario]:
+                unexpected = sorted(build["generated"] - EXPECTED[scenario])
+                missing = sorted(EXPECTED[scenario] - build["generated"])
+                found.append(
+                    f"{prefix}generated without need: {', '.join(unexpected) or 'none'}; "
+                    f"did not generate: {', '.join(missing) or 'none'}"
+                )
+            # Releases up to 0.25.0 refill on a model edit; later ones have no cache in obj/.
+            if version == LOCAL and scenario in KEEPS_CACHES and build["resolved"]:
+                found.append(
+                    f"{prefix}refilled the Maven cache without need: "
+                    f"{', '.join(sorted(build['resolved']))}"
+                )
     return found
 
 
