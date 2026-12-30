@@ -242,6 +242,60 @@ public sealed class SmithyReferenceTargetsTests : IDisposable
     }
 
     [Fact]
+    public async Task ReleasedVersionSharesTheMavenCacheOfTheUser()
+    {
+        // The substitution that packing makes.
+        const string version = "1.2.3-preview.1";
+        var released = Path.Combine(_directory, "package", "buildTransitive", "released.targets");
+        WriteFile(
+            released,
+            File.ReadAllText(_targets).Replace("0.0.0-SNAPSHOT", version, StringComparison.Ordinal)
+        );
+        StageCodegenPlugin();
+
+        var environment = await CliEnvironmentAsync($"-p:NSmithyTargets={released}");
+
+        var expected = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "NSmithy",
+            "maven-cache",
+            version
+        );
+        Assert.EndsWith($";SMITHY_MAVEN_CACHE={expected}", environment);
+    }
+
+    [Fact]
+    public async Task SnapshotVersionKeepsTheMavenCacheInTheProject()
+    {
+        StageCodegenPlugin();
+
+        var environment = await CliEnvironmentAsync();
+
+        Assert.EndsWith(Path.Combine("contracts", "obj", "Smithy", "maven-cache"), environment);
+    }
+
+    [Fact]
+    public async Task ConfiguredMavenCacheIsUsedAndNeverDropped()
+    {
+        const string jar = "maven-repo/acme/plugin/1.0/plugin-1.0.jar";
+        const string cached = "my cache/plugin-1.0.jar";
+        const string property = "-p:SmithyMavenCachePath=../my cache";
+        StageCodegenPlugin();
+        WriteFile(jar);
+        WriteFile(cached);
+
+        Assert.EndsWith(
+            Path.Combine(Path.GetFileName(_directory), "my cache"),
+            await CliEnvironmentAsync(property)
+        );
+
+        await RefreshMavenCacheAsync(property);
+        MarkChanged(jar);
+        await RefreshMavenCacheAsync(property);
+        Assert.True(File.Exists(Path.Combine(_directory, cached)));
+    }
+
+    [Fact]
     public async Task PublishingWithoutBuildFileFails()
     {
         WriteProject("nobuildfile", "<SmithyPublish>true</SmithyPublish>");
@@ -253,7 +307,28 @@ public sealed class SmithyReferenceTargetsTests : IDisposable
         Assert.Contains("error NSMITHYPUBLISH", result.Output);
     }
 
-    private async Task RefreshMavenCacheAsync()
+    // The targets set the CLI's environment only when the bundled repo has the codegen plugin.
+    private void StageCodegenPlugin() =>
+        WriteFile("maven-repo/io/github/thomaslaich/nsmithy/smithy-csharp-codegen/plugin.jar");
+
+    private async Task<string> CliEnvironmentAsync(params string[] properties)
+    {
+        var result = await DotnetProcess.RunAsync(
+            _directory,
+            [
+                "msbuild",
+                Path.Combine(_directory, "contracts", "contracts.proj"),
+                "-getProperty:NSmithySmithyCliEnvironment",
+                $"-p:_SmithyBundledMavenRepo={Path.Combine(_directory, "maven-repo")}",
+                .. properties,
+                "-nologo",
+            ]
+        );
+        Assert.True(result.ExitCode == 0, result.Output);
+        return result.Output.Trim();
+    }
+
+    private async Task RefreshMavenCacheAsync(params string[] properties)
     {
         var result = await DotnetProcess.RunAsync(
             _directory,
@@ -262,6 +337,7 @@ public sealed class SmithyReferenceTargetsTests : IDisposable
                 Path.Combine(_directory, "contracts", "contracts.proj"),
                 "-t:_PrepareSmithyBuildFile;_SmithyRefreshMavenCache",
                 $"-p:_SmithyBundledMavenRepo={Path.Combine(_directory, "maven-repo")}",
+                .. properties,
                 "-nologo",
                 "-v:m",
             ]
@@ -347,10 +423,11 @@ public sealed class SmithyReferenceTargetsTests : IDisposable
               <PropertyGroup>
                 <Configuration>{DotnetProcess.Configuration}</Configuration>
                 <IntermediateOutputPath>obj/</IntermediateOutputPath>
+                <NSmithyTargets>{_targets}</NSmithyTargets>
                 {properties}
               </PropertyGroup>
               <ItemGroup>{referenceItems}</ItemGroup>
-              <Import Project="{_targets}" />
+              <Import Project="$(NSmithyTargets)" />
               {probeTarget}
             </Project>
             """

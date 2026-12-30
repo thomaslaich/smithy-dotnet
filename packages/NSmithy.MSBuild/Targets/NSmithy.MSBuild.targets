@@ -34,6 +34,8 @@
     <!-- The Smithy version NSmithy is built against. Code generation checks the Smithy CLI's
          version against it (see SmithyCliVersionCheck). -->
     <SmithyVersion Condition="'$(SmithyVersion)' == ''">1.75.0</SmithyVersion>
+    <!-- The version of this package, which keys the shared Maven cache. Packing substitutes it. -->
+    <_NSmithyVersion>0.0.0-SNAPSHOT</_NSmithyVersion>
     <!-- The version of NSmithy's plugin artifacts in the effective smithy-build.json. -->
     <SmithyCSharpCodegenVersion Condition="'$(SmithyCSharpCodegenVersion)' == ''"
       >0.0.0-SNAPSHOT</SmithyCSharpCodegenVersion>
@@ -587,38 +589,51 @@
 
   <!--
     The CLI resolves the codegen plugin into SMITHY_MAVEN_CACHE and keys it by Maven coordinate.
-    In-repo the version is a fixed 0.0.0-SNAPSHOT, so a rebuilt plugin is indistinguishable from
-    the cached one and codegen would keep emitting code from the stale jar. Drop the cache whenever
-    a bundled jar changes; the stamp keeps this a no-op on an unchanged tree.
+    A released version's artifacts never change, so all projects share one user-level cache per
+    NSmithy version. The CLI's Maven resolver takes file locks in it, so parallel builds can fill it.
 
-    Both paths hang off SmithyBuildOutputPath, next to the generated code they produce. That keeps
-    them configuration-independent like the generated output itself — a per-configuration cache
+    A snapshot version is the same for every rebuild, so a rebuilt plugin is indistinguishable from
+    the cached one and codegen would keep emitting code from the stale jar. Its cache stays in the
+    project, as it does when there is no user-level directory, and is dropped whenever a bundled jar
+    changes; the stamp keeps this a no-op on an unchanged tree. NSmithy never deletes another cache.
+
+    Both project paths hang off SmithyBuildOutputPath, next to the generated code they produce. That
+    keeps them configuration-independent like the generated output itself: a per-configuration cache
     behind shared output is worse than either, because one configuration regenerates from a stale
     plugin into output the other then trusts.
   -->
+  <PropertyGroup Condition="'$(SmithyMavenCachePath)' == ''">
+    <_SmithyUserDataPath>$([System.Environment]::GetFolderPath(SpecialFolder.LocalApplicationData))</_SmithyUserDataPath>
+    <SmithyMavenCachePath
+      Condition="'$(_SmithyUserDataPath)' != '' and !$(_NSmithyVersion.EndsWith('-SNAPSHOT'))"
+      >$([System.IO.Path]::Combine('$(_SmithyUserDataPath)', 'NSmithy', 'maven-cache', '$(_NSmithyVersion)'))</SmithyMavenCachePath>
+    <_SmithyMavenCacheInProject Condition="'$(SmithyMavenCachePath)' == ''"
+      >true</_SmithyMavenCacheInProject>
+    <SmithyMavenCachePath Condition="'$(_SmithyMavenCacheInProject)' == 'true'"
+      >$(SmithyBuildOutputPath)maven-cache</SmithyMavenCachePath>
+  </PropertyGroup>
   <PropertyGroup>
-    <_SmithyMavenCachePath>$(SmithyBuildOutputPath)maven-cache</_SmithyMavenCachePath>
     <_SmithyMavenCacheStamp>$(SmithyBuildOutputPath)NSmithy.MavenCache.stamp</_SmithyMavenCacheStamp>
   </PropertyGroup>
 
-  <!-- The environment the Smithy CLI runs with: the bundled Maven repo and its isolated cache,
+  <!-- The environment the Smithy CLI runs with: the bundled Maven repo and the Maven cache,
        when the repo holds the codegen plugin (in-repo, the directory exists before it is staged).
        Evaluated here rather than in GenerateSmithyCode so that `dotnet nsmithy smithy` can read it
        with -getProperty and run the CLI exactly as the build does. -->
   <PropertyGroup Condition="'$(_SmithyBundledMavenRepo)' != '' and Exists('$(_SmithyBundledMavenRepo)/io/github/thomaslaich/nsmithy/smithy-csharp-codegen')">
-    <NSmithySmithyCliEnvironment>SMITHY_MAVEN_REPOS=$([System.Uri]::new('$(_SmithyBundledMavenRepo)').AbsoluteUri);SMITHY_MAVEN_CACHE=$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(_SmithyMavenCachePath)'))</NSmithySmithyCliEnvironment>
+    <NSmithySmithyCliEnvironment>SMITHY_MAVEN_REPOS=$([System.Uri]::new('$(_SmithyBundledMavenRepo)').AbsoluteUri);SMITHY_MAVEN_CACHE=$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(SmithyMavenCachePath)'))</NSmithySmithyCliEnvironment>
   </PropertyGroup>
 
   <Target
     Name="_SmithyRefreshMavenCache"
     BeforeTargets="_SmithyGenerateCode"
-    Condition="'$(_SmithyEffectiveBuildFile)' != '' and Exists('$(_SmithyBundledMavenRepo)')"
+    Condition="'$(_SmithyMavenCacheInProject)' == 'true' and '$(_SmithyEffectiveBuildFile)' != '' and Exists('$(_SmithyBundledMavenRepo)')"
     Inputs="@(_SmithyBundledJar)"
     Outputs="$(_SmithyMavenCacheStamp)"
   >
     <RemoveDir
-      Directories="$(_SmithyMavenCachePath)"
-      Condition="Exists('$(_SmithyMavenCachePath)')"
+      Directories="$(SmithyMavenCachePath)"
+      Condition="Exists('$(SmithyMavenCachePath)')"
     />
     <MakeDir Directories="$(SmithyBuildOutputPath)" />
     <Touch Files="$(_SmithyMavenCacheStamp)" AlwaysCreate="true" />

@@ -19,7 +19,7 @@ examples use:
 - `com.disneystreaming.alloy:alloy-core`.
 
 During generation NSmithy points the CLI at this repository and at a Maven
-cache under `obj/`, so these artifacts resolve from local files at the versions
+cache of its own, so these artifacts resolve from local files at the versions
 the NSmithy release fixes.
 
 Other dependencies resolve from the repositories `smithy-build.json` lists,
@@ -40,6 +40,33 @@ assumes it:
 Listing any repository, such as an internal mirror, replaces Maven Central.
 NSmithy points the CLI at the bundled repository through `SMITHY_MAVEN_REPOS`,
 which replaces a value set in your environment.
+
+## The Maven cache
+
+All projects of a user share one cache per NSmithy version, also across clean
+builds. Projects that build in parallel can use it at the same time. It is
+`NSmithy/maven-cache/<version>` in:
+
+| Platform | Directory |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%` |
+| macOS | `~/Library/Application Support` |
+| Linux | `$XDG_DATA_HOME`, or `~/.local/share` |
+
+Without such a directory, the cache is in the project's `obj/`.
+
+You can delete the cache at any time when no build is running; the next build
+fills it again. Do so to pick up a dependency that was republished under the
+same version, and to remove the caches of NSmithy versions you no longer use.
+
+Set `SmithyMavenCachePath`, as an MSBuild property or an environment variable,
+to put the cache elsewhere, for example when the home directory is read-only:
+
+```xml title="Directory.Build.props"
+<PropertyGroup>
+  <SmithyMavenCachePath>$(MSBuildThisFileDirectory).maven-cache</SmithyMavenCachePath>
+</PropertyGroup>
+```
 
 ## Offline builds
 
@@ -67,4 +94,4 @@ Artifacts then come from the repositories in `smithy-build.json` or
 cached in your Maven cache (`~/.m2/repository`). NSmithy's plugins are
 published to Maven Central as `io.github.thomaslaich.nsmithy:smithy-csharp-codegen`,
 `smithy-csharp-aws-codegen`, `smithy-fsharp-codegen`, `smithy-proto-codegen`, and `smithy-contracts-jar`, at the NSmithy version. Use this to resolve through
-a mirror, or to share one Maven cache across projects.
+a mirror, or to share your Maven cache with other tools.

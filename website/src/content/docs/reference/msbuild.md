@@ -112,6 +112,7 @@ See [Maven dependencies](/smithy-dotnet/reference/maven-dependencies/).
 | Property | Description |
 | --- | --- |
 | `SmithyUseBundledMavenRepo` | Resolve NSmithy's plugins and the bundled trait packages from the Maven repository inside `NSmithy.MSBuild`. Set to `false` to resolve everything from Maven repositories, as the plain Smithy CLI does. Default: `true`. |
+| `SmithyMavenCachePath` | Maven cache used with the bundled repository. NSmithy never deletes a cache set here. Default: a directory per NSmithy version, [shared by all projects](/smithy-dotnet/reference/maven-dependencies/#the-maven-cache). |
 
 ### Documentation
 

@@ -13,8 +13,10 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
-- A model edit no longer makes the build resolve the codegen plugins again: the Maven cache in
-  `obj/` is dropped only when a bundled JAR changes.
+- Projects share one Maven cache per NSmithy version, in the user's local application data directory
+  instead of `obj/`, so a clean build no longer resolves the codegen plugins again. Set
+  `SmithyMavenCachePath` to put it elsewhere.
+- A model edit no longer makes the build resolve the codegen plugins again.
 
 ## [0.25.0]
 
