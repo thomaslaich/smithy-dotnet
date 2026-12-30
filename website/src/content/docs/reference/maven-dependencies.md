@@ -60,7 +60,9 @@ fills it again. Do so to pick up a dependency that was republished under the
 same version, and to remove the caches of NSmithy versions you no longer use.
 
 Set `SmithyMavenCachePath`, as an MSBuild property or an environment variable,
-to put the cache elsewhere, for example when the home directory is read-only:
+to put the cache elsewhere, for example when the home directory is read-only.
+Set the property in the project file or `Directory.Build.props`;
+`Directory.Build.targets` is read too late:
 
 ```xml title="Directory.Build.props"
 <PropertyGroup>

@@ -602,17 +602,19 @@
     behind shared output is worse than either, because one configuration regenerates from a stale
     plugin into output the other then trusts.
   -->
-  <PropertyGroup Condition="'$(SmithyMavenCachePath)' == ''">
-    <_SmithyUserDataPath>$([System.Environment]::GetFolderPath(SpecialFolder.LocalApplicationData))</_SmithyUserDataPath>
-    <SmithyMavenCachePath
-      Condition="'$(_SmithyUserDataPath)' != '' and !$(_NSmithyVersion.EndsWith('-SNAPSHOT'))"
-      >$([System.IO.Path]::Combine('$(_SmithyUserDataPath)', 'NSmithy', 'maven-cache', '$(_NSmithyVersion)'))</SmithyMavenCachePath>
-    <_SmithyMavenCacheInProject Condition="'$(SmithyMavenCachePath)' == ''"
-      >true</_SmithyMavenCacheInProject>
-    <SmithyMavenCachePath Condition="'$(_SmithyMavenCacheInProject)' == 'true'"
-      >$(SmithyBuildOutputPath)maven-cache</SmithyMavenCachePath>
-  </PropertyGroup>
   <PropertyGroup>
+    <_SmithyUserDataPath>$([System.Environment]::GetFolderPath(SpecialFolder.LocalApplicationData))</_SmithyUserDataPath>
+    <!-- Resolved into a private property: an empty SmithyMavenCachePath on the command line cannot
+         be given a default, and one assigned after this file is imported must not reach the cleanup. -->
+    <_SmithyMavenCachePath>$(SmithyMavenCachePath)</_SmithyMavenCachePath>
+    <_SmithyMavenCachePath
+      Condition="'$(_SmithyMavenCachePath)' == '' and '$(_SmithyUserDataPath)' != '' and !$(_NSmithyVersion.EndsWith('-SNAPSHOT'))"
+      >$([System.IO.Path]::Combine('$(_SmithyUserDataPath)', 'NSmithy', 'maven-cache', '$(_NSmithyVersion)'))</_SmithyMavenCachePath>
+    <!-- The only cache NSmithy deletes; empty when another one is used. -->
+    <_SmithyProjectMavenCachePath Condition="'$(_SmithyMavenCachePath)' == ''"
+      >$(SmithyBuildOutputPath)maven-cache</_SmithyProjectMavenCachePath>
+    <_SmithyMavenCachePath Condition="'$(_SmithyMavenCachePath)' == ''"
+      >$(_SmithyProjectMavenCachePath)</_SmithyMavenCachePath>
     <_SmithyMavenCacheStamp>$(SmithyBuildOutputPath)NSmithy.MavenCache.stamp</_SmithyMavenCacheStamp>
   </PropertyGroup>
 
@@ -621,19 +623,19 @@
        Evaluated here rather than in GenerateSmithyCode so that `dotnet nsmithy smithy` can read it
        with -getProperty and run the CLI exactly as the build does. -->
   <PropertyGroup Condition="'$(_SmithyBundledMavenRepo)' != '' and Exists('$(_SmithyBundledMavenRepo)/io/github/thomaslaich/nsmithy/smithy-csharp-codegen')">
-    <NSmithySmithyCliEnvironment>SMITHY_MAVEN_REPOS=$([System.Uri]::new('$(_SmithyBundledMavenRepo)').AbsoluteUri);SMITHY_MAVEN_CACHE=$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(SmithyMavenCachePath)'))</NSmithySmithyCliEnvironment>
+    <NSmithySmithyCliEnvironment>SMITHY_MAVEN_REPOS=$([System.Uri]::new('$(_SmithyBundledMavenRepo)').AbsoluteUri);SMITHY_MAVEN_CACHE=$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(_SmithyMavenCachePath)'))</NSmithySmithyCliEnvironment>
   </PropertyGroup>
 
   <Target
     Name="_SmithyRefreshMavenCache"
     BeforeTargets="_SmithyGenerateCode"
-    Condition="'$(_SmithyMavenCacheInProject)' == 'true' and '$(_SmithyEffectiveBuildFile)' != '' and Exists('$(_SmithyBundledMavenRepo)')"
+    Condition="'$(_SmithyProjectMavenCachePath)' != '' and '$(_SmithyEffectiveBuildFile)' != '' and Exists('$(_SmithyBundledMavenRepo)')"
     Inputs="@(_SmithyBundledJar)"
     Outputs="$(_SmithyMavenCacheStamp)"
   >
     <RemoveDir
-      Directories="$(SmithyMavenCachePath)"
-      Condition="Exists('$(SmithyMavenCachePath)')"
+      Directories="$(_SmithyProjectMavenCachePath)"
+      Condition="Exists('$(_SmithyProjectMavenCachePath)')"
     />
     <MakeDir Directories="$(SmithyBuildOutputPath)" />
     <Touch Files="$(_SmithyMavenCacheStamp)" AlwaysCreate="true" />

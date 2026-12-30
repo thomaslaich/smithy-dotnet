@@ -241,37 +241,71 @@ public sealed class SmithyReferenceTargetsTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_directory, cached)));
     }
 
-    [Fact]
-    public async Task ReleasedVersionSharesTheMavenCacheOfTheUser()
+    [Theory]
+    [InlineData]
+    [InlineData("-p:SmithyMavenCachePath=")]
+    public async Task ReleasedVersionSharesTheMavenCacheOfTheUser(params string[] properties)
     {
-        // The substitution that packing makes.
-        const string version = "1.2.3-preview.1";
-        var released = Path.Combine(_directory, "package", "buildTransitive", "released.targets");
-        WriteFile(
-            released,
-            File.ReadAllText(_targets).Replace("0.0.0-SNAPSHOT", version, StringComparison.Ordinal)
-        );
         StageCodegenPlugin();
+        var userData = Path.Combine(_directory, "user data");
 
-        var environment = await CliEnvironmentAsync($"-p:NSmithyTargets={released}");
+        var environment = await CliEnvironmentAsync([
+            ReleasedTargets(),
+            $"-p:_SmithyUserDataPath={userData}",
+            .. properties,
+        ]);
 
-        var expected = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "NSmithy",
-            "maven-cache",
-            version
-        );
+        var expected = Path.Combine(userData, "NSmithy", "maven-cache", ReleasedVersion);
         Assert.EndsWith($";SMITHY_MAVEN_CACHE={expected}", environment);
     }
 
     [Fact]
-    public async Task SnapshotVersionKeepsTheMavenCacheInTheProject()
+    public async Task ReleasedVersionWithoutUserDirectoryKeepsTheMavenCacheInTheProject()
     {
         StageCodegenPlugin();
 
-        var environment = await CliEnvironmentAsync();
+        var environment = await CliEnvironmentAsync(ReleasedTargets(), "-p:_SmithyUserDataPath=");
 
-        Assert.EndsWith(Path.Combine("contracts", "obj", "Smithy", "maven-cache"), environment);
+        Assert.EndsWith(ProjectMavenCache, environment);
+    }
+
+    [Theory]
+    [InlineData]
+    [InlineData("-p:SmithyMavenCachePath=")]
+    public async Task SnapshotVersionKeepsTheMavenCacheInTheProject(params string[] properties)
+    {
+        StageCodegenPlugin();
+
+        Assert.EndsWith(ProjectMavenCache, await CliEnvironmentAsync(properties));
+    }
+
+    [Fact]
+    public async Task MavenCachePathSetAfterTheTargetsIsNeverDropped()
+    {
+        const string jar = "maven-repo/acme/plugin/1.0/plugin-1.0.jar";
+        const string external = "external/keep.txt";
+        const string cached = "contracts/obj/Smithy/maven-cache/plugin-1.0.jar";
+        // Imports the targets and then sets the property, as a Directory.Build.targets does.
+        WriteFile(
+            "late.targets",
+            $"""
+            <Project>
+              <Import Project="{_targets}" />
+              <PropertyGroup><SmithyMavenCachePath>{_directory}/external</SmithyMavenCachePath></PropertyGroup>
+            </Project>
+            """
+        );
+        var property = $"-p:NSmithyTargets={Path.Combine(_directory, "late.targets")}";
+        StageCodegenPlugin();
+        WriteFile(jar);
+        WriteFile(external);
+        WriteFile(cached);
+
+        Assert.EndsWith(ProjectMavenCache, await CliEnvironmentAsync(property));
+        await RefreshMavenCacheAsync(property);
+
+        Assert.True(File.Exists(Path.Combine(_directory, external)));
+        Assert.False(File.Exists(Path.Combine(_directory, cached)));
     }
 
     [Fact]
@@ -305,6 +339,27 @@ public sealed class SmithyReferenceTargetsTests : IDisposable
 
         Assert.NotEqual(0, result.ExitCode);
         Assert.Contains("error NSMITHYPUBLISH", result.Output);
+    }
+
+    private const string ReleasedVersion = "1.2.3-preview.1";
+
+    private static readonly string ProjectMavenCache = Path.Combine(
+        "contracts",
+        "obj",
+        "Smithy",
+        "maven-cache"
+    );
+
+    // The targets with the substitution that packing makes, as the property that imports them.
+    private string ReleasedTargets()
+    {
+        const string path = "package/buildTransitive/released.targets";
+        WriteFile(
+            path,
+            File.ReadAllText(_targets)
+                .Replace("0.0.0-SNAPSHOT", ReleasedVersion, StringComparison.Ordinal)
+        );
+        return $"-p:NSmithyTargets={Path.Combine(_directory, path)}";
     }
 
     // The targets set the CLI's environment only when the bundled repo has the codegen plugin.
