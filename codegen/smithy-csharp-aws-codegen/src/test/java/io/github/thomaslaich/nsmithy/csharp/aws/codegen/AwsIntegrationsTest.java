@@ -95,10 +95,10 @@ class AwsIntegrationsTest {
 
     assertTrue(
         client
-            .replaceAll("\\s+", " ")
+            .replaceAll("\\s+", "")
             .contains(
-                "interceptors.Add( new AwsHttpChecksumInterceptor("
-                    + " config.RequestChecksumCalculation, config.ResponseChecksumValidation ) );"),
+                "interceptors.Add(newAwsHttpChecksumInterceptor("
+                    + "config.RequestChecksumCalculation,config.ResponseChecksumValidation));"),
         client);
     // The one helper that creates the service client passes the service's interceptors.
     assertEquals(1, countOf(client, "serviceInterceptors: ServiceInterceptors(config)"), client);

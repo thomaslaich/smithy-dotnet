@@ -121,12 +121,22 @@ model files.
 
 ## Formatting
 
-After generating, NSmithy formats the files with
+By default, the generated files are left unformatted, with long lines. They
+build the same, and the build does not spend time on a formatter. To read or
+debug them more easily, turn formatting on:
+
+```xml title="Weather.csproj"
+<PropertyGroup>
+  <SmithyFormatGeneratedCode>true</SmithyFormatGeneratedCode>
+</PropertyGroup>
+```
+
+NSmithy then formats the files after generating them, with
 [CSharpier](https://csharpier.com/) for C# and
-[Fantomas](https://fsprojects.github.io/fantomas/) for F# when the formatter is
-installed, either on `PATH` or as a `dotnet` tool. Without one, the generated
-files build the same but are left unformatted, with long lines. A local tool
-pins the formatter's version for everyone building the repository:
+[Fantomas](https://fsprojects.github.io/fantomas/) for F#. The formatter must be
+installed, either on `PATH` or as a `dotnet` tool; without it, the files stay
+unformatted. A local tool pins the formatter's version for everyone building the
+repository:
 
 ```sh
 dotnet new tool-manifest   # once per repository

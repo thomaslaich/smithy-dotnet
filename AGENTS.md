@@ -94,7 +94,7 @@ stale or missing staged JAR produces confusing codegen errors.
   intended generator change, run `just golden` and commit the result. The tests
   format the output with the csharpier and Fantomas versions pinned in
   `dotnet-tools.json` (run `dotnet tool restore` first), so the files are what users
-  get; treefmt leaves them alone.
+  get with `SmithyFormatGeneratedCode`; treefmt leaves them alone.
 - **Conformance numbers** on the docs Protocol Status page come from the
   `ConformanceRateTests.ReportConformanceRate` test output in each
   `tests/Conformance/*` project; regenerate them from there rather than editing by

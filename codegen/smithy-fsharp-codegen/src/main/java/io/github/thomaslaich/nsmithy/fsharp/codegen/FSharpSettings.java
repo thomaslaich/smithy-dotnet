@@ -13,6 +13,7 @@
  *     "generateMcp": false,                    // optional; emit the server's MCP metadata (default false)
  *     "attachValidationException": false,      // optional; declare smithy.framework#ValidationException
  *                                              // for a model you do not own (default false)
+ *     "formatGeneratedCode": false,            // optional; run Fantomas on the output (default false)
  *     "defaultProtocol": "aws.protocols#restJson1" // optional; the client's default protocol
  *   }
  *
@@ -48,6 +49,7 @@ public final class FSharpSettings {
   private static final String GENERATE_SERVER = "generateServer";
   private static final String GENERATE_MCP = "generateMcp";
   private static final String ATTACH_VALIDATION_EXCEPTION = "attachValidationException";
+  private static final String FORMAT_GENERATED_CODE = "formatGeneratedCode";
   private static final String DEFAULT_PROTOCOL = "defaultProtocol";
 
   private final ShapeId service;
@@ -60,6 +62,7 @@ public final class FSharpSettings {
   private final boolean generateServer;
   private final boolean generateMcp;
   private final boolean attachValidationException;
+  private final boolean formatGeneratedCode;
   private final ShapeId defaultProtocol;
 
   private FSharpSettings(
@@ -72,6 +75,7 @@ public final class FSharpSettings {
       boolean generateServer,
       boolean generateMcp,
       boolean attachValidationException,
+      boolean formatGeneratedCode,
       ShapeId defaultProtocol) {
     this.service = service;
     this.closure = closure;
@@ -82,6 +86,7 @@ public final class FSharpSettings {
     this.generateServer = generateServer;
     this.generateMcp = generateMcp;
     this.attachValidationException = attachValidationException;
+    this.formatGeneratedCode = formatGeneratedCode;
     this.defaultProtocol = defaultProtocol;
   }
 
@@ -97,6 +102,7 @@ public final class FSharpSettings {
             GENERATE_SERVER,
             GENERATE_MCP,
             ATTACH_VALIDATION_EXCEPTION,
+            FORMAT_GENERATED_CODE,
             DEFAULT_PROTOCOL));
     ShapeId service = config.getStringMember(SERVICE).map(StringNode::expectShapeId).orElse(null);
     String closure = config.getStringMember(CLOSURE).map(StringNode::getValue).orElse(null);
@@ -114,6 +120,7 @@ public final class FSharpSettings {
         config.getBooleanMemberOrDefault(GENERATE_SERVER, true),
         config.getBooleanMemberOrDefault(GENERATE_MCP, false),
         config.getBooleanMemberOrDefault(ATTACH_VALIDATION_EXCEPTION, false),
+        config.getBooleanMemberOrDefault(FORMAT_GENERATED_CODE, false),
         config.getStringMember(DEFAULT_PROTOCOL).map(StringNode::expectShapeId).orElse(null));
   }
 
@@ -186,6 +193,11 @@ public final class FSharpSettings {
    */
   public boolean attachValidationException() {
     return attachValidationException;
+  }
+
+  /** Whether to run the installed formatter, if any, on the generated files. Default false. */
+  public boolean formatGeneratedCode() {
+    return formatGeneratedCode;
   }
 
   /**

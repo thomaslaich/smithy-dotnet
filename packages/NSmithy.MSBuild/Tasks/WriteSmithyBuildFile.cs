@@ -59,6 +59,12 @@ public sealed class WriteSmithyBuildFile : MsBuildTask
     /// </summary>
     public bool GenerateMcp { get; set; }
 
+    /// <summary>
+    /// SmithyFormatGeneratedCode; written as formatGeneratedCode when true, wherever the code
+    /// generator runs in the selected projection, unless the project build file sets it.
+    /// </summary>
+    public bool FormatGeneratedCode { get; set; }
+
     /// <summary>SmithyGenerateDocs: adds the docgen plugin.</summary>
     public bool GenerateDocs { get; set; }
 
@@ -335,7 +341,7 @@ public sealed class WriteSmithyBuildFile : MsBuildTask
 
         var plugins = EnabledPlugins().ToList();
         if (plugins.Count == 0)
-            return true;
+            return AddFormatting(root);
 
         var projectionPlugins = ProjectionPlugins(root);
         if (projectionPlugins is null)
@@ -378,7 +384,26 @@ public sealed class WriteSmithyBuildFile : MsBuildTask
 
             projectionPlugins[plugin.Plugin] = settings;
         }
-        return !Log.HasLoggedErrors;
+        return !Log.HasLoggedErrors && AddFormatting(root);
+    }
+
+    // Applies to the code generator's final settings in the selected projection, whether they come
+    // from properties or from the project build file.
+    private bool AddFormatting(JsonObject root)
+    {
+        if (
+            !FormatGeneratedCode
+            || (root["projections"]?[Projection]?["plugins"]?[Plugin] ?? root["plugins"]?[Plugin])
+                is not JsonObject settings
+            || settings.ContainsKey("formatGeneratedCode")
+        )
+            return true;
+        if (ProjectionPlugins(root) is not { } projectionPlugins)
+            return false;
+        var formatted = settings.DeepClone().AsObject();
+        formatted["formatGeneratedCode"] = true;
+        projectionPlugins[Plugin] = formatted;
+        return true;
     }
 
     private IEnumerable<PropertySettings> EnabledPlugins()

@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BiConsumer;
 import software.amazon.smithy.build.FileManifest;
 import software.amazon.smithy.build.PluginContext;
 import software.amazon.smithy.build.SmithyBuildPlugin;
@@ -34,17 +35,21 @@ public final class CSharpCodegenPlugin implements SmithyBuildPlugin {
 
   @Override
   public void execute(PluginContext context) {
+    execute(context, GeneratedCodeFormatter::format);
+  }
+
+  /** Runs the plugin with {@code formatter}, which tests replace. */
+  void execute(PluginContext context, BiConsumer<String, List<String>> formatter) {
+    CSharpSettings settings = CSharpSettings.fromNode(context.getSettings());
     List<CSharpIntegration> integrations = new ArrayList<>();
     ServiceLoader.load(CSharpIntegration.class, CodegenDirector.class.getClassLoader())
         .forEach(integrations::add);
 
-    generate(
-        context.getModel(),
-        CSharpSettings.fromNode(context.getSettings()),
-        context.getFileManifest(),
-        integrations);
+    generate(context.getModel(), settings, context.getFileManifest(), integrations);
 
-    formatGeneratedCode(context.getFileManifest().getBaseDir());
+    if (settings.formatGeneratedCode()) {
+      formatGeneratedCode(context.getFileManifest().getBaseDir(), formatter);
+    }
   }
 
   /** Runs directed codegen for {@code settings} with the given integrations. */
@@ -118,8 +123,9 @@ public final class CSharpCodegenPlugin implements SmithyBuildPlugin {
     return shapes;
   }
 
-  private static void formatGeneratedCode(Path outputDir) {
-    GeneratedCodeFormatter.format(
+  private static void formatGeneratedCode(
+      Path outputDir, BiConsumer<String, List<String>> formatter) {
+    formatter.accept(
         "csharpier",
         List.of(
             "format",
