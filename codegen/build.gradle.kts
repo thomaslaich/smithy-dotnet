@@ -44,7 +44,7 @@ subprojects {
     }
 
     dependencies {
-        "errorprone"("com.google.errorprone:error_prone_core:2.53.0")
+        "errorprone"("com.google.errorprone:error_prone_core:2.54.0")
     }
 
     tasks.withType<JavaCompile>().configureEach {
