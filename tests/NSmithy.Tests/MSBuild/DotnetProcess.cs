@@ -21,8 +21,10 @@ internal static class DotnetProcess
             RedirectStandardError = true,
         };
 
-        // MSBuild reads it as a property, so a developer's own setting would change the results.
+        // MSBuild reads them as properties, so a developer's own settings would change the results.
         process.StartInfo.Environment.Remove("SmithyMavenCachePath");
+        process.StartInfo.Environment.Remove("SmithyCliAotCache");
+        process.StartInfo.Environment.Remove("SMITHY_OPTS");
 
         foreach (var argument in arguments)
         {

@@ -70,6 +70,9 @@ Set the property in the project file or `Directory.Build.props`;
 </PropertyGroup>
 ```
 
+The Smithy CLI's [AOT cache](/smithy-dotnet/reference/smithy-cli/#the-aot-cache)
+is in the same `NSmithy` directory.
+
 ## Offline builds
 
 A build needs network access for code generation only when it resolves an

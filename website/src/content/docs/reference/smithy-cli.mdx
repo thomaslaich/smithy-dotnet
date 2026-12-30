@@ -60,6 +60,32 @@ The package is restored with the rest of the project, so builds after
 `dotnet restore` need no network access for the CLI. Private feeds that mirror
 nuget.org need to include it.
 
+### The AOT cache
+
+The first code generation on a machine records a Java ahead-of-time (AOT) class
+cache, and later ones use it to start the CLI faster. Recording takes one to two
+seconds, once, and runs `smithy validate` on the project's model. All projects of
+a user share the cache. It takes about 40 MB, does not change the generated code,
+and is in `NSmithy/aot-cache/<Smithy version>/<platform>`, next to the
+[Maven cache](/smithy-dotnet/reference/maven-dependencies/#the-maven-cache).
+
+NSmithy replaces a cache that is damaged or belongs to other CLI files. Without a
+usable cache, for example when the directory is read-only, builds only start the
+CLI more slowly. After a failed recording, NSmithy waits a day before it tries
+again. You can delete the cache at any time when no build is running.
+
+To turn it off, for example on a build server that starts every build with an
+empty home directory and generates code for only one or two projects, set
+`SmithyCliAotCache`, as an MSBuild property or an environment variable:
+
+```xml title="Directory.Build.props"
+<PropertyGroup>
+  <SmithyCliAotCache>false</SmithyCliAotCache>
+</PropertyGroup>
+```
+
+A CLI you provide yourself never uses this cache.
+
 ## Providing your own CLI
 
 Leave out `NSmithy.SmithyCli` to use a Smithy CLI you install yourself, for

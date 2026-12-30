@@ -17,6 +17,9 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   instead of `obj/`, so a clean build no longer resolves the codegen plugins again. Set
   `SmithyMavenCachePath` to put it elsewhere.
 - A model edit no longer makes the build resolve the codegen plugins again.
+- The Smithy CLI from `NSmithy.SmithyCli` starts faster. The first code generation on a machine
+  records a Java AOT cache of about 40 MB in the user's local application data directory, which takes
+  one to two seconds, and later ones use it. Set `SmithyCliAotCache` to `false` to turn it off.
 
 ## [0.25.0]
 

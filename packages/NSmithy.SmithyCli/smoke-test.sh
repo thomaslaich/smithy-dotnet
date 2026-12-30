@@ -2,8 +2,8 @@
 #
 # Builds a small NSmithy project against the packed packages once per way of providing the
 # Smithy CLI: the NSmithy.SmithyCli package, smithy on PATH, SmithyCliPath, and the version check
-# with older and newer CLIs, turned off, and finding no CLI at all. Also checks where Maven dependencies
-# resolve from, with and without the bundled repository.
+# with older and newer CLIs, turned off, and finding no CLI at all. Also checks the CLI's AOT cache,
+# and where Maven dependencies resolve from, with and without the bundled repository.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -175,6 +175,22 @@ expect package-newer "$with_package" NSMITHYCLIVERSION "" "$NO_SMITHY_PATH" \
   -p:SmithyVersion=1.72.0
 expect package-newer-minimum "$with_package" success "" "$NO_SMITHY_PATH" \
   -p:SmithyVersion=1.72.0 -p:SmithyCliVersionCheck=minimum
+
+echo "== AOT cache =="
+# The first build records the cache, and the JVM accepts it in the second. In a data directory of
+# its own, so that a cache the user already has does not hide a failure to record.
+aot=(-v:d "-p:_SmithyUserDataPath=$WORK/user data")
+expect aot-cache-off "$with_package" success "" "$PATH" "${aot[@]}" -p:SmithyCliAotCache=false
+expect aot-cache-external-cli "$without_package" success "" "$PATH" "${aot[@]}"
+if [[ -e "$WORK/user data" ]]; then
+  fail aot-cache-off "recorded a cache"
+fi
+expect aot-cache-record "$with_package" success "AOT cache: recorded it" "$PATH" "${aot[@]}"
+SMITHY_OPTS="-Xlog:aot=info:file=$WORK/aot-jvm.log" \
+  expect aot-cache-use "$with_package" success "-XX:AOTCache=$WORK/user data" "$PATH" "${aot[@]}"
+if ! grep -q "Mapped static" "$WORK/aot-jvm.log"; then
+  fail aot-cache-use "the JVM did not use the cache"
+fi
 
 echo "== Maven resolution =="
 # The effective build file lists Maven Central when no repository is listed, so an unbundled

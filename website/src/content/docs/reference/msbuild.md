@@ -104,6 +104,7 @@ See [Smithy CLI](/smithy-dotnet/reference/smithy-cli/).
 | `SmithyCliPath` | Smithy CLI executable. Takes precedence over the `NSmithy.SmithyCli` package and `smithy` on `PATH`. |
 | `SmithyVersion` | Smithy version NSmithy is built against. `SmithyCliVersionCheck` compares the Smithy CLI with it, and `software.amazon.smithy` Maven dependencies should use it. Default: `1.75.0`. |
 | `SmithyCliVersionCheck` | How the Smithy CLI's version is checked against `SmithyVersion`: `exact`, `minimum` (that version or later), or `none`. Default: `exact` for `NSmithy.SmithyCli`, `minimum` for a CLI you provide. |
+| `SmithyCliAotCache` | Record a Java AOT cache for the CLI from `NSmithy.SmithyCli` on the first code generation, and [use it to start the CLI faster](/smithy-dotnet/reference/smithy-cli/#the-aot-cache). Default: `true`. |
 
 ### Maven dependencies
 

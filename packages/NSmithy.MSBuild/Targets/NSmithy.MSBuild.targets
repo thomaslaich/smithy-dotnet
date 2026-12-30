@@ -44,6 +44,8 @@
     <!-- An HTTP protocol shape id adds the smithy-openapi plugin; its openapi.json is copied to
          wwwroot/. Needs SmithyService. -->
     <SmithyOpenApiProtocol Condition="'$(SmithyOpenApiProtocol)' == ''"></SmithyOpenApiProtocol>
+    <!-- Record a Java AOT cache for the CLI of the NSmithy.SmithyCli package, and use it. -->
+    <SmithyCliAotCache Condition="'$(SmithyCliAotCache)' == ''">true</SmithyCliAotCache>
   </PropertyGroup>
 
   <!-- ================================================================
@@ -73,6 +75,18 @@
 
   <UsingTask
     TaskName="ReportSmithyCliDiagnostics"
+    AssemblyFile="$(_NSmithyTasksAssembly)"
+    TaskFactory="$(_NSmithyTaskFactory)"
+  />
+
+  <UsingTask
+    TaskName="FindSmithyCliAotCache"
+    AssemblyFile="$(_NSmithyTasksAssembly)"
+    TaskFactory="$(_NSmithyTaskFactory)"
+  />
+
+  <UsingTask
+    TaskName="RecordSmithyCliAotCache"
     AssemblyFile="$(_NSmithyTasksAssembly)"
     TaskFactory="$(_NSmithyTaskFactory)"
   />
@@ -618,6 +632,12 @@
     <_SmithyMavenCacheStamp>$(SmithyBuildOutputPath)NSmithy.MavenCache.stamp</_SmithyMavenCacheStamp>
   </PropertyGroup>
 
+  <!-- The AOT cache belongs to the CLI's JARs and JVM, not to the NSmithy version. Only for the
+       packaged CLI: another one may run on a Java that does not know the options. -->
+  <PropertyGroup Condition="'$(SmithyCliAotCache)' == 'true' and '$(_SmithyCliFromPackage)' == 'true' and '$(_SmithyUserDataPath)' != '' and '$(MSBuildRuntimeType)' == 'Core'">
+    <_SmithyCliAotCachePath>$([System.IO.Path]::Combine('$(_SmithyUserDataPath)', 'NSmithy', 'aot-cache', '$(NSmithySmithyCliVersion)', '$(_SmithyCliPlatform)'))</_SmithyCliAotCachePath>
+  </PropertyGroup>
+
   <!-- The environment the Smithy CLI runs with: the bundled Maven repo and the Maven cache,
        when the repo holds the codegen plugin (in-repo, the directory exists before it is staged).
        Evaluated here rather than in GenerateSmithyCode so that `dotnet nsmithy smithy` can read it
@@ -664,8 +684,6 @@
     <PropertyGroup>
       <_SmithyCliBuildOutput>$(SmithyBuildOutputPath.TrimEnd('/').TrimEnd('\'))</_SmithyCliBuildOutput>
       <_SmithyCliCommand>&quot;$(SmithyCliPath)&quot; build --config &quot;$(_SmithyEffectiveBuildFile)&quot; --output &quot;$(_SmithyCliBuildOutput)&quot; $(SmithyExtraArgs)</_SmithyCliCommand>
-      <!-- A redirected JVM writes in the platform encoding unless told otherwise. -->
-      <_SmithyCliEnv>$(NSmithySmithyCliEnvironment);SMITHY_OPTS=$(SMITHY_OPTS) -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8</_SmithyCliEnv>
     </PropertyGroup>
     <!-- Check the CLI before running it. Here rather than in a target of its own, so that only
          builds that regenerate pay for starting an external CLI just to ask its version. -->
@@ -727,7 +745,16 @@
     <ItemGroup>
       <_SmithyPreviousOutput Include="$(SmithyAllProjectionsGlob);$(SmithyAllProtosGlob);$(_SmithyAllManifestsGlob)" />
     </ItemGroup>
+    <FindSmithyCliAotCache
+      CliPath="$(SmithyCliPath)"
+      CacheDirectory="$(_SmithyCliAotCachePath)"
+      Condition="'$(_SmithyCliAotCachePath)' != ''"
+    >
+      <Output TaskParameter="JvmOption" PropertyName="_SmithyCliAotOption" />
+    </FindSmithyCliAotCache>
     <PropertyGroup>
+      <!-- A redirected JVM writes in the platform encoding unless told otherwise. -->
+      <_SmithyCliEnv>$(NSmithySmithyCliEnvironment);SMITHY_OPTS=$(_SmithyCliAotOption) $(SMITHY_OPTS) -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8</_SmithyCliEnv>
       <_SmithyGenerationStart>$([System.DateTime]::Now.Ticks)</_SmithyGenerationStart>
     </PropertyGroup>
     <Exec
@@ -802,6 +829,15 @@
       Condition="'$(_SmithyRunsCodeGenerator)' == 'true' and '@(_SmithyPreviousOutput)' != '' and '@(_SmithyGeneratedOutput)' == ''"
     />
     <Touch Files="$(SmithyStampFile)" AlwaysCreate="true" />
+    <!-- Only now that the build has its code. Later CLI runs, also in this build, use the cache. -->
+    <RecordSmithyCliAotCache
+      CliPath="$(SmithyCliPath)"
+      CacheDirectory="$(_SmithyCliAotCachePath)"
+      BuildFile="$(_SmithyEffectiveBuildFile)"
+      WorkingDirectory="$(MSBuildProjectDirectory)"
+      EnvironmentVariables="$(NSmithySmithyCliEnvironment)"
+      Condition="'$(_SmithyCliAotCachePath)' != '' and '$(_SmithyCliAotOption)' == ''"
+    />
 
     <ItemGroup>
       <FileWrites Include="$(SmithyAllProjectionsGlob);$(_SmithyAllManifestsGlob)" />
