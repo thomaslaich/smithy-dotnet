@@ -62,7 +62,7 @@ nuget.org need to include it.
 
 ### The AOT cache
 
-The first code generation on a machine records a Java ahead-of-time (AOT) class
+The first C# or F# code generation on a machine records a Java ahead-of-time (AOT) class
 cache, and later ones use it to start the CLI faster. Recording takes one to two
 seconds, once, and runs `smithy validate` on the project's model. All projects of
 a user share the cache. It takes about 40 MB, does not change the generated code,

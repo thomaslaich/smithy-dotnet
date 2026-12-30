@@ -829,14 +829,16 @@
       Condition="'$(_SmithyRunsCodeGenerator)' == 'true' and '@(_SmithyPreviousOutput)' != '' and '@(_SmithyGeneratedOutput)' == ''"
     />
     <Touch Files="$(SmithyStampFile)" AlwaysCreate="true" />
-    <!-- Only now that the build has its code. Later CLI runs, also in this build, use the cache. -->
+    <!-- Only now that the build has its code. Later CLI runs, also in this build, use the cache.
+         A project without a code generator may resolve no dependencies, and a cache recorded there
+         would lack those classes for every project. -->
     <RecordSmithyCliAotCache
       CliPath="$(SmithyCliPath)"
       CacheDirectory="$(_SmithyCliAotCachePath)"
       BuildFile="$(_SmithyEffectiveBuildFile)"
       WorkingDirectory="$(MSBuildProjectDirectory)"
       EnvironmentVariables="$(NSmithySmithyCliEnvironment)"
-      Condition="'$(_SmithyCliAotCachePath)' != '' and '$(_SmithyCliAotOption)' == ''"
+      Condition="'$(_SmithyCliAotCachePath)' != '' and '$(_SmithyCliAotOption)' == '' and '$(_SmithyRunsCodeGenerator)' == 'true'"
     />
 
     <ItemGroup>

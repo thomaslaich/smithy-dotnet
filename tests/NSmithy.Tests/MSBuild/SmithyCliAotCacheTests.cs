@@ -150,8 +150,9 @@ public sealed class SmithyCliAotCacheTests : IDisposable
     [Theory]
     [InlineData("-p:SmithyCliAotCache=false")]
     [InlineData("-p:_SmithyUserDataPath=")]
+    [InlineData("-p:SmithyGenerateCode=false")]
     [InlineData("external CLI")]
-    public async Task NoCacheWhenTurnedOffOrNotOurCli(string property)
+    public async Task NothingIsRecordedWithoutACacheOrAGenerator(string property)
     {
         if (OperatingSystem.IsWindows())
             return;

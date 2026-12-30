@@ -84,11 +84,12 @@ project() {
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <!-- Model only: the CLI validates and builds it, without generating code. -->
+    <!-- Model only, unless a check turns it on: the CLI validates and builds the model. -->
     <SmithyGenerateCode>false</SmithyGenerateCode>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="NSmithy.MSBuild" Version="$LOCAL" />
+    <PackageReference Include="NSmithy.Core" Version="$LOCAL" />
     $cli_reference
   </ItemGroup>
 </Project>
@@ -180,14 +181,19 @@ echo "== AOT cache =="
 # The first build records the cache, and the JVM accepts it in the second. In a data directory of
 # its own, so that a cache the user already has does not hide a failure to record.
 aot=(-v:d "-p:_SmithyUserDataPath=$WORK/user data")
-expect aot-cache-off "$with_package" success "" "$PATH" "${aot[@]}" -p:SmithyCliAotCache=false
-expect aot-cache-external-cli "$without_package" success "" "$PATH" "${aot[@]}"
+generate=(-p:SmithyGenerateCode=true)
+expect aot-cache-off "$with_package" success "" "$PATH" "${aot[@]}" "${generate[@]}" \
+  -p:SmithyCliAotCache=false
+expect aot-cache-external-cli "$without_package" success "" "$PATH" "${aot[@]}" "${generate[@]}"
+expect aot-cache-model-only "$with_package" success "" "$PATH" "${aot[@]}"
 if [[ -e "$WORK/user data" ]]; then
   fail aot-cache-off "recorded a cache"
 fi
-expect aot-cache-record "$with_package" success "AOT cache: recorded it" "$PATH" "${aot[@]}"
+expect aot-cache-record "$with_package" success "AOT cache: recorded it" "$PATH" \
+  "${aot[@]}" "${generate[@]}"
 SMITHY_OPTS="-Xlog:aot=info:file=$WORK/aot-jvm.log" \
-  expect aot-cache-use "$with_package" success "-XX:AOTCache=$WORK/user data" "$PATH" "${aot[@]}"
+  expect aot-cache-use "$with_package" success "-XX:AOTCache=$WORK/user data" "$PATH" \
+  "${aot[@]}" "${generate[@]}"
 if ! grep -q "Mapped static" "$WORK/aot-jvm.log"; then
   fail aot-cache-use "the JVM did not use the cache"
 fi
