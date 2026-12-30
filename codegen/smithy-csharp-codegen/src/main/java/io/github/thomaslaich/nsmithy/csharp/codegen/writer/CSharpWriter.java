@@ -17,7 +17,6 @@ import io.github.thomaslaich.nsmithy.codegen.core.XmlDocMarkup;
 import io.github.thomaslaich.nsmithy.csharp.codegen.CSharpNaming;
 import io.github.thomaslaich.nsmithy.csharp.codegen.CSharpSettings;
 import io.github.thomaslaich.nsmithy.csharp.codegen.SymbolProperties;
-import io.github.thomaslaich.nsmithy.csharp.codegen.generators.SchemaGenerator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
@@ -37,7 +36,11 @@ public final class CSharpWriter extends SymbolWriter<CSharpWriter, ImportDeclara
   private final String namespace;
 
   public CSharpWriter(String namespace) {
-    super(new ImportDeclarations(namespace));
+    this(namespace, new ImportDeclarations(namespace));
+  }
+
+  private CSharpWriter(String namespace, ImportDeclarations imports) {
+    super(imports);
     this.namespace = namespace;
     trimBlankLines();
     trimTrailingSpaces();
@@ -143,19 +146,18 @@ public final class CSharpWriter extends SymbolWriter<CSharpWriter, ImportDeclara
 
   /** Factory used by WriterDelegator. */
   public static final class CSharpWriterFactory implements SymbolWriter.Factory<CSharpWriter> {
-    private final Model model;
-    private final CSharpSettings settings;
+    private final ReservedModelNames modelNames;
 
     public CSharpWriterFactory(Model model, CSharpSettings settings) {
-      this.model = model;
-      this.settings = settings;
+      this.modelNames = new ReservedModelNames(model, settings);
     }
 
     @Override
     public CSharpWriter apply(String filename, String namespace) {
-      var writer = new CSharpWriter(namespace);
-      writer.reserveModelNames(model, settings);
-      return writer;
+      return new CSharpWriter(
+          namespace,
+          new ImportDeclarations(
+              namespace, modelNames.visibleTypeNames(namespace), modelNames.namespaceSegments()));
     }
   }
 
@@ -170,31 +172,6 @@ public final class CSharpWriter extends SymbolWriter<CSharpWriter, ImportDeclara
     sb.append("namespace ").append(namespace).append(";\n\n");
     sb.append(body);
     return sb.toString();
-  }
-
-  /** Include declarations that can shadow framework types even when this file never uses them. */
-  private void reserveModelNames(Model model, CSharpSettings settings) {
-    // Every model namespace has a child Schemas namespace, which hides the runtime Schemas type.
-    getImportContainer().reserveNamespaceSegment(SchemaGenerator.SCHEMAS_NAMESPACE);
-    model
-        .shapes()
-        .filter(shape -> !shape.isMemberShape())
-        .forEach(shape -> {
-          String ns = settings.csharpNamespace(shape.getId().getNamespace());
-          // Namespace segments can also hide imported types during C# name lookup.
-          for (String segment : ns.split("\\.")) {
-            getImportContainer().reserveNamespaceSegment(segment);
-          }
-          if (ns.equals(namespace) || namespace.startsWith(ns + ".")) {
-            String name = CSharpNaming.typeName(shape.getId().getName());
-            getImportContainer().reserveModelTypeName(name);
-            getImportContainer().reserveModelTypeName(name + "Schema");
-            if (shape.isServiceShape()) {
-              getImportContainer().reserveModelTypeName(name + "Client");
-              getImportContainer().reserveModelTypeName(name + "ClientConfig");
-            }
-          }
-        });
   }
 
   /** Writes an example, preserving code indentation and escaping all model-provided text. */

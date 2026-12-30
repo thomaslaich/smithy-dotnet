@@ -17,9 +17,9 @@ public final class ImportDeclarations implements ImportContainer {
   private final Set<String> imports = new TreeSet<>();
   private final Map<Reference, String> references = new LinkedHashMap<>();
   // Shape names and generated companions visible in the current or a parent namespace.
-  private final Set<String> modelTypeNames = new HashSet<>();
+  private final Set<String> modelTypeNames;
   // Conservatively reserve segments from every model namespace, including unrelated ones.
-  private final Set<String> namespaceSegments = new HashSet<>();
+  private final Set<String> namespaceSegments;
   private final Set<String> reservedNames =
       new HashSet<>(
           Set.of(
@@ -34,7 +34,15 @@ public final class ImportDeclarations implements ImportContainer {
               "TDeserializer"));
 
   public ImportDeclarations(String currentNamespace) {
+    this(currentNamespace, Set.of(), Set.of());
+  }
+
+  /** The sets are shared between writers, not copied. */
+  ImportDeclarations(
+      String currentNamespace, Set<String> modelTypeNames, Set<String> namespaceSegments) {
     this.currentNamespace = currentNamespace;
+    this.modelTypeNames = modelTypeNames;
+    this.namespaceSegments = namespaceSegments;
   }
 
   @Override
@@ -51,14 +59,6 @@ public final class ImportDeclarations implements ImportContainer {
 
   void reserveName(String name) {
     reservedNames.add(name);
-  }
-
-  void reserveModelTypeName(String name) {
-    modelTypeNames.add(name);
-  }
-
-  void reserveNamespaceSegment(String name) {
-    namespaceSegments.add(name);
   }
 
   /** Import a raw C# namespace, including extension methods with no type reference. */
