@@ -11,17 +11,27 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ## [Unreleased]
 
+## [0.26.0]
+
+NSmithy speeds up builds by reusing cached plugins across projects and clean builds,
+skipping formatting by default, and scanning large models fewer times during C# generation.
+
 ### Changed
 
-- Generated code is no longer formatted by default, so a build does not start CSharpier or Fantomas.
-  The code compiles the same. Set the new `SmithyFormatGeneratedCode` property to `true` to format
-  it again.
-- Projects share one Maven cache per NSmithy version, in the user's local application data directory
-  instead of `obj/`, so a clean build no longer resolves the codegen plugins again. Set
-  `SmithyMavenCachePath` to put it elsewhere.
-- A model edit no longer makes the build resolve the codegen plugins again.
-- Generating C# from large models is faster: the generator no longer goes through the whole model for
-  every file it writes.
+- **Formatting generated C# and F# is now opt-in.** Builds skip CSharpier and Fantomas by
+  default. The generated code compiles the same. To restore the previous behavior, set
+  `SmithyFormatGeneratedCode` to `true` in your project or `Directory.Build.props`, or set
+  `formatGeneratedCode` to `true` in the plugin settings in `smithy-build.json`. See
+  [Formatting](https://thomaslaich.github.io/smithy-dotnet/reference/generated-code/#formatting).
+
+### Performance
+
+- **Projects share a Maven cache per NSmithy version.** With the bundled Maven repository,
+  clean builds and model edits reuse the cached codegen plugins. The cache lives in your local
+  application data directory. Set `SmithyMavenCachePath` to choose another location. See
+  [The Maven cache](https://thomaslaich.github.io/smithy-dotnet/reference/maven-dependencies/#the-maven-cache).
+- **C# generation is faster for large models.** The generator collects reserved names once per
+  model, saving a full scan for each generated file.
 
 ## [0.25.0]
 
@@ -1410,7 +1420,8 @@ without a separate codegen step or a Java installation.
   `NSmithy.Protocols.RestXml`, `NSmithy.Protocols.RpcV2Cbor`.
 - **Tooling:** `NSmithy.Templates`, `dotnet-nsmithy`.
 
-[Unreleased]: https://github.com/thomaslaich/smithy-dotnet/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/thomaslaich/smithy-dotnet/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/thomaslaich/smithy-dotnet/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/thomaslaich/smithy-dotnet/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/thomaslaich/smithy-dotnet/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/thomaslaich/smithy-dotnet/compare/v0.22.0...v0.23.0
