@@ -41,7 +41,11 @@ internal sealed class SmithyCliAotCache
     /// <summary>The usable cache, or null.</summary>
     public string? Find()
     {
-        if (!Directory.Exists(_directory))
+        // The JVM rejects path lists before it can fall back to starting without the cache.
+        if (
+            _directory.Contains(Path.PathSeparator, StringComparison.Ordinal)
+            || !Directory.Exists(_directory)
+        )
             return null;
         foreach (var file in Directory.EnumerateFiles(_directory, $"{_fingerprint}-*.aot"))
         {
@@ -71,6 +75,8 @@ internal sealed class SmithyCliAotCache
         CancellationToken cancellationToken
     )
     {
+        if (_directory.Contains(Path.PathSeparator, StringComparison.Ordinal))
+            return "the JVM cannot use a cache path containing a path separator";
         Directory.CreateDirectory(_directory);
         FileStream recording;
         try
@@ -109,9 +115,16 @@ internal sealed class SmithyCliAotCache
             {
                 var file = Path.Combine(temporary, "smithy.aot");
                 var (exitCode, output) = RunJava(
-                    $"-XX:AOTCacheOutput={file}",
+                    [$"-XX:AOTCacheOutput={file}"],
                     // SmithyExtraArgs is left out: `validate` does not know all options of `build`.
-                    $"validate --allow-unknown-traits --config \"{buildFile}\" --output \"{Path.Combine(temporary, "output")}\"",
+                    [
+                        "validate",
+                        "--allow-unknown-traits",
+                        "--config",
+                        buildFile,
+                        "--output",
+                        Path.Combine(temporary, "output"),
+                    ],
                     workingDirectory,
                     environment,
                     cancellationToken
@@ -120,8 +133,8 @@ internal sealed class SmithyCliAotCache
                 {
                     // The JVM starts without a cache it rejects, but logs an error.
                     (exitCode, output) = RunJava(
-                        $"-XX:AOTCache={file}",
-                        "--version",
+                        [$"-XX:AOTCache={file}"],
+                        ["--version"],
                         workingDirectory,
                         environment,
                         cancellationToken
@@ -165,8 +178,8 @@ internal sealed class SmithyCliAotCache
     }
 
     private (int ExitCode, string Output) RunJava(
-        string option,
-        string arguments,
+        string[] options,
+        string[] arguments,
         string workingDirectory,
         IEnumerable<string> environment,
         CancellationToken cancellationToken
@@ -174,14 +187,20 @@ internal sealed class SmithyCliAotCache
     {
         var start = new ProcessStartInfo(_java)
         {
-            Arguments =
-                $"-XX:-UsePerfData \"{option}\" -classpath \"{Path.Combine(_lib, "*")}\" {MainClass} {arguments}",
+            ArgumentList = { "-XX:-UsePerfData" },
             WorkingDirectory = workingDirectory,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+        foreach (var option in options)
+            start.ArgumentList.Add(option);
+        start.ArgumentList.Add("-classpath");
+        start.ArgumentList.Add(Path.Combine(_lib, "*"));
+        start.ArgumentList.Add(MainClass);
+        foreach (var argument in arguments)
+            start.ArgumentList.Add(argument);
         foreach (var variable in environment)
         {
             var separator = variable.IndexOf('=', StringComparison.Ordinal);

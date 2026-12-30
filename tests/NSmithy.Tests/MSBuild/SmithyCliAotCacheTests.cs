@@ -51,7 +51,7 @@ public sealed class SmithyCliAotCacheTests : IDisposable
             WriteScript(
                 $"cli/{platform}/bin/smithy",
                 $"""
-                eval "set -- $SMITHY_OPTS"
+                eval set -- $SMITHY_OPTS
                 printf '<%s>' "$@" >> '{Log("cli")}'
                 echo >> '{Log("cli")}'
                 """
@@ -149,7 +149,7 @@ public sealed class SmithyCliAotCacheTests : IDisposable
         if (OperatingSystem.IsWindows())
             return;
 
-        WriteFile("user's data/NSmithy", "a file, not a directory");
+        WriteFile("user's  data/NSmithy", "a file, not a directory");
 
         await GenerateAsync();
 
@@ -159,6 +159,7 @@ public sealed class SmithyCliAotCacheTests : IDisposable
     [Theory]
     [InlineData("-p:SmithyCliAotCache=false")]
     [InlineData("-p:_SmithyUserDataPath=")]
+    [InlineData("-p:_SmithyUserDataPath=bad:path")]
     [InlineData("-p:SmithyGenerateCode=false")]
     [InlineData("external CLI")]
     public async Task NothingIsRecordedWithoutACacheOrAGenerator(string property)
@@ -221,7 +222,7 @@ public sealed class SmithyCliAotCacheTests : IDisposable
                 Path.Combine(_directory, "project", "project.proj"),
                 "-t:GenerateSmithyCode",
                 // Quoting: the launcher evaluates SMITHY_OPTS as shell code.
-                $"-p:_SmithyUserDataPath={_directory}/user's data",
+                $"-p:_SmithyUserDataPath={_directory}/user's  data",
                 .. properties,
                 "-nologo",
                 "-v:m",
@@ -251,7 +252,7 @@ public sealed class SmithyCliAotCacheTests : IDisposable
 
     private string[] Caches()
     {
-        var root = Path.Combine(_directory, "user's data", "NSmithy", "aot-cache", "1.75.0");
+        var root = Path.Combine(_directory, "user's  data", "NSmithy", "aot-cache", "1.75.0");
         return Directory.Exists(root)
             ? Directory.GetFiles(root, "*.aot", SearchOption.AllDirectories)
             : [];

@@ -750,11 +750,21 @@
       CacheDirectory="$(_SmithyCliAotCachePath)"
       Condition="'$(_SmithyCliAotCachePath)' != ''"
     >
-      <Output TaskParameter="JvmOption" PropertyName="_SmithyCliAotOption" />
+      <Output TaskParameter="CacheFile" PropertyName="_SmithyCliAotFile" />
     </FindSmithyCliAotCache>
+    <!-- The Unix launcher splits SMITHY_OPTS on whitespace before eval. Expand the path only
+         inside eval so that quotes and consecutive spaces survive. The batch file passes it on. -->
+    <PropertyGroup Condition="'$(_SmithyCliAotFile)' != ''">
+      <_SmithyCliAotOption Condition="'$(_SmithyIsWindows)' == 'True'"
+        >"-XX:AOTCache=$(_SmithyCliAotFile)"</_SmithyCliAotOption>
+      <_SmithyCliAotOption Condition="'$(_SmithyIsWindows)' != 'True'"
+        >"-XX:AOTCache=$NSMITHY_AOT_CACHE"</_SmithyCliAotOption>
+      <_SmithyCliAotEnv Condition="'$(_SmithyIsWindows)' != 'True'"
+        >NSMITHY_AOT_CACHE=$(_SmithyCliAotFile);</_SmithyCliAotEnv>
+    </PropertyGroup>
     <PropertyGroup>
       <!-- A redirected JVM writes in the platform encoding unless told otherwise. -->
-      <_SmithyCliEnv>$(NSmithySmithyCliEnvironment);SMITHY_OPTS=$(_SmithyCliAotOption) $(SMITHY_OPTS) -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8</_SmithyCliEnv>
+      <_SmithyCliEnv>$(NSmithySmithyCliEnvironment);$(_SmithyCliAotEnv)SMITHY_OPTS=$(_SmithyCliAotOption) $(SMITHY_OPTS) -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8</_SmithyCliEnv>
       <_SmithyGenerationStart>$([System.DateTime]::Now.Ticks)</_SmithyGenerationStart>
     </PropertyGroup>
     <Exec

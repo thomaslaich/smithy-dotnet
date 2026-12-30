@@ -192,7 +192,7 @@ fi
 expect aot-cache-record "$with_package" success "AOT cache: recorded it" "$PATH" \
   "${aot[@]}" "${generate[@]}"
 SMITHY_OPTS="-Xlog:aot=info:file=$WORK/aot-jvm.log" \
-  expect aot-cache-use "$with_package" success "-XX:AOTCache=$WORK/user data" "$PATH" \
+  expect aot-cache-use "$with_package" success "NSMITHY_AOT_CACHE=$WORK/user data" "$PATH" \
   "${aot[@]}" "${generate[@]}"
 if ! grep -q "Mapped static" "$WORK/aot-jvm.log"; then
   fail aot-cache-use "the JVM did not use the cache"
