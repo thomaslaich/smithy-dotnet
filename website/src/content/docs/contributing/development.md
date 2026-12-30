@@ -36,8 +36,9 @@ All day-to-day tasks are defined as [just](https://just.systems) recipes. Run
 | `just fmt` | Format C#, Java, Nix, YAML, and the justfile |
 | `just check-format` | Verify formatting (used in CI) |
 | `just pack` | Pack NuGet packages to `artifacts/packages` |
+| `just bench-build-time` | Time clean, no-change, and model-edit builds of a sample solution (needs `just pack`) |
 | `just docs` | Start the documentation dev server |
-| `just ci` | Check formatting, build, test, pack, rebuild examples, and run AOT and template smoke tests |
+| `just ci` | Check formatting, build, test, pack, rebuild examples, and run the smoke tests and the build-time benchmark |
 
 Run `just build` before testing: conformance projects need the staged generator
 JARs. Examples consume packed packages, so use `just pack` and

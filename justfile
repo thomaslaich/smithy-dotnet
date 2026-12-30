@@ -121,7 +121,7 @@ smoke-smithy-cli:
     bash packages/NSmithy.SmithyCli/smoke-test.sh
 
 # Everything CI checks, in one go. CI runs the same recipes as parallel jobs (.github/workflows/validate.yml).
-ci: check-format build test aot-smoke pack refresh-examples smoke-templates smoke-templates-sdk11 smoke-smithy-cli
+ci: check-format build test aot-smoke pack refresh-examples smoke-templates smoke-templates-sdk11 smoke-smithy-cli bench-build-time
 
 # The examples pin the fixed `0.0.0-SNAPSHOT` dev version permanently, while a release build packs
 # release-versioned packages, so NuGet resolves a version other than the pinned one and NU1603
@@ -211,6 +211,10 @@ bench-construction:
 
 # Unary gRPC client, server and Proto codec attribution against Grpc.Net.
 bench-grpc: bench-codec-proto bench-client-grpc bench-server-grpc
+
+# Time clean, no-change, and model-edit builds against the packed packages. Takes bench.py's options.
+bench-build-time *ARGS:
+    python3 -I benchmarks/build-time/bench.py {{ ARGS }}
 
 # The whole micro suite. Slow.
 bench: bench-parity bench-codec bench-client bench-server bench-construction

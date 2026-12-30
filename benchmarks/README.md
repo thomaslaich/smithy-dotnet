@@ -92,6 +92,37 @@ this repo's Nix-wrapped SDK: it enumerates the SDK root under `/nix/store`
 before the build step, where `--buildTimeout` does not apply. In-process
 results matched out-of-process results within noise when the switch was made.
 
+## Build time
+
+`just bench-build-time` measures something else: how long `dotnet build` takes
+for a consumer. `build-time/bench.py` scaffolds a solution of 13 projects, ten
+of which generate code, and times three builds of it:
+
+| Build | What happens | Projects that must generate |
+| --- | --- | --- |
+| clean | `bin/` and `obj/` are deleted. The restore is not timed. | All ten |
+| no change | The same build again. | None |
+| model edit | A structure in one service's model gets a new member. | That service's contracts, client, and server |
+
+It uses the packed packages, so run `just build pack` first. Build servers stay
+on and an untimed build warms them up, as on a developer's machine.
+
+The benchmark fails when other projects than those in the table run the Smithy
+CLI. CI checks this on every pull request and shows the times in the job
+summary. It has no time limit, because times on shared runners vary too much. To
+judge a change, compare it with a release on the same machine:
+
+```sh
+just bench-build-time --versions 0.24.0 0.0.0-SNAPSHOT
+```
+
+"Maven caches filled" counts the projects whose own Maven cache under `obj/` was
+created or filled again, which means they resolved the code generator's
+dependencies from scratch.
+
+`--output benchmarks/results/build-time/build-time-report-github.md` updates the
+report in the repository.
+
 ## Reading results
 
 - Allocations are deterministic and reliable even from a short run.
