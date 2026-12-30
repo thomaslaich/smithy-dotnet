@@ -223,6 +223,25 @@ public sealed class SmithyReferenceTargetsTests : IDisposable
     }
 
     [Fact]
+    public async Task OnlyABundledJarChangeDropsTheMavenCache()
+    {
+        const string jar = "maven-repo/acme/plugin/1.0/plugin-1.0.jar";
+        const string cached = "contracts/obj/Smithy/maven-cache/plugin-1.0.jar";
+        WriteFile(jar);
+        await RefreshMavenCacheAsync();
+        WriteFile(cached);
+
+        MarkChanged("contracts/model/orders.smithy");
+        MarkChanged("contracts/smithy-build.json");
+        await RefreshMavenCacheAsync();
+        Assert.True(File.Exists(Path.Combine(_directory, cached)));
+
+        MarkChanged(jar);
+        await RefreshMavenCacheAsync();
+        Assert.False(File.Exists(Path.Combine(_directory, cached)));
+    }
+
+    [Fact]
     public async Task PublishingWithoutBuildFileFails()
     {
         WriteProject("nobuildfile", "<SmithyPublish>true</SmithyPublish>");
@@ -233,6 +252,29 @@ public sealed class SmithyReferenceTargetsTests : IDisposable
         Assert.NotEqual(0, result.ExitCode);
         Assert.Contains("error NSMITHYPUBLISH", result.Output);
     }
+
+    private async Task RefreshMavenCacheAsync()
+    {
+        var result = await DotnetProcess.RunAsync(
+            _directory,
+            [
+                "msbuild",
+                Path.Combine(_directory, "contracts", "contracts.proj"),
+                "-t:_PrepareSmithyBuildFile;_SmithyRefreshMavenCache",
+                $"-p:_SmithyBundledMavenRepo={Path.Combine(_directory, "maven-repo")}",
+                "-nologo",
+                "-v:m",
+            ]
+        );
+        Assert.True(result.ExitCode == 0, result.Output);
+    }
+
+    // Newer than any stamp the build has written, whatever the file system's time resolution.
+    private void MarkChanged(string relativePath) =>
+        File.SetLastWriteTimeUtc(
+            Path.Combine(_directory, relativePath),
+            DateTime.UtcNow.AddMinutes(1)
+        );
 
     private Task<DotnetResult> PackContractsAsync(string project, params string[] properties) =>
         DotnetProcess.RunAsync(

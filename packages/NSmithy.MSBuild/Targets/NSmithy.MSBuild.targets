@@ -445,10 +445,11 @@
     />
     <_SmithyGeneratorInput Include="$(SmithyBuildFile)" Condition="Exists('$(SmithyBuildFile)')" />
     <!-- Rebuild when the bundled codegen plugin/traits change (e.g. package upgrade). -->
-    <_SmithyGeneratorInput
+    <_SmithyBundledJar
       Include="$(_SmithyBundledMavenRepo)/**/*.jar"
       Condition="Exists('$(_SmithyBundledMavenRepo)')"
     />
+    <_SmithyGeneratorInput Include="@(_SmithyBundledJar)" />
     <Watch Include="$(SmithyBuildFile)" Condition="Exists('$(SmithyBuildFile)')" />
     <Watch Include="@(_SmithyGeneratorInput)" />
   </ItemGroup>
@@ -612,7 +613,7 @@
     Name="_SmithyRefreshMavenCache"
     BeforeTargets="_SmithyGenerateCode"
     Condition="'$(_SmithyEffectiveBuildFile)' != '' and Exists('$(_SmithyBundledMavenRepo)')"
-    Inputs="@(_SmithyGeneratorInput)"
+    Inputs="@(_SmithyBundledJar)"
     Outputs="$(_SmithyMavenCacheStamp)"
   >
     <RemoveDir
