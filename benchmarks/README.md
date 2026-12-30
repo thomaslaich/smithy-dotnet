@@ -119,6 +119,9 @@ just bench-build-time --versions 0.24.0 0.0.0-SNAPSHOT
 "Maven caches filled" counts the projects whose own Maven cache under `obj/` was
 created or filled again, which means they resolved the code generator's
 dependencies from scratch.
+Only `0.0.0-SNAPSHOT`, and releases up to 0.25.0, have such a cache. Later
+releases share one per user, which the untimed build fills, so their clean
+builds resolve from a warm cache.
 
 `--output benchmarks/results/build-time/build-time-report-github.md` updates the
 report in the repository.
