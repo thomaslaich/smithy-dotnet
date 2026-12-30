@@ -34,7 +34,7 @@ public final class GeneratedCodeFormatter {
     viaDotnet.addAll(direct);
     for (List<String> cmd : List.of(direct, viaDotnet)) {
       try {
-        int exit = new ProcessBuilder(cmd).redirectErrorStream(true).inheritIO().start().waitFor();
+        int exit = process(cmd).start().waitFor();
         if (exit == 0) return;
         LOGGER.fine(cmd + " exited with code " + exit + ", trying next");
       } catch (IOException | InterruptedException e) {
@@ -43,5 +43,12 @@ public final class GeneratedCodeFormatter {
       }
     }
     LOGGER.fine(tool + " not found, generated files left unformatted");
+  }
+
+  /** The process for {@code command}. With telemetry on, .NET SDK 11 is slow to miss a tool. */
+  static ProcessBuilder process(List<String> command) {
+    ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true).inheritIO();
+    builder.environment().put("DOTNET_CLI_TELEMETRY_OPTOUT", "1");
+    return builder;
   }
 }

@@ -75,6 +75,41 @@ public sealed class SmithyReferenceTargetsTests : IDisposable
         );
     }
 
+    [Theory]
+    [InlineData("csharp-codegen", "true", true)]
+    [InlineData("csharp-codegen", "false", false)]
+    [InlineData("csharp-codegen", "", false)]
+    [InlineData("fsharp-codegen", "true", true)]
+    [InlineData("fsharp-codegen", "false", false)]
+    [InlineData("fsharp-codegen", "", false)]
+    public async Task FormattingIsPassedToThePluginOnlyWhenOn(
+        string plugin,
+        string property,
+        bool expected
+    )
+    {
+        WriteProject(
+            "server",
+            $"""
+            <SmithyService>acme#Shop</SmithyService>
+            <SmithyPlugin>{plugin}</SmithyPlugin>
+            <SmithyFormatGeneratedCode>{property}</SmithyFormatGeneratedCode>
+            """,
+            references: ["contracts"],
+            probe: ""
+        );
+
+        var result = await ProbeAsync("server");
+
+        Assert.True(result.ExitCode == 0, result.Output);
+        var file = File.ReadAllText(Path.Combine(_directory, "server", "obj", "smithy-build.json"));
+        Assert.Contains($"\"{plugin}\"", file, StringComparison.Ordinal);
+        Assert.Equal(
+            expected,
+            file.Contains("\"formatGeneratedCode\": true", StringComparison.Ordinal)
+        );
+    }
+
     [Fact]
     public async Task ServiceProjectGetsTheModelsItsReferencesReach()
     {

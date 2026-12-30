@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BiConsumer;
 import software.amazon.smithy.build.FileManifest;
 import software.amazon.smithy.build.PluginContext;
 import software.amazon.smithy.build.SmithyBuildPlugin;
@@ -35,16 +36,20 @@ public final class FSharpCodegenPlugin implements SmithyBuildPlugin {
 
   @Override
   public void execute(PluginContext context) {
+    execute(context, GeneratedCodeFormatter::format);
+  }
+
+  /** Runs the plugin with {@code formatter}, which tests replace. */
+  void execute(PluginContext context, BiConsumer<String, List<String>> formatter) {
+    FSharpSettings settings = FSharpSettings.fromNode(context.getSettings());
     List<FSharpIntegration> integrations = new ArrayList<>();
     ServiceLoader.load(FSharpIntegration.class, CodegenDirector.class.getClassLoader())
         .forEach(integrations::add);
-    generate(
-        context.getModel(),
-        FSharpSettings.fromNode(context.getSettings()),
-        context.getFileManifest(),
-        integrations);
+    generate(context.getModel(), settings, context.getFileManifest(), integrations);
 
-    formatGeneratedCode(context.getFileManifest());
+    if (settings.formatGeneratedCode()) {
+      formatGeneratedCode(context.getFileManifest(), formatter);
+    }
   }
 
   static void generate(
@@ -87,7 +92,8 @@ public final class FSharpCodegenPlugin implements SmithyBuildPlugin {
   }
 
   // Fantomas skips files under obj/ when handed a directory, so it gets each file.
-  private static void formatGeneratedCode(FileManifest manifest) {
+  private static void formatGeneratedCode(
+      FileManifest manifest, BiConsumer<String, List<String>> formatter) {
     List<String> files =
         manifest.getFiles().stream()
             .filter(file -> file.toString().endsWith(".fs"))
@@ -95,7 +101,7 @@ public final class FSharpCodegenPlugin implements SmithyBuildPlugin {
             .sorted()
             .toList();
     if (!files.isEmpty()) {
-      GeneratedCodeFormatter.format("fantomas", files);
+      formatter.accept("fantomas", files);
     }
   }
 }

@@ -13,6 +13,9 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Changed
 
+- Generated code is no longer formatted by default, so a build does not start CSharpier or Fantomas.
+  The code compiles the same. Set the new `SmithyFormatGeneratedCode` property to `true` to format
+  it again.
 - Projects share one Maven cache per NSmithy version, in the user's local application data directory
   instead of `obj/`, so a clean build no longer resolves the codegen plugins again. Set
   `SmithyMavenCachePath` to put it elsewhere.

@@ -17,6 +17,7 @@
  *     "generateSmokeTests": false,        // optional; emit @smokeTests cases (default false)
  *     "attachValidationException": false, // optional; declare smithy.framework#ValidationException
  *                                         // for a model you do not own (default false)
+ *     "formatGeneratedCode": false,       // optional; run CSharpier on the output (default false)
  *     "defaultProtocol": "aws.protocols#restJson1" // optional; the client's default protocol
  *   }
  *
@@ -63,6 +64,7 @@ public final class CSharpSettings {
   private static final String GENERATE_FAKES = "generateFakes";
   private static final String GENERATE_SMOKE_TESTS = "generateSmokeTests";
   private static final String ATTACH_VALIDATION_EXCEPTION = "attachValidationException";
+  private static final String FORMAT_GENERATED_CODE = "formatGeneratedCode";
   private static final String DEFAULT_PROTOCOL = "defaultProtocol";
 
   private final ShapeId service;
@@ -79,6 +81,7 @@ public final class CSharpSettings {
   private final boolean generateFakes;
   private final boolean generateSmokeTests;
   private final boolean attachValidationException;
+  private final boolean formatGeneratedCode;
   private final ShapeId defaultProtocol;
 
   private CSharpSettings(
@@ -95,6 +98,7 @@ public final class CSharpSettings {
       boolean generateFakes,
       boolean generateSmokeTests,
       boolean attachValidationException,
+      boolean formatGeneratedCode,
       ShapeId defaultProtocol) {
     this.service = service;
     this.closure = closure;
@@ -109,6 +113,7 @@ public final class CSharpSettings {
     this.generateFakes = generateFakes;
     this.generateSmokeTests = generateSmokeTests;
     this.attachValidationException = attachValidationException;
+    this.formatGeneratedCode = formatGeneratedCode;
     this.defaultProtocol = defaultProtocol;
   }
 
@@ -128,6 +133,7 @@ public final class CSharpSettings {
             GENERATE_FAKES,
             GENERATE_SMOKE_TESTS,
             ATTACH_VALIDATION_EXCEPTION,
+            FORMAT_GENERATED_CODE,
             DEFAULT_PROTOCOL));
     ShapeId service =
         config.getStringMember(SERVICE).map(node -> node.expectShapeId()).orElse(null);
@@ -157,6 +163,7 @@ public final class CSharpSettings {
     boolean generateSmokeTests = config.getBooleanMemberOrDefault(GENERATE_SMOKE_TESTS, false);
     boolean attachValidationException =
         config.getBooleanMemberOrDefault(ATTACH_VALIDATION_EXCEPTION, false);
+    boolean formatGeneratedCode = config.getBooleanMemberOrDefault(FORMAT_GENERATED_CODE, false);
     ShapeId defaultProtocol =
         config.getStringMember(DEFAULT_PROTOCOL).map(node -> node.expectShapeId()).orElse(null);
     return new CSharpSettings(
@@ -173,6 +180,7 @@ public final class CSharpSettings {
         generateFakes,
         generateSmokeTests,
         attachValidationException,
+        formatGeneratedCode,
         defaultProtocol);
   }
 
@@ -265,6 +273,11 @@ public final class CSharpSettings {
    */
   public boolean attachValidationException() {
     return attachValidationException;
+  }
+
+  /** Whether to run the installed formatter, if any, on the generated files. Default false. */
+  public boolean formatGeneratedCode() {
+    return formatGeneratedCode;
   }
 
   /**
