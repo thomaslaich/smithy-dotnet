@@ -131,15 +131,15 @@ internal sealed class SmithyCliAotCache
                 );
                 if (exitCode == 0 && File.Exists(file))
                 {
-                    // The JVM starts without a cache it rejects, but logs an error.
+                    // Require the cache for this probe only. A real build can always fall back.
                     (exitCode, output) = RunJava(
-                        [$"-XX:AOTCache={file}"],
+                        [$"-XX:AOTCache={file}", "-XX:AOTMode=on"],
                         ["--version"],
                         workingDirectory,
                         environment,
                         cancellationToken
                     );
-                    if (exitCode == 0 && !output.Contains("[error", StringComparison.Ordinal))
+                    if (exitCode == 0)
                     {
                         Publish(file);
                         return "recorded it";

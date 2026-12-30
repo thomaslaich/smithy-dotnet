@@ -126,6 +126,7 @@ public sealed class SmithyCliAotCacheTests : IDisposable
     [Theory]
     [InlineData("echo 'recording broke' >&2; exit 1")]
     [InlineData("rm \"$recorded\"")]
+    [InlineData("echo rejected > \"$recorded\"")]
     public async Task FailedRecordingIsSilentAndNotRepeated(string failure)
     {
         if (OperatingSystem.IsWindows())
@@ -246,6 +247,8 @@ public sealed class SmithyCliAotCacheTests : IDisposable
                   echo cache > "$recorded"
                   {{afterwards}}
                   ;;
+                -XX:AOTCache=*) cache=${option#*=} ;;
+                -XX:AOTMode=on) [ "$(cat "$cache")" = cache ] || exit 1 ;;
               esac
             done
             """;

@@ -35,6 +35,7 @@ fi
 cp "$REPO/global.json" "$WORK/global.json"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
 export DOTNET_NOLOGO=1
+unset SmithyCliAotCache
 
 # Outside the repo, so the root Directory.Build.props / Directory.Packages.props do not leak in.
 # A private packages folder, so the packed NSmithy.SmithyCli is the one restored.
@@ -180,10 +181,12 @@ expect package-newer-minimum "$with_package" success "" "$NO_SMITHY_PATH" \
 echo "== AOT cache =="
 # The first build records the cache, and the JVM accepts it in the second. In a data directory of
 # its own, so that a cache the user already has does not hide a failure to record.
-aot=(-v:d "-p:_SmithyUserDataPath=$WORK/user data")
+aot=(-v:d "-p:_SmithyUserDataPath=$WORK/user data" -p:SmithyBuildOutputPath=obj/Smithy/)
 generate=(-p:SmithyGenerateCode=true)
 expect aot-cache-off "$with_package" success "" "$PATH" "${aot[@]}" "${generate[@]}" \
   -p:SmithyCliAotCache=false
+generated="$with_package/obj/Smithy/source/csharp-codegen"
+cp -R "$generated" "$WORK/without-cache"
 expect aot-cache-external-cli "$without_package" success "" "$PATH" "${aot[@]}" "${generate[@]}"
 expect aot-cache-model-only "$with_package" success "" "$PATH" "${aot[@]}"
 if [[ -e "$WORK/user data" ]]; then
@@ -191,11 +194,12 @@ if [[ -e "$WORK/user data" ]]; then
 fi
 expect aot-cache-record "$with_package" success "AOT cache: recorded it" "$PATH" \
   "${aot[@]}" "${generate[@]}"
-SMITHY_OPTS="-Xlog:aot=info:file=$WORK/aot-jvm.log" \
+# The JVM can map a cache and then reject it. Require successful loading for this build.
+SMITHY_OPTS="-XX:AOTMode=on" \
   expect aot-cache-use "$with_package" success "NSMITHY_AOT_CACHE=$WORK/user data" "$PATH" \
   "${aot[@]}" "${generate[@]}"
-if ! grep -q "Mapped static" "$WORK/aot-jvm.log"; then
-  fail aot-cache-use "the JVM did not use the cache"
+if ! diff -r "$WORK/without-cache" "$generated"; then
+  fail aot-cache-use "generated files changed with the cache"
 fi
 
 echo "== Maven resolution =="
