@@ -33,7 +33,8 @@ list recipes. Key ones:
 | `just golden` | Regenerate the checked-in generator output under `codegen/golden` (see below). |
 | `just pack` | Pack NuGet packages to `artifacts/packages` (used by examples). |
 | `just refresh-examples` | Re-restore/rebuild the `examples/` against freshly packed packages. |
-| `just ci` | `check-format build test pack refresh-examples` — the full CI pipeline locally. |
+| `just bench-build-time` | Time clean, no-change, and model-edit builds against the packed packages; fails if a build generates more than it needs. |
+| `just ci` | `check-format build test pack refresh-examples`, the smoke tests, and `bench-build-time` — the full CI pipeline locally. |
 | `just docs` | Install and run the docs site (`website/`) dev server. |
 
 You generally **must `just codegen` (or `just build`) before `dotnet test`**:
