@@ -209,4 +209,47 @@ final class CSharpWriterTest {
     assertFalse(generated.contains("using System.Threading.Tasks;"), generated);
     assertFalse(generated.contains("using System.Runtime.CompilerServices;"), generated);
   }
+
+  @Test
+  void writersOfOneFactoryReserveOnlyTheTypeNamesVisibleInTheirNamespace() {
+    var model =
+        Model.assembler()
+            .addUnparsedModel(
+                "parent.smithy",
+                """
+                $version: "2"
+                namespace example
+                structure Task {}
+                """)
+            .addUnparsedModel(
+                "child.smithy",
+                """
+                $version: "2"
+                namespace example.library
+                structure CancellationToken {}
+                """)
+            .assemble()
+            .unwrap();
+    var settings =
+        CSharpSettings.fromNode(
+            ObjectNode.builder().withMember("service", "example.library#Library").build());
+    var factory = new CSharpWriter.CSharpWriterFactory(model, settings);
+
+    assertReserved(factory, "Example", true, false);
+    assertReserved(factory, "Example.Library", true, true);
+    assertReserved(factory, "Example.Library.Schemas", true, true);
+    // Shares a prefix with Example.Library, but is not a child of it.
+    assertReserved(factory, "Example.LibraryTools", true, false);
+    assertReserved(factory, "Examples", false, false);
+  }
+
+  private static void assertReserved(
+      CSharpWriter.CSharpWriterFactory factory, String namespace, boolean task, boolean token) {
+    var writer = factory.apply("test.g.cs", namespace);
+    writer.write("public $T Read($T token);", RuntimeTypes.TASK, RuntimeTypes.CANCELLATION_TOKEN);
+    String generated = writer.toString();
+    assertEquals(task, generated.contains("global::System.Threading.Tasks.Task Read"), generated);
+    assertEquals(
+        token, generated.contains("global::System.Threading.CancellationToken token"), generated);
+  }
 }

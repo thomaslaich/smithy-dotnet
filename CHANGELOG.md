@@ -20,6 +20,8 @@ and NSmithy aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
   instead of `obj/`, so a clean build no longer resolves the codegen plugins again. Set
   `SmithyMavenCachePath` to put it elsewhere.
 - A model edit no longer makes the build resolve the codegen plugins again.
+- Generating C# from large models is faster: the generator no longer goes through the whole model for
+  every file it writes.
 
 ## [0.25.0]
 
