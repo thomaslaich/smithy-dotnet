@@ -79,6 +79,8 @@ if [[ -n "$RELEASE" ]]; then
   # These override NuGet.config, and a fallback folder serves packages no source has.
   unset NUGET_PACKAGES NUGET_FALLBACK_PACKAGES RestorePackagesPath RestoreFallbackFolders \
     RestoreAdditionalProjectFallbackFolders RestoreSources RestoreAdditionalProjectSources
+  # Not the user's cache: it may hold plugins of an earlier pack of this version.
+  export SmithyMavenCachePath="$WORK/maven-cache"
 fi
 
 # nuget_config <dir> <feed> [packages-folder]
@@ -252,7 +254,7 @@ check_resolved() { # check_resolved <label> <project-dir> <plugin>
     fi
   done <<< "$packages"
 
-  # The effective build file names the plugins, and the CLI's Maven cache holds the ones it loaded.
+  # The effective build file names the plugins, and the run's Maven cache holds the ones the CLI loaded.
   # They must be the jars NSmithy.MSBuild bundles: the build file also lists Maven Central.
   local build_file bundled cache coordinates jar module
   build_file="$(find "$dir/obj" -name smithy-build.json -not -path '*/Smithy/*' | head -n 1)"
@@ -266,8 +268,8 @@ check_resolved() { # check_resolved <label> <project-dir> <plugin>
     return
   fi
   bundled="$WORK/packages/nsmithy.msbuild/$(lower "$RELEASE")/tools/maven-repo/io/github/thomaslaich/nsmithy"
-  cache="$(find "$dir/obj" -type d -path '*/maven-cache/io/github/thomaslaich/nsmithy' | head -n 1)"
-  if [[ ! -f "${cache:-/nonexistent}/$plugin/$RELEASE/$plugin-$RELEASE.jar" ]]; then
+  cache="$SmithyMavenCachePath/io/github/thomaslaich/nsmithy"
+  if [[ ! -f "$cache/$plugin/$RELEASE/$plugin-$RELEASE.jar" ]]; then
     fail "$label" "the Smithy CLI did not load $plugin $RELEASE"
     return
   fi
